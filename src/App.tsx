@@ -1,196 +1,175 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AdvisorPanelPlaceholder } from './AdvisorSnippet';
-import { KioskView } from './components/Kiosk/KioskView';
-import { KitchenQueue } from './components/Kitchen/KitchenQueue';
-import { Navigation } from './components/Layout/Navigation';
-import { ApologyModal } from './components/Simulator/ApologyModal';
-import { PhoenixSimCanvas } from './components/Simulator/PhoenixSimCanvas';
-import { SimControls } from './components/Simulator/SimControls';
-import { PrepAdvisorView } from './components/Advisor/PrepAdvisorView';
-import { BRB_PRESET_MESSAGES, MENU_ITEMS } from './data/menuData';
-import { soundService } from './services/soundService';
+import { PrepAdvisorView } from './components/Advisor/PrepAdvisorView.tsx';
+import { KioskView } from './components/Kiosk/KioskView.tsx';
+import { KitchenQueue } from './components/Kitchen/KitchenQueue.tsx';
+import { Navigation } from './components/Layout/Navigation.tsx';
+import { ApologyModal } from './components/Simulator/ApologyModal.tsx';
+import { FirstTicketModal } from './components/Simulator/FirstTicketModal.tsx';
+import { LunchRushRehearsal } from './components/Simulator/LunchRushRehearsal.tsx';
+import { PhoenixSimCanvas } from './components/Simulator/PhoenixSimCanvas.tsx';
+import { SHOP_CONFIG } from './config/shopConfig.ts';
+import { liveOrderService, type SubmitOrderResult } from './services/orderService.ts';
+import {
+  DEFAULT_PREP_SHEET_STATE,
+  INITIAL_CLOSING_LOGS,
+} from './services/prepCalculator.ts';
+import { DEFAULT_REHEARSAL_INPUTS } from './services/rehearsalEngine.ts';
+import { soundService } from './services/soundService.ts';
 import {
   applyWeatherScenario,
   fetchPhoenixLiveWeather,
-} from './services/weatherService';
+} from './services/weatherService.ts';
 import type {
-  BrbState,
   CartItem,
-  KitchenOrder,
+  ClosingShiftLogEntry,
   KitchenOrderStatus,
+  LiveOrder,
+  LiveServiceSnapshot,
   MenuItem,
+  OpeningStage,
   OrderModifiers,
+  PaymentStatus,
+  PrepSheetState,
+  RehearsalInputs,
   SimStats,
   TabId,
   WeatherScenarioId,
   WeatherState,
-} from './types';
+} from './types/index.ts';
 
-const STORAGE_KEYS = {
-  orders: 'as_restaurant_kitchen_orders_v1',
-  covers: 'as_restaurant_prep_covers_v1',
-  brb: 'as_restaurant_brb_v1',
-  ticketCounter: 'as_restaurant_ticket_seq_v1',
+const GIFT_STORAGE_KEYS = {
+  openedAt: 'as_gift_opened_at_v2',
+  prepState: 'as_prep_sheet_state_v2',
+  closingLogs: 'as_closing_shift_logs_v2',
 };
 
-function getInitialKioskMode(): boolean {
-  if (typeof window === 'undefined') return false;
-  const params = new URLSearchParams(window.location.search);
-  return params.get('mode') === 'kiosk';
-}
-
-function loadInitialOrders(): KitchenOrder[] {
+function loadInitialOpeningStage(): { stage: OpeningStage; openedAtLabel?: string } {
   try {
-    const raw = localStorage.getItem(STORAGE_KEYS.orders);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed;
+    const saved = localStorage.getItem(GIFT_STORAGE_KEYS.openedAt);
+    if (saved) {
+      return { stage: 'open', openedAtLabel: saved };
     }
   } catch {
     // ignore storage errors
   }
-  // Seed one friendly demo ticket so Kitchen Queue feels ready right out of the box
-  const starterItem = MENU_ITEMS[0];
-  return [
-    {
-      id: 'demo-ticket-100',
-      ticketNumber: 100,
-      customerName: 'Maya (ASU)',
-      pickupNote: 'Shaded table',
-      items: [
-        {
-          cartItemId: 'demo-item-1',
-          menuItem: starterItem,
-          quantity: 1,
-          modifiers: {
-            noCilantro: true,
-            noPateSwapGarlicMayo: true,
-            extraCrispyRiceCrust: false,
-            noPeanuts: false,
-            spiceLevel: 'AZ Hot (Extra Jalapeño)',
-          },
-        },
-      ],
-      total: starterItem.price,
-      paymentMethod: 'Apple Pay',
-      status: 'new',
-      createdAt: Date.now() - 120_000,
-      estimatedWaitMin: 4,
-      placedDuringBrb: false,
-    },
-  ];
+  return { stage: 'closed' };
 }
 
-function loadInitialCovers(): number {
+function loadInitialPrepState(): PrepSheetState {
   try {
-    const raw = localStorage.getItem(STORAGE_KEYS.covers);
-    const n = Number(raw);
-    if (n >= 30 && n <= 200) return n;
-  } catch {
-    // ignore
-  }
-  return 80;
-}
-
-function loadInitialBrb(): BrbState {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEYS.brb);
+    const raw = localStorage.getItem(GIFT_STORAGE_KEYS.prepState);
     if (raw) {
-      const parsed = JSON.parse(raw) as BrbState;
-      if (parsed && typeof parsed.message === 'string') {
-        return {
-          active: Boolean(parsed.active && parsed.endsAt && parsed.endsAt > Date.now()),
-          message: parsed.message,
-          durationMinutes: parsed.durationMinutes || 5,
-          endsAt: parsed.active && parsed.endsAt && parsed.endsAt > Date.now() ? parsed.endsAt : null,
-        };
+      const parsed = JSON.parse(raw) as PrepSheetState;
+      if (parsed && Array.isArray(parsed.featuredDishIds) && parsed.assumptions) {
+        return parsed;
       }
     }
   } catch {
     // ignore
   }
-  return {
-    active: false,
-    message: BRB_PRESET_MESSAGES[0],
-    durationMinutes: 5,
-    endsAt: null,
-  };
+  return DEFAULT_PREP_SHEET_STATE;
 }
 
-function loadInitialTicketSeq(): number {
+function loadInitialClosingLogs(): ClosingShiftLogEntry[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEYS.ticketCounter);
-    const n = Number(raw);
-    if (n >= 101) return n;
+    const raw = localStorage.getItem(GIFT_STORAGE_KEYS.closingLogs);
+    if (raw) {
+      const parsed = JSON.parse(raw) as ClosingShiftLogEntry[];
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
   } catch {
     // ignore
   }
-  return 101;
+  return INITIAL_CLOSING_LOGS;
+}
+
+function makeRequestId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `req-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
 export function App() {
-  const [customerKioskOnly, setCustomerKioskOnly] = useState<boolean>(getInitialKioskMode);
-  const [activeTab, setActiveTab] = useState<TabId>(() =>
-    getInitialKioskMode() ? 'kiosk' : 'sim'
+  const initialOpening = loadInitialOpeningStage();
+  const [activeTab, setActiveTab] = useState<TabId>('sim');
+  const [openingStage, setOpeningStage] = useState<OpeningStage>(initialOpening.stage);
+  const [openedAtLabel, setOpenedAtLabel] = useState<string | undefined>(
+    initialOpening.openedAtLabel
+  );
+  const [firstTicketOpen, setFirstTicketOpen] = useState(false);
+  const [apologyOpen, setApologyOpen] = useState(false);
+
+  // Isolated Simulator / Rehearsal state (never mutates live shop status)
+  const [rehearsalInputs, setRehearsalInputs] = useState<RehearsalInputs>(
+    DEFAULT_REHEARSAL_INPUTS
+  );
+  const [speedMultiplier, setSpeedMultiplier] = useState<1 | 2>(1);
+  const [muted, setMuted] = useState(true);
+  const [simStats, setSimStats] = useState<SimStats>({
+    revenue: 15.5,
+    ordersServed: 1,
+    happyRate: 100,
+    qrOrdersCaptured: 0,
+  });
+
+  // Live Pickup Order & Kitchen iPad shared service
+  const [liveSnapshot, setLiveSnapshot] = useState<LiveServiceSnapshot>(() =>
+    liveOrderService.getSnapshot()
+  );
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [draftRequestId, setDraftRequestId] = useState<string>(() => makeRequestId());
+  const [pendingRequestId, setPendingRequestId] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [activeTicketNumber, setActiveTicketNumber] = useState<number | null>(null);
+  const [simulateDropAfterAccept, setSimulateDropAfterAccept] = useState(false);
+  const [isOffline, setIsOffline] = useState(() =>
+    typeof navigator !== 'undefined' ? !navigator.onLine : false
   );
 
-  // Weather state (Open-Meteo Phoenix + scenario overrides)
+  // Weather & Prep Sheet state
+  const [weatherDisconnectedTest, setWeatherDisconnectedTest] = useState(false);
   const [liveWeather, setLiveWeather] = useState<WeatherState>(() =>
     applyWeatherScenario('live', {
       scenarioId: 'live',
       regime: 'SUNSET_GOLDEN',
-      tempF: 88,
-      tempC: 31,
-      humidity: 16,
-      windMph: 7,
+      tempF: null,
+      tempC: null,
+      humidity: null,
+      windMph: null,
       weatherCode: 0,
       conditionLabel: 'Loading Phoenix Sky…',
-      isLive: false,
-      isFallback: false,
+      source: 'unavailable',
+      weatherAvailable: false,
       updatedAt: '—',
-      forecast: [
-        { date: 'Today', dayLabel: 'Today', tempMaxF: 91, tempMinF: 64, precipProb: 0, weatherCode: 0 },
-        { date: 'Tomorrow', dayLabel: 'Tomorrow', tempMaxF: 94, tempMinF: 66, precipProb: 5, weatherCode: 1 },
-        { date: 'Day +2', dayLabel: 'Day +2', tempMaxF: 89, tempMinF: 63, precipProb: 10, weatherCode: 2 },
-      ],
+      phoenixLocalTime: 'Phoenix',
+      phoenixHour: 12,
+      phoenixDaylight: 'day',
+      attribution: SHOP_CONFIG.weatherAttribution.noncommercial,
+      forecast: [],
     })
   );
   const [scenarioId, setScenarioId] = useState<WeatherScenarioId>('live');
   const [loadingWeather, setLoadingWeather] = useState(false);
+  const [prepState, setPrepState] = useState<PrepSheetState>(loadInitialPrepState);
+  const [closingLogs, setClosingLogs] =
+    useState<ClosingShiftLogEntry[]>(loadInitialClosingLogs);
 
   const weather = applyWeatherScenario(scenarioId, liveWeather);
 
-  // Shared BRB, Sound, Speed, Prep Covers, Cart, Kitchen Queue, Easter Egg
-  const [brb, setBrb] = useState<BrbState>(loadInitialBrb);
-  const [speedMultiplier, setSpeedMultiplier] = useState<1 | 2>(1);
-  const [muted, setMuted] = useState(false);
-  const [covers, setCovers] = useState<number>(loadInitialCovers);
-  const [cart, setCart] = useState<CartItem[]>([]);
-  const [orders, setOrders] = useState<KitchenOrder[]>(loadInitialOrders);
-  const [ticketSeq, setTicketSeq] = useState<number>(loadInitialTicketSeq);
-  const [lastSubmittedOrder, setLastSubmittedOrder] = useState<KitchenOrder | null>(null);
-  const [latestKioskOrderTicket, setLatestKioskOrderTicket] = useState<number | null>(null);
-  const [apologyOpen, setApologyOpen] = useState(false);
-  const [simStats, setSimStats] = useState<SimStats>({
-    revenue: 148.5,
-    ordersServed: 11,
-    happyRate: 98,
-    qrOrdersCaptured: 2,
-  });
-
-  const refreshLiveWeather = useCallback(async () => {
+  const refreshLiveWeather = useCallback(async (disconnectedOverride?: boolean) => {
     setLoadingWeather(true);
-    const fresh = await fetchPhoenixLiveWeather();
+    const fresh = await fetchPhoenixLiveWeather({
+      simulateDisconnected: disconnectedOverride ?? weatherDisconnectedTest,
+    });
     setLiveWeather(fresh);
     setLoadingWeather(false);
-  }, []);
+  }, [weatherDisconnectedTest]);
 
   useEffect(() => {
     let cancelled = false;
     fetchPhoenixLiveWeather().then((fresh) => {
-      if (!cancelled) {
-        setLiveWeather(fresh);
-      }
+      if (!cancelled) setLiveWeather(fresh);
     });
     return () => {
       cancelled = true;
@@ -198,36 +177,37 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.orders, JSON.stringify(orders));
-    } catch {
-      // ignore
-    }
-  }, [orders]);
+    const unsub = liveOrderService.subscribe(setLiveSnapshot);
+    const timer = window.setInterval(() => {
+      liveOrderService.tickLiveBrb(Date.now());
+    }, 1000);
+    const onOnline = () => setIsOffline(false);
+    const onOffline = () => setIsOffline(true);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      unsub();
+      window.clearInterval(timer);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEYS.covers, String(covers));
+      localStorage.setItem(GIFT_STORAGE_KEYS.prepState, JSON.stringify(prepState));
     } catch {
       // ignore
     }
-  }, [covers]);
+  }, [prepState]);
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEYS.brb, JSON.stringify(brb));
+      localStorage.setItem(GIFT_STORAGE_KEYS.closingLogs, JSON.stringify(closingLogs));
     } catch {
       // ignore
     }
-  }, [brb]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.ticketCounter, String(ticketSeq));
-    } catch {
-      // ignore
-    }
-  }, [ticketSeq]);
+  }, [closingLogs]);
 
   const handleToggleMute = () => {
     const next = !muted;
@@ -239,18 +219,27 @@ export function App() {
     }
   };
 
-  const handleToggleBrbFromSim = () => {
-    soundService.unlock();
-    soundService.playTapChime();
-    setBrb((prev) =>
-      prev.active
-        ? { ...prev, active: false, endsAt: null }
-        : {
-            ...prev,
-            active: true,
-            endsAt: Date.now() + prev.durationMinutes * 60_000,
-          }
-    );
+  const handleOpenShop = () => {
+    setOpeningStage('first_guest');
+  };
+
+  const handleServeFirstGuest = () => {
+    const stamp = new Date().toLocaleDateString('vi-VN');
+    setOpeningStage('open');
+    setOpenedAtLabel(stamp);
+    try {
+      localStorage.setItem(GIFT_STORAGE_KEYS.openedAt, stamp);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleSkipToOpen = () => {
+    handleServeFirstGuest();
+  };
+
+  const handleReplayOpening = () => {
+    setOpeningStage('closed');
   };
 
   const handleAddToCart = (
@@ -260,6 +249,7 @@ export function App() {
   ) => {
     soundService.unlock();
     soundService.playTapChime();
+    setSubmitError(null);
     setCart((prev) => [
       ...prev,
       {
@@ -271,172 +261,221 @@ export function App() {
     ]);
   };
 
-  const handleRemoveCartItem = (cartItemId: string) => {
-    setCart((prev) => prev.filter((item) => item.cartItemId !== cartItemId));
-  };
-
-  const handlePlaceOrder = (payload: {
+  const handleSubmitOrder = (payload: {
     customerName: string;
     pickupNote: string;
-    paymentMethod: 'Apple Pay' | 'Square Pay' | 'At Counter';
-  }) => {
-    if (cart.length === 0) return;
+  }): SubmitOrderResult => {
     soundService.unlock();
-    soundService.playDing();
-
-    const total = Number(
-      cart.reduce((sum, ci) => sum + ci.menuItem.price * ci.quantity, 0).toFixed(2)
-    );
-    const maxPrep = Math.max(...cart.map((ci) => ci.menuItem.prepMinutes));
-    const newOrder: KitchenOrder = {
-      id: `ord-${Date.now()}`,
-      ticketNumber: ticketSeq,
+    const res = liveOrderService.submitLiveOrder({
+      clientRequestId: draftRequestId,
       customerName: payload.customerName,
-      pickupNote: payload.pickupNote || undefined,
+      pickupNote: payload.pickupNote,
       items: cart,
-      total,
-      paymentMethod: payload.paymentMethod,
-      status: 'new',
-      createdAt: Date.now(),
-      estimatedWaitMin: maxPrep + (brb.active ? 3 : 1),
-      placedDuringBrb: brb.active,
-    };
+      expectedRevision: liveSnapshot.revision,
+      isOffline,
+      simulateNetworkDropAfterAccept: simulateDropAfterAccept,
+    });
 
-    setOrders((prev) => [newOrder, ...prev]);
-    setTicketSeq((n) => n + 1);
-    setLastSubmittedOrder(newOrder);
-    setLatestKioskOrderTicket(newOrder.ticketNumber);
-    setCart([]);
+    if (res.status === 'ok') {
+      soundService.playDing();
+      setCart([]);
+      setPendingRequestId(null);
+      setSubmitError(null);
+      setSimulateDropAfterAccept(false);
+      setDraftRequestId(makeRequestId());
+      setActiveTicketNumber(res.order.ticketNumber);
+    } else if (res.status === 'network_pending') {
+      setPendingRequestId(res.clientRequestId);
+      setSubmitError(res.message);
+    } else {
+      setSubmitError(res.message);
+    }
+
+    return res;
   };
 
-  const handleAdvanceKitchenStatus = (
-    orderId: string,
-    nextStatus: KitchenOrderStatus
-  ) => {
-    soundService.unlock();
-    soundService.playTapChime();
-    setOrders((prev) =>
-      prev.map((ord) => (ord.id === orderId ? { ...ord, status: nextStatus } : ord))
-    );
+  const handleRetryPending = () => {
+    if (!pendingRequestId) return;
+    setSimulateDropAfterAccept(false);
+    const res = liveOrderService.submitLiveOrder({
+      clientRequestId: pendingRequestId,
+      customerName: 'Phoenix Guest',
+      items: cart,
+      isOffline,
+    });
+
+    if (res.status === 'ok') {
+      soundService.playDing();
+      setCart([]);
+      setPendingRequestId(null);
+      setSubmitError(null);
+      setDraftRequestId(makeRequestId());
+      setActiveTicketNumber(res.order.ticketNumber);
+    } else {
+      setSubmitError(res.message);
+    }
   };
 
-  const handleDeleteOrder = (orderId: string) => {
-    setOrders((prev) => prev.filter((ord) => ord.id !== orderId));
-  };
+  const activeTicket: LiveOrder | null =
+    activeTicketNumber !== null
+      ? liveSnapshot.orders.find((o) => o.ticketNumber === activeTicketNumber) ?? null
+      : null;
 
-  const activeKitchenCount = orders.filter((o) => o.status !== 'ready').length;
+  const activeKitchenCount = liveSnapshot.orders.filter(
+    (o) =>
+      o.kitchenStatus === 'awaiting_allergy_review' ||
+      o.kitchenStatus === 'new' ||
+      o.kitchenStatus === 'cooking' ||
+      o.kitchenStatus === 'ready'
+  ).length;
+
+  const allergyAlertCount = liveSnapshot.orders.filter(
+    (o) => o.kitchenStatus === 'awaiting_allergy_review'
+  ).length;
 
   return (
-    <div className="min-h-screen bg-[#FFF8F0] text-[#2B1E1A] flex flex-col">
+    <div className="min-h-screen bg-[#FAF5EE] text-[#241916] flex flex-col">
       <Navigation
         activeTab={activeTab}
         activeKitchenCount={activeKitchenCount}
-        brbActive={brb.active}
-        customerKioskOnly={customerKioskOnly}
+        allergyAlertCount={allergyAlertCount}
+        brbActive={liveSnapshot.brb.active}
         onSelectTab={(tab) => {
           soundService.unlock();
           setActiveTab(tab);
-        }}
-        onExitCustomerKiosk={() => {
-          setCustomerKioskOnly(false);
-          setActiveTab('sim');
-          if (typeof window !== 'undefined') {
-            const url = new URL(window.location.href);
-            url.searchParams.delete('mode');
-            window.history.replaceState({}, '', url.toString());
-          }
         }}
       />
 
       <main className="flex-1 w-full max-w-6xl mx-auto px-4 pt-4 pb-6">
         {activeTab === 'sim' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            <div className="lg:col-span-8 space-y-3">
+            <div className={openingStage === 'open' ? 'lg:col-span-7' : 'lg:col-span-12'}>
               <PhoenixSimCanvas
                 weather={weather}
-                brbActive={brb.active}
+                openingStage={openingStage}
+                burnerCount={rehearsalInputs.burnerCount}
+                rehearsalBrbActive={
+                  openingStage === 'open' && rehearsalInputs.rehearsalBrbEnabled
+                }
                 speedMultiplier={speedMultiplier}
-                onStatsChange={setSimStats}
+                onOpenShop={handleOpenShop}
+                onServeFirstGuest={handleServeFirstGuest}
+                onOpenFirstTicket={() => setFirstTicketOpen(true)}
                 onMailboxOpen={() => setApologyOpen(true)}
-                latestKioskOrderTicket={latestKioskOrderTicket}
+                onSkipToOpen={handleSkipToOpen}
+                onReplayOpening={handleReplayOpening}
+                onStatsChange={setSimStats}
               />
             </div>
 
-            <div className="lg:col-span-4 space-y-4 pb-16 sm:pb-0">
-              <SimControls
-                stats={simStats}
-                weather={weather}
-                brbActive={brb.active}
-                speedMultiplier={speedMultiplier}
-                muted={muted}
-                onToggleBrb={handleToggleBrbFromSim}
-                onSelectWeatherScenario={(id) => {
-                  soundService.unlock();
-                  soundService.playTapChime();
-                  setScenarioId(id);
-                }}
-                onToggleSpeed={() => setSpeedMultiplier((s) => (s === 1 ? 2 : 1))}
-                onToggleMute={handleToggleMute}
-                onOpenKiosk={() => setActiveTab('kiosk')}
-              />
-
-              <AdvisorPanelPlaceholder
-                weather={weather}
-                covers={covers}
-                activeKitchenCount={activeKitchenCount}
-                onOpenAdvisor={() => setActiveTab('advisor')}
-                onOpenKitchen={() => setActiveTab('kitchen')}
-              />
-            </div>
+            {openingStage === 'open' && (
+              <div className="lg:col-span-5 pb-20 sm:pb-0">
+                <LunchRushRehearsal
+                  stats={simStats}
+                  weather={weather}
+                  inputs={rehearsalInputs}
+                  speedMultiplier={speedMultiplier}
+                  muted={muted}
+                  onChangeInputs={setRehearsalInputs}
+                  onSelectWeatherScenario={(id) => {
+                    soundService.unlock();
+                    soundService.playTapChime();
+                    setScenarioId(id);
+                  }}
+                  onToggleSpeed={() => setSpeedMultiplier((s) => (s === 1 ? 2 : 1))}
+                  onToggleMute={handleToggleMute}
+                />
+              </div>
+            )}
           </div>
         )}
 
         {activeTab === 'kiosk' && (
           <KioskView
-            brb={brb}
+            snapshot={liveSnapshot}
             weather={weather}
             cart={cart}
-            customerKioskOnly={customerKioskOnly}
-            lastSubmittedOrder={lastSubmittedOrder}
+            customerKioskOnly={false}
+            isOffline={isOffline}
+            pendingRequestId={pendingRequestId}
+            submitError={submitError}
+            activeTicket={activeTicket}
+            simulateDropAfterAccept={simulateDropAfterAccept}
+            onToggleSimulateDrop={setSimulateDropAfterAccept}
             onUpdateBrb={(next) => {
               soundService.unlock();
               soundService.playTapChime();
-              setBrb(next);
+              liveOrderService.updateLiveBrb(next);
             }}
+            onConfirmReturn={() => {
+              soundService.unlock();
+              soundService.playTapChime();
+              liveOrderService.confirmOwnerReturn();
+            }}
+            onChangeDestination={(dest) => liveOrderService.setOrderingDestination(dest)}
             onAddToCart={handleAddToCart}
-            onRemoveCartItem={handleRemoveCartItem}
-            onPlaceOrder={handlePlaceOrder}
-            onGoToKitchen={() => {
-              setCustomerKioskOnly(false);
-              setActiveTab('kitchen');
-            }}
+            onRemoveCartItem={(id) =>
+              setCart((prev) => prev.filter((item) => item.cartItemId !== id))
+            }
+            onSubmitOrder={handleSubmitOrder}
+            onRetryPending={handleRetryPending}
           />
         )}
 
         {activeTab === 'advisor' && (
           <PrepAdvisorView
             weather={weather}
-            covers={covers}
+            prepState={prepState}
+            closingLogs={closingLogs}
+            liveOrders={liveSnapshot.orders}
             loadingWeather={loadingWeather}
-            onChangeCovers={setCovers}
+            weatherDisconnectedTest={weatherDisconnectedTest}
+            onChangePrepState={setPrepState}
+            onAddClosingLog={(entry) =>
+              setClosingLogs((prev) => [entry, ...prev])
+            }
             onSelectScenario={(id) => {
               soundService.unlock();
               soundService.playTapChime();
               setScenarioId(id);
             }}
-            onRefreshLive={refreshLiveWeather}
+            onToggleWeatherDisconnect={(disconnected) => {
+              setWeatherDisconnectedTest(disconnected);
+              refreshLiveWeather(disconnected);
+            }}
+            onRefreshLive={() => refreshLiveWeather()}
           />
         )}
 
         {activeTab === 'kitchen' && (
           <KitchenQueue
-            orders={orders}
-            onAdvanceStatus={handleAdvanceKitchenStatus}
-            onDeleteOrder={handleDeleteOrder}
+            snapshot={liveSnapshot}
+            onAdvanceStatus={(orderId: string, nextStatus: KitchenOrderStatus) => {
+              soundService.unlock();
+              soundService.playTapChime();
+              liveOrderService.updateKitchenStatus(orderId, nextStatus);
+            }}
+            onUpdatePaymentStatus={(orderId: string, status: PaymentStatus) =>
+              liveOrderService.updatePaymentStatus(orderId, status)
+            }
+            onReviewAllergy={(orderId, decision, note) =>
+              liveOrderService.reviewAllergyOrder(orderId, decision, note)
+            }
+            onSetDishStock={(dishId, count) =>
+              liveOrderService.setDishStock(dishId, count)
+            }
+            onTogglePaused={(paused) => liveOrderService.setOrdersPaused(paused)}
+            onConfirmBrbReturn={() => liveOrderService.confirmOwnerReturn()}
             onOpenKiosk={() => setActiveTab('kiosk')}
           />
         )}
       </main>
+
+      <FirstTicketModal
+        open={firstTicketOpen}
+        openedAtLabel={openedAtLabel}
+        onClose={() => setFirstTicketOpen(false)}
+      />
 
       <ApologyModal open={apologyOpen} onClose={() => setApologyOpen(false)} />
     </div>

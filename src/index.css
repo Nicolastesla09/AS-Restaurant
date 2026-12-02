@@ -5,8 +5,8 @@
 @layer base {
   html,
   body {
-    background-color: #FFF8F0;
-    color: #2B1E1A;
+    background-color: #FAF5EE;
+    color: #241916;
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     overflow-x: hidden;
     -webkit-tap-highlight-color: transparent;
@@ -15,14 +15,23 @@
   h1, h2, h3, .font-display {
     font-family: 'Fraunces', Georgia, serif;
   }
+
+  :focus-visible {
+    outline: 2px solid #C24522;
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
 
 /* Tactile warm paper subtle grain overlay for letter & cards */
 .paper-surface {
-  background-color: #FFFDF8;
+  background-color: #FFFDF9;
   background-image:
-    radial-gradient(rgba(217, 93, 57, 0.04) 1px, transparent 0),
-    radial-gradient(rgba(122, 92, 82, 0.03) 1px, transparent 0);
+    radial-gradient(rgba(194, 69, 34, 0.04) 1px, transparent 0),
+    radial-gradient(rgba(94, 70, 62, 0.03) 1px, transparent 0);
   background-size: 24px 24px;
   background-position: 0 0, 12px 12px;
 }
@@ -51,4 +60,15 @@
 
 .animate-float-slow {
   animation: gentle-float 3.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

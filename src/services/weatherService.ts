@@ -1,15 +1,68 @@
-import { SHOP_CONFIG } from '../config/shopConfig';
+import { SHOP_CONFIG } from '../config/shopConfig.ts';
 import type {
   DailyForecastDay,
+  PhoenixDaylight,
   WeatherRegime,
   WeatherScenarioId,
   WeatherState,
-} from '../types';
+} from '../types/index.ts';
 
 const OPEN_METEO_URL = `https://api.open-meteo.com/v1/forecast?latitude=${SHOP_CONFIG.coordinates.lat}&longitude=${SHOP_CONFIG.coordinates.lon}&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=America%2FPhoenix`;
 
+const WEATHER_CACHE_KEY = 'as_live_weather_cache_v2';
+
+export interface SimpleStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+interface CachedWeatherPayload {
+  savedAtPhoenix: string;
+  tempF: number;
+  humidity: number;
+  windMph: number;
+  weatherCode: number;
+  conditionLabel: string;
+  forecast: DailyForecastDay[];
+}
+
 export function fToC(f: number): number {
   return Math.round(((f - 32) * 5) / 9);
+}
+
+export function getPhoenixClock(now = new Date()): {
+  phoenixLocalTime: string;
+  phoenixHour: number;
+  phoenixDaylight: PhoenixDaylight;
+} {
+  const timeFmt = new Intl.DateTimeFormat('en-US', {
+    timeZone: SHOP_CONFIG.timezone,
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  });
+  const hourFmt = new Intl.DateTimeFormat('en-US', {
+    timeZone: SHOP_CONFIG.timezone,
+    hour: 'numeric',
+    hour12: false,
+  });
+
+  const phoenixLocalTime = `${timeFmt.format(now)} MST`;
+  const parsedHour = Number(hourFmt.format(now));
+  const phoenixHour = Number.isFinite(parsedHour) ? parsedHour % 24 : 12;
+
+  let phoenixDaylight: PhoenixDaylight = 'day';
+  if (phoenixHour >= 5 && phoenixHour < 7) {
+    phoenixDaylight = 'dawn';
+  } else if (phoenixHour >= 7 && phoenixHour < 17) {
+    phoenixDaylight = 'day';
+  } else if (phoenixHour >= 17 && phoenixHour < 20) {
+    phoenixDaylight = 'sunset';
+  } else {
+    phoenixDaylight = 'night';
+  }
+
+  return { phoenixLocalTime, phoenixHour, phoenixDaylight };
 }
 
 export function describeWmoCode(code: number): string {
@@ -39,28 +92,68 @@ export function deriveRegime(
   return 'SUNSET_GOLDEN';
 }
 
-function buildFallbackLiveWeather(): WeatherState {
-  const tempF = 88;
-  const humidity = 16;
-  const windMph = 7;
-  const weatherCode = 0;
+function getDefaultStorage(): SimpleStorage | null {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      return window.localStorage;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export function readCachedWeather(storage: SimpleStorage | null = getDefaultStorage()): WeatherState | null {
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(WEATHER_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as CachedWeatherPayload;
+    if (typeof parsed.tempF !== 'number') return null;
+    const clock = getPhoenixClock();
+    return {
+      scenarioId: 'live',
+      regime: deriveRegime(parsed.tempF, parsed.windMph, parsed.weatherCode),
+      tempF: parsed.tempF,
+      tempC: fToC(parsed.tempF),
+      humidity: parsed.humidity,
+      windMph: parsed.windMph,
+      weatherCode: parsed.weatherCode,
+      conditionLabel: parsed.conditionLabel,
+      source: 'cached',
+      weatherAvailable: true,
+      cachedAt: parsed.savedAtPhoenix,
+      updatedAt: `Saved ${parsed.savedAtPhoenix}`,
+      phoenixLocalTime: clock.phoenixLocalTime,
+      phoenixHour: clock.phoenixHour,
+      phoenixDaylight: clock.phoenixDaylight,
+      attribution: SHOP_CONFIG.weatherAttribution.noncommercial,
+      forecast: Array.isArray(parsed.forecast) ? parsed.forecast : [],
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function buildUnavailableWeatherState(): WeatherState {
+  const clock = getPhoenixClock();
   return {
     scenarioId: 'live',
-    regime: deriveRegime(tempF, windMph, weatherCode),
-    tempF,
-    tempC: fToC(tempF),
-    humidity,
-    windMph,
-    weatherCode,
-    conditionLabel: 'Sonoran Golden Afternoon (Offline Snapshot)',
-    isLive: false,
-    isFallback: true,
-    updatedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    forecast: [
-      { date: 'Today', dayLabel: 'Today', tempMaxF: 91, tempMinF: 64, precipProb: 0, weatherCode: 0 },
-      { date: 'Tomorrow', dayLabel: 'Tomorrow', tempMaxF: 94, tempMinF: 66, precipProb: 5, weatherCode: 1 },
-      { date: 'Day 3', dayLabel: 'Day +2', tempMaxF: 89, tempMinF: 63, precipProb: 10, weatherCode: 2 },
-    ],
+    regime: 'SUNSET_GOLDEN',
+    tempF: null,
+    tempC: null,
+    humidity: null,
+    windMph: null,
+    weatherCode: -1,
+    conditionLabel: 'Weather service unavailable',
+    source: 'unavailable',
+    weatherAvailable: false,
+    updatedAt: 'Unavailable',
+    phoenixLocalTime: clock.phoenixLocalTime,
+    phoenixHour: clock.phoenixHour,
+    phoenixDaylight: clock.phoenixDaylight,
+    attribution: SHOP_CONFIG.weatherAttribution.noncommercial,
+    forecast: [],
   };
 }
 
@@ -72,28 +165,53 @@ function formatDayLabel(isoDate: string, idx: number): string {
   return d.toLocaleDateString('en-US', { weekday: 'short' });
 }
 
-export async function fetchPhoenixLiveWeather(): Promise<WeatherState> {
+export async function fetchPhoenixLiveWeather(options?: {
+  simulateDisconnected?: boolean;
+  storage?: SimpleStorage | null;
+}): Promise<WeatherState> {
+  const storage = options?.storage === undefined ? getDefaultStorage() : options.storage;
+  const clock = getPhoenixClock();
+
+  if (options?.simulateDisconnected) {
+    return readCachedWeather(storage) ?? buildUnavailableWeatherState();
+  }
+
   try {
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 6500);
+    const timer = globalThis.setTimeout(() => controller.abort(), 6500);
     const res = await fetch(OPEN_METEO_URL, { signal: controller.signal });
-    window.clearTimeout(timer);
+    globalThis.clearTimeout(timer);
 
     if (!res.ok) {
-      return buildFallbackLiveWeather();
+      return readCachedWeather(storage) ?? buildUnavailableWeatherState();
     }
 
-    const data = await res.json();
+    const data = (await res.json()) as {
+      current?: {
+        temperature_2m?: number;
+        relative_humidity_2m?: number;
+        wind_speed_10m?: number;
+        weather_code?: number;
+      };
+      daily?: {
+        time?: string[];
+        temperature_2m_max?: number[];
+        temperature_2m_min?: number[];
+        precipitation_probability_max?: number[];
+        weather_code?: number[];
+      };
+    };
     const cur = data?.current;
     const daily = data?.daily;
     if (!cur || typeof cur.temperature_2m !== 'number') {
-      return buildFallbackLiveWeather();
+      return readCachedWeather(storage) ?? buildUnavailableWeatherState();
     }
 
     const tempF = Math.round(cur.temperature_2m);
     const humidity = Math.round(cur.relative_humidity_2m ?? 18);
     const windMph = Math.round(cur.wind_speed_10m ?? 6);
     const weatherCode = Number(cur.weather_code ?? 0);
+    const conditionLabel = describeWmoCode(weatherCode);
 
     const forecast: DailyForecastDay[] = [];
     const dates: string[] = Array.isArray(daily?.time) ? daily.time : [];
@@ -101,11 +219,27 @@ export async function fetchPhoenixLiveWeather(): Promise<WeatherState> {
       forecast.push({
         date: dates[i],
         dayLabel: formatDayLabel(dates[i], i),
-        tempMaxF: Math.round(daily.temperature_2m_max?.[i] ?? tempF + 4),
-        tempMinF: Math.round(daily.temperature_2m_min?.[i] ?? tempF - 18),
-        precipProb: Math.round(daily.precipitation_probability_max?.[i] ?? 0),
-        weatherCode: Number(daily.weather_code?.[i] ?? weatherCode),
+        tempMaxF: Math.round(daily?.temperature_2m_max?.[i] ?? tempF + 4),
+        tempMinF: Math.round(daily?.temperature_2m_min?.[i] ?? tempF - 18),
+        precipProb: Math.round(daily?.precipitation_probability_max?.[i] ?? 0),
+        weatherCode: Number(daily?.weather_code?.[i] ?? weatherCode),
       });
+    }
+
+    const payload: CachedWeatherPayload = {
+      savedAtPhoenix: clock.phoenixLocalTime,
+      tempF,
+      humidity,
+      windMph,
+      weatherCode,
+      conditionLabel,
+      forecast,
+    };
+
+    try {
+      storage?.setItem(WEATHER_CACHE_KEY, JSON.stringify(payload));
+    } catch {
+      // ignore storage quota errors
     }
 
     return {
@@ -116,14 +250,19 @@ export async function fetchPhoenixLiveWeather(): Promise<WeatherState> {
       humidity,
       windMph,
       weatherCode,
-      conditionLabel: describeWmoCode(weatherCode),
-      isLive: true,
-      isFallback: false,
-      updatedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      forecast: forecast.length > 0 ? forecast : buildFallbackLiveWeather().forecast,
+      conditionLabel,
+      source: 'live_open_meteo',
+      weatherAvailable: true,
+      cachedAt: clock.phoenixLocalTime,
+      updatedAt: clock.phoenixLocalTime,
+      phoenixLocalTime: clock.phoenixLocalTime,
+      phoenixHour: clock.phoenixHour,
+      phoenixDaylight: clock.phoenixDaylight,
+      attribution: SHOP_CONFIG.weatherAttribution.noncommercial,
+      forecast,
     };
   } catch {
-    return buildFallbackLiveWeather();
+    return readCachedWeather(storage) ?? buildUnavailableWeatherState();
   }
 }
 
@@ -131,8 +270,16 @@ export function applyWeatherScenario(
   scenarioId: WeatherScenarioId,
   liveWeather: WeatherState
 ): WeatherState {
+  const clock = getPhoenixClock();
+
   if (scenarioId === 'live') {
-    return { ...liveWeather, scenarioId: 'live' };
+    return {
+      ...liveWeather,
+      scenarioId: 'live',
+      phoenixLocalTime: clock.phoenixLocalTime,
+      phoenixHour: clock.phoenixHour,
+      phoenixDaylight: clock.phoenixDaylight,
+    };
   }
 
   if (scenarioId === 'heatwave') {
@@ -144,10 +291,14 @@ export function applyWeatherScenario(
       humidity: 9,
       windMph: 8,
       weatherCode: 0,
-      conditionLabel: 'July Heatwave • Blazing Sun',
-      isLive: false,
-      isFallback: false,
-      updatedAt: 'Sim Preset',
+      conditionLabel: 'Simulated July Heatwave • Blazing Sun',
+      source: 'simulated',
+      weatherAvailable: true,
+      updatedAt: 'Simulated scenario',
+      phoenixLocalTime: clock.phoenixLocalTime,
+      phoenixHour: clock.phoenixHour,
+      phoenixDaylight: 'day',
+      attribution: 'Simulated Phoenix weather scenario (does not affect baseline recipe totals)',
       forecast: [
         { date: 'Today', dayLabel: 'Today', tempMaxF: 113, tempMinF: 87, precipProb: 0, weatherCode: 0 },
         { date: 'Tomorrow', dayLabel: 'Tomorrow', tempMaxF: 115, tempMinF: 89, precipProb: 0, weatherCode: 0 },
@@ -165,10 +316,14 @@ export function applyWeatherScenario(
       humidity: 28,
       windMph: 5,
       weatherCode: 1,
-      conditionLabel: 'January Snowbird Evening • Crisp Breeze',
-      isLive: false,
-      isFallback: false,
-      updatedAt: 'Sim Preset',
+      conditionLabel: 'Simulated Jan Snowbird Evening • Crisp Breeze',
+      source: 'simulated',
+      weatherAvailable: true,
+      updatedAt: 'Simulated scenario',
+      phoenixLocalTime: clock.phoenixLocalTime,
+      phoenixHour: clock.phoenixHour,
+      phoenixDaylight: 'night',
+      attribution: 'Simulated Phoenix weather scenario (does not affect baseline recipe totals)',
       forecast: [
         { date: 'Today', dayLabel: 'Today', tempMaxF: 66, tempMinF: 47, precipProb: 0, weatherCode: 1 },
         { date: 'Tomorrow', dayLabel: 'Tomorrow', tempMaxF: 68, tempMinF: 48, precipProb: 5, weatherCode: 0 },
@@ -185,10 +340,14 @@ export function applyWeatherScenario(
     humidity: 54,
     windMph: 22,
     weatherCode: 95,
-    conditionLabel: 'August Monsoon Storm • Gusty Rain',
-    isLive: false,
-    isFallback: false,
-    updatedAt: 'Sim Preset',
+    conditionLabel: 'Simulated Aug Monsoon Storm • Gusty Rain',
+    source: 'simulated',
+    weatherAvailable: true,
+    updatedAt: 'Simulated scenario',
+    phoenixLocalTime: clock.phoenixLocalTime,
+    phoenixHour: clock.phoenixHour,
+    phoenixDaylight: clock.phoenixDaylight,
+    attribution: 'Simulated Phoenix weather scenario (does not affect baseline recipe totals)',
     forecast: [
       { date: 'Today', dayLabel: 'Today', tempMaxF: 96, tempMinF: 78, precipProb: 75, weatherCode: 95 },
       { date: 'Tomorrow', dayLabel: 'Tomorrow', tempMaxF: 98, tempMinF: 79, precipProb: 45, weatherCode: 80 },

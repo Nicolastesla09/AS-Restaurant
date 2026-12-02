@@ -1,6 +1,6 @@
 class SoundService {
   private ctx: AudioContext | null = null;
-  private muted = false;
+  private muted = true;
 
   public setMuted(muted: boolean) {
     this.muted = muted;

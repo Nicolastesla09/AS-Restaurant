@@ -1,27 +1,44 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ClipboardCheck,
   CloudRain,
-  Coffee,
   Droplets,
   Flame,
   RefreshCw,
-  Sliders,
   Snowflake,
-  Sparkles,
   Sun,
   TrendingUp,
+  WifiOff,
   Wind,
 } from 'lucide-react';
-import { calculatePrepPlan } from '../../services/prepCalculator';
-import type { WeatherScenarioId, WeatherState } from '../../types';
+import { SHOP_CONFIG } from '../../config/shopConfig.ts';
+import { COMBO_DRINK_OPTIONS, COMBO_MAIN_OPTIONS, MENU_ITEMS } from '../../data/menuData.ts';
+import {
+  calculateRecipePrepSheet,
+  countComparableServices,
+  DEFAULT_PREP_SHEET_STATE,
+  WORKED_EXAMPLE_PREP_STATE,
+} from '../../services/prepCalculator.ts';
+import type {
+  ClosingShiftLogEntry,
+  LiveOrder,
+  PrepSheetState,
+  WeatherScenarioId,
+  WeatherState,
+} from '../../types/index.ts';
 
 interface PrepAdvisorViewProps {
   weather: WeatherState;
-  covers: number;
+  prepState: PrepSheetState;
+  closingLogs: ClosingShiftLogEntry[];
+  liveOrders: LiveOrder[];
   loadingWeather: boolean;
-  onChangeCovers: (covers: number) => void;
+  weatherDisconnectedTest: boolean;
+  onChangePrepState: (next: PrepSheetState) => void;
+  onAddClosingLog: (entry: ClosingShiftLogEntry) => void;
   onSelectScenario: (id: WeatherScenarioId) => void;
+  onToggleWeatherDisconnect: (disconnected: boolean) => void;
   onRefreshLive: () => void;
 }
 
@@ -32,289 +49,623 @@ const SCENARIO_BUTTONS: Array<{
   icon: React.ReactNode;
 }> = [
   { id: 'live', title: 'Live Today', sub: 'Open-Meteo PHX', icon: <Sun className="w-4 h-4" /> },
-  { id: 'heatwave', title: 'July Heatwave', sub: '113°F • 9% RH', icon: <Flame className="w-4 h-4" /> },
-  { id: 'cool_evening', title: 'Jan Snowbird', sub: '60°F • 28% RH', icon: <Snowflake className="w-4 h-4" /> },
-  { id: 'monsoon', title: 'Aug Monsoon', sub: '22 mph • Rain', icon: <CloudRain className="w-4 h-4" /> },
+  { id: 'heatwave', title: 'Sim Heatwave', sub: '113°F • 9% RH', icon: <Flame className="w-4 h-4" /> },
+  { id: 'cool_evening', title: 'Sim Snowbird', sub: '60°F • 28% RH', icon: <Snowflake className="w-4 h-4" /> },
+  { id: 'monsoon', title: 'Sim Monsoon', sub: '22 mph • Rain', icon: <CloudRain className="w-4 h-4" /> },
 ];
 
 export const PrepAdvisorView: React.FC<PrepAdvisorViewProps> = ({
   weather,
-  covers,
+  prepState,
+  closingLogs,
+  liveOrders,
   loadingWeather,
-  onChangeCovers,
+  weatherDisconnectedTest,
+  onChangePrepState,
+  onAddClosingLog,
   onSelectScenario,
+  onToggleWeatherDisconnect,
   onRefreshLive,
 }) => {
-  const plan = useMemo(() => calculatePrepPlan(covers, weather), [covers, weather]);
+  const [leftoverBaguettes, setLeftoverBaguettes] = useState(2);
+  const [wastePorkGrams, setWastePorkGrams] = useState(80);
+  const [soldOutInput, setSoldOutInput] = useState('');
+  const [closingNote, setClosingNote] = useState('');
+
+  const sheet = useMemo(
+    () => calculateRecipePrepSheet(prepState, weather),
+    [prepState, weather]
+  );
+
+  const comparableCount = useMemo(
+    () => countComparableServices(closingLogs, weather.regime),
+    [closingLogs, weather.regime]
+  );
+
+  const completedLiveSales = liveOrders.filter(
+    (o) => o.kitchenStatus === 'picked_up' || o.kitchenStatus === 'ready'
+  ).length;
+
+  const updateDaypart = (dishId: string, part: 'lunch' | 'dinner', val: number) => {
+    const prev = prepState.daypartDemand[dishId] ?? { lunch: 0, dinner: 0 };
+    onChangePrepState({
+      ...prepState,
+      daypartDemand: {
+        ...prepState.daypartDemand,
+        [dishId]: {
+          ...prev,
+          [part]: Math.max(0, Math.min(200, Math.round(val))),
+        },
+      },
+    });
+  };
+
+  const toggleFeatured = (dishId: string) => {
+    const exists = prepState.featuredDishIds.includes(dishId);
+    const featuredDishIds = exists
+      ? prepState.featuredDishIds.filter((id) => id !== dishId)
+      : [...prepState.featuredDishIds, dishId];
+    onChangePrepState({ ...prepState, featuredDishIds });
+  };
+
+  const updateAssumption = (key: keyof PrepSheetState['assumptions'], val: number) => {
+    onChangePrepState({
+      ...prepState,
+      assumptions: {
+        ...prepState.assumptions,
+        [key]: Math.max(0, val),
+      },
+    });
+  };
+
+  const handleSaveClosing = (e: React.FormEvent) => {
+    e.preventDefault();
+    const soldOutDishes = soldOutInput
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    onAddClosingLog({
+      id: `shift-${Date.now()}`,
+      dateLabel: `Shift (${weather.phoenixLocalTime})`,
+      regime: weather.regime,
+      dayType: 'weekday',
+      soldCount: completedLiveSales,
+      leftoverBaguettes,
+      wastePorkGrams,
+      soldOutDishes,
+      notes: closingNote.trim() || undefined,
+    });
+    setSoldOutInput('');
+    setClosingNote('');
+  };
+
+  const sourceBadge =
+    weather.source === 'live_open_meteo'
+      ? { label: 'Live (Open-Meteo)', style: 'bg-[#E6F0EA] text-[#2F5E45]' }
+      : weather.source === 'cached'
+        ? {
+            label: `Cached · ${weather.cachedAt ?? 'saved'}`,
+            style: 'bg-[#FEF3DC] text-[#9A5714]',
+          }
+        : weather.source === 'simulated'
+          ? { label: 'Simulated Weather', style: 'bg-[#F3EAE0] text-[#9A5714]' }
+          : { label: 'Weather Unavailable', style: 'bg-[#FCE8E6] text-[#A23618]' };
 
   return (
-    <div className="space-y-5 pb-20 sm:pb-6">
-      {/* Phoenix Weather Hero & Scenario Switcher */}
-      <div className="rounded-3xl bg-gradient-to-br from-[#F6EBDC] to-[#FFFDF9] border border-[#2B1E1A]/10 p-5 shadow-sm space-y-4">
+    <div className="space-y-5 pb-24 sm:pb-6">
+      {/* Phoenix Local Time & Weather Panel */}
+      <section className="rounded-2xl bg-[#FFFDF9] border border-[#E5D9CC] p-5 shadow-sm space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#D95D39]">
-              <span>Phoenix, AZ Weather &amp; Prep Advisor</span>
-              <span className="px-2 py-0.5 rounded-full bg-[#FFFDF9] border border-[#2B1E1A]/10 text-[#7A5C52]">
-                {weather.isLive
-                  ? 'Live Open-Meteo'
-                  : weather.isFallback
-                    ? 'Offline Snapshot'
-                    : 'Test Scenario'}
+            <div className="flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#C24522]">
+              <span>Phoenix Local: {weather.phoenixLocalTime} ({weather.phoenixDaylight})</span>
+              <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold normal-case ${sourceBadge.style}`}>
+                {sourceBadge.label}
               </span>
             </div>
-            <div className="flex items-baseline gap-3 mt-1.5">
-              <span className="text-3xl sm:text-4xl font-display font-bold text-[#2B1E1A]">
-                {weather.tempF}°F
-              </span>
-              <span className="text-sm font-semibold text-[#7A5C52]">
-                ({weather.tempC}°C) • {weather.conditionLabel}
-              </span>
-            </div>
+
+            {weather.weatherAvailable && weather.tempF !== null ? (
+              <div className="flex items-baseline gap-3 mt-1.5">
+                <span className="text-3xl sm:text-4xl font-display font-bold text-[#241916] tabular-nums">
+                  {weather.tempF}°F
+                </span>
+                <span className="text-sm font-semibold text-[#5E463E]">
+                  ({weather.tempC}°C) • {weather.conditionLabel}
+                </span>
+              </div>
+            ) : (
+              <div className="mt-2 flex items-center gap-2 text-sm font-bold text-[#A23618]">
+                <WifiOff className="w-4 h-4" />
+                <span>Weather forecast unavailable — using exact baseline recipe totals.</span>
+              </div>
+            )}
           </div>
 
-          <button
-            type="button"
-            onClick={onRefreshLive}
-            disabled={loadingWeather}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#FFFDF9] border border-[#2B1E1A]/15 text-xs font-bold text-[#2B1E1A] hover:border-[#D95D39]/50 transition-colors disabled:opacity-60"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loadingWeather ? 'animate-spin' : ''}`} />
-            <span>Refresh Live PHX</span>
-          </button>
-        </div>
-
-        {/* Metrics + 3-day Forecast */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
-          <div className="lg:col-span-5 grid grid-cols-2 gap-2.5">
-            <div
-              className={`rounded-2xl p-3 border ${
-                weather.humidity < 20
-                  ? 'bg-[#D95D39]/10 border-[#D95D39]/30'
-                  : 'bg-[#FFFDF9] border-[#2B1E1A]/10'
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              id="advisor-disconnect-weather"
+              type="button"
+              onClick={() => onToggleWeatherDisconnect(!weatherDisconnectedTest)}
+              className={`min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors ${
+                weatherDisconnectedTest
+                  ? 'bg-[#FCE8E6] border-[#C24522]/50 text-[#A23618]'
+                  : 'bg-[#FAF5EE] border-[#E5D9CC] text-[#5E463E]'
               }`}
             >
-              <div className="flex items-center gap-1.5 text-xs font-bold text-[#7A5C52]">
-                <Droplets className="w-3.5 h-3.5 text-[#D95D39]" />
-                <span>Humidity</span>
+              <WifiOff className="w-3.5 h-3.5" />
+              <span>{weatherDisconnectedTest ? 'Weather Disconnected' : 'Disconnect Weather'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onRefreshLive}
+              disabled={loadingWeather}
+              className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#241916] text-[#FFFDF9] text-xs font-bold disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingWeather ? 'animate-spin' : ''}`} />
+              <span>Refresh PHX</span>
+            </button>
+          </div>
+        </div>
+
+        {weather.weatherAvailable && weather.humidity !== null && weather.windMph !== null && (
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+            <div className="rounded-xl bg-[#FAF5EE] border border-[#E5D9CC] p-3">
+              <div className="flex items-center gap-1 text-xs font-bold text-[#5E463E]">
+                <Droplets className="w-3.5 h-3.5 text-[#C24522]" /> Humidity
               </div>
-              <div className="text-xl font-display font-bold text-[#2B1E1A] mt-1">
+              <div className="text-lg font-display font-bold text-[#241916] mt-0.5 tabular-nums">
                 {weather.humidity}%
               </div>
-              <div className="text-[11px] font-semibold text-[#D95D39]">
-                {weather.humidity < 20 ? 'Dry desert air — seal bread!' : 'Moderate air'}
-              </div>
             </div>
-
-            <div className="rounded-2xl p-3 bg-[#FFFDF9] border border-[#2B1E1A]/10">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-[#7A5C52]">
-                <Wind className="w-3.5 h-3.5 text-[#3D6B52]" />
-                <span>Wind Speed</span>
+            <div className="rounded-xl bg-[#FAF5EE] border border-[#E5D9CC] p-3">
+              <div className="flex items-center gap-1 text-xs font-bold text-[#5E463E]">
+                <Wind className="w-3.5 h-3.5 text-[#2F5E45]" /> Wind
               </div>
-              <div className="text-xl font-display font-bold text-[#2B1E1A] mt-1">
+              <div className="text-lg font-display font-bold text-[#241916] mt-0.5 tabular-nums">
                 {weather.windMph} mph
               </div>
-              <div className="text-[11px] font-semibold text-[#7A5C52]">
-                {weather.windMph >= 18 ? 'Secure patio umbrellas' : 'Calm patio breeze'}
-              </div>
             </div>
-          </div>
-
-          <div className="lg:col-span-7 grid grid-cols-3 gap-2">
             {weather.forecast.map((day) => (
               <div
                 key={day.date}
-                className="rounded-2xl bg-[#FFFDF9] border border-[#2B1E1A]/10 p-3 flex flex-col justify-between"
+                className="rounded-xl bg-[#FAF5EE] border border-[#E5D9CC] p-3"
               >
-                <div className="text-xs font-bold text-[#7A5C52]">{day.dayLabel}</div>
-                <div className="text-sm sm:text-base font-display font-bold text-[#2B1E1A] mt-1">
+                <div className="text-xs font-bold text-[#5E463E]">{day.dayLabel}</div>
+                <div className="text-sm font-display font-bold text-[#241916] mt-0.5 tabular-nums">
                   {day.tempMaxF}° / {day.tempMinF}°
                 </div>
-                <div className="text-[11px] text-[#3D6B52] font-semibold mt-0.5">
+                <div className="text-[11px] font-semibold text-[#2F5E45]">
                   {day.precipProb}% rain
                 </div>
               </div>
             ))}
           </div>
+        )}
+
+        {/* Scenario Weather Switcher */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          {SCENARIO_BUTTONS.map((btn) => {
+            const active = weather.scenarioId === btn.id;
+            return (
+              <button
+                key={btn.id}
+                id={`advisor-scenario-${btn.id}`}
+                type="button"
+                onClick={() => onSelectScenario(btn.id)}
+                className={`min-h-[44px] flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-colors ${
+                  active
+                    ? 'bg-[#241916] text-[#FFFDF9] border-[#241916]'
+                    : 'bg-[#FAF5EE] text-[#241916] border-[#E5D9CC]'
+                }`}
+              >
+                <span className={active ? 'text-[#F4A261]' : 'text-[#C24522]'}>{btn.icon}</span>
+                <div className="min-w-0">
+                  <div className="text-xs font-bold truncate">{btn.title}</div>
+                  <div className={`text-[10px] truncate ${active ? 'text-[#FFFDF9]/80' : 'text-[#5E463E]'}`}>
+                    {btn.sub}
+                  </div>
+                </div>
+              </button>
+            );
+          })}
         </div>
 
-        {/* Test Scenario Switcher */}
-        <div>
-          <div className="text-xs font-bold uppercase tracking-wider text-[#7A5C52] mb-2">
-            Explore Phoenix Seasonal Scenarios
+        <div className="text-[11px] text-[#5E463E]">
+          Attribution: {SHOP_CONFIG.weatherAttribution.noncommercial} • Live commercial option:{' '}
+          {SHOP_CONFIG.weatherAttribution.liveShop}.
+        </div>
+      </section>
+
+      {/* Featured Shift Menu & Expected Portions + Combo Expansion */}
+      <section className="rounded-2xl bg-[#FFFDF9] border border-[#E5D9CC] p-5 space-y-4 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-lg font-display font-bold text-[#241916]">
+              Shift Menu, Daypart Demand &amp; Combos
+            </h3>
+            <p className="text-xs text-[#5E463E]">
+              Choose today&apos;s featured dishes and expected Lunch / Dinner portions. Combos expand into main + drink once.
+            </p>
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {SCENARIO_BUTTONS.map((btn) => {
-              const active = weather.scenarioId === btn.id;
+          <div className="flex flex-wrap gap-2">
+            <button
+              id="prep-load-worked-example"
+              type="button"
+              onClick={() => onChangePrepState(WORKED_EXAMPLE_PREP_STATE)}
+              className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#C24522] text-[#FFFDF9] text-xs font-bold"
+            >
+              Load 17-Sandwich Example
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangePrepState(DEFAULT_PREP_SHEET_STATE)}
+              className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#F3EAE0] text-[#241916] text-xs font-bold"
+            >
+              Reset Shift
+            </button>
+          </div>
+        </div>
+
+        {/* Featured dish selector pills */}
+        <div className="flex flex-wrap gap-1.5">
+          {MENU_ITEMS.filter((m) => !m.isCombo).map((dish) => {
+            const active = prepState.featuredDishIds.includes(dish.id);
+            return (
+              <button
+                key={dish.id}
+                type="button"
+                onClick={() => toggleFeatured(dish.id)}
+                className={`px-3 py-1 rounded-full text-xs font-bold border transition-colors ${
+                  active
+                    ? 'bg-[#2F5E45] text-[#FFFDF9] border-[#2F5E45]'
+                    : 'bg-[#FAF5EE] text-[#5E463E] border-[#E5D9CC]'
+                }`}
+              >
+                {active ? '✓ ' : '+ '}
+                {dish.nameEn}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Daypart table for featured dishes */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+          {prepState.featuredDishIds
+            .filter((id) => id !== 'ref-signature-combo')
+            .map((dishId) => {
+              const dish = MENU_ITEMS.find((m) => m.id === dishId);
+              if (!dish) return null;
+              const d = prepState.daypartDemand[dishId] ?? { lunch: 0, dinner: 0 };
               return (
-                <button
-                  key={btn.id}
-                  id={`advisor-scenario-${btn.id}`}
-                  type="button"
-                  onClick={() => onSelectScenario(btn.id)}
-                  className={`flex items-center gap-2.5 p-2.5 rounded-2xl border text-left transition-all ${
-                    active
-                      ? 'bg-[#2B1E1A] text-[#FFF8F0] border-[#2B1E1A] shadow-sm'
-                      : 'bg-[#FFFDF9] text-[#2B1E1A] border-[#2B1E1A]/10 hover:border-[#D95D39]/40'
-                  }`}
+                <div
+                  key={dishId}
+                  className="rounded-xl bg-[#FAF5EE] border border-[#E5D9CC] p-3 flex items-center justify-between gap-2"
                 >
-                  <div
-                    className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
-                      active ? 'bg-[#D95D39] text-[#FFF8F0]' : 'bg-[#F6EBDC] text-[#D95D39]'
-                    }`}
-                  >
-                    {btn.icon}
-                  </div>
                   <div className="min-w-0">
-                    <div className="text-xs font-bold truncate">{btn.title}</div>
-                    <div
-                      className={`text-[10px] truncate ${
-                        active ? 'text-[#FFF8F0]/75' : 'text-[#7A5C52]'
-                      }`}
-                    >
-                      {btn.sub}
-                    </div>
+                    <div className="text-xs font-bold text-[#241916] truncate">{dish.nameEn}</div>
+                    <div className="text-[11px] text-[#5E463E]">{dish.nameVi}</div>
                   </div>
-                </button>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <label className="text-[10px] font-bold text-[#5E463E]">
+                      Lunch
+                      <input
+                        type="number"
+                        min={0}
+                        max={200}
+                        value={d.lunch}
+                        onChange={(e) => updateDaypart(dishId, 'lunch', Number(e.target.value) || 0)}
+                        className="ml-1 w-12 px-1.5 py-1 rounded-lg border border-[#E5D9CC] bg-white text-xs font-bold text-center tabular-nums"
+                      />
+                    </label>
+                    <label className="text-[10px] font-bold text-[#5E463E]">
+                      Dinner
+                      <input
+                        type="number"
+                        min={0}
+                        max={200}
+                        value={d.dinner}
+                        onChange={(e) => updateDaypart(dishId, 'dinner', Number(e.target.value) || 0)}
+                        className="ml-1 w-12 px-1.5 py-1 rounded-lg border border-[#E5D9CC] bg-white text-xs font-bold text-center tabular-nums"
+                      />
+                    </label>
+                  </div>
+                </div>
               );
             })}
-          </div>
         </div>
-      </div>
 
-      {/* Interactive Daily Covers Slider & Demand Mix Bar */}
-      <div className="rounded-3xl bg-[#FFFDF9] border border-[#2B1E1A]/10 p-5 shadow-sm space-y-4">
+        {/* Combo expansion */}
+        <div className="rounded-xl bg-[#F3EAE0] p-3 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <label className="block text-xs font-bold text-[#241916]">
+            Signature Combos (expanded once)
+            <input
+              id="prep-combo-count"
+              type="number"
+              min={0}
+              max={100}
+              value={prepState.comboCount}
+              onChange={(e) =>
+                onChangePrepState({
+                  ...prepState,
+                  comboCount: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                })
+              }
+              className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[#E5D9CC] bg-white text-sm font-bold tabular-nums"
+            />
+          </label>
+          <label className="block text-xs font-bold text-[#241916]">
+            Combo Main
+            <select
+              value={prepState.comboMainId}
+              onChange={(e) => onChangePrepState({ ...prepState, comboMainId: e.target.value })}
+              className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[#E5D9CC] bg-white text-xs font-semibold"
+            >
+              {COMBO_MAIN_OPTIONS.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.nameEn}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block text-xs font-bold text-[#241916]">
+            Combo Drink
+            <select
+              value={prepState.comboDrinkId}
+              onChange={(e) => onChangePrepState({ ...prepState, comboDrinkId: e.target.value })}
+              className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[#E5D9CC] bg-white text-xs font-semibold"
+            >
+              {COMBO_DRINK_OPTIONS.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.nameEn}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        {/* Editable Stock, Yield & Scenario Assumptions */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <label className="block rounded-xl bg-[#FAF5EE] border border-[#E5D9CC] p-2.5 text-xs">
+            <span className="font-bold text-[#5E463E]">Cooked pork / Bánh Mì (g)</span>
+            <input
+              type="number"
+              min={20}
+              max={200}
+              value={prepState.assumptions.cookedPorkPerBanhMiG}
+              onChange={(e) => updateAssumption('cookedPorkPerBanhMiG', Number(e.target.value) || 70)}
+              className="mt-1 w-full px-2 py-1 rounded-lg border border-[#E5D9CC] bg-white font-bold tabular-nums"
+            />
+          </label>
+          <label className="block rounded-xl bg-[#FAF5EE] border border-[#E5D9CC] p-2.5 text-xs">
+            <span className="font-bold text-[#5E463E]">Cooked pork on hand (g)</span>
+            <input
+              type="number"
+              min={0}
+              max={5000}
+              value={prepState.assumptions.usableCookedPorkStockG}
+              onChange={(e) => updateAssumption('usableCookedPorkStockG', Number(e.target.value) || 0)}
+              className="mt-1 w-full px-2 py-1 rounded-lg border border-[#E5D9CC] bg-white font-bold tabular-nums"
+            />
+          </label>
+          <label className="block rounded-xl bg-[#FAF5EE] border border-[#E5D9CC] p-2.5 text-xs">
+            <span className="font-bold text-[#5E463E]">Pork cooking yield (%)</span>
+            <input
+              type="number"
+              min={30}
+              max={100}
+              value={prepState.assumptions.porkCookingYieldPct}
+              onChange={(e) => updateAssumption('porkCookingYieldPct', Number(e.target.value) || 70)}
+              className="mt-1 w-full px-2 py-1 rounded-lg border border-[#E5D9CC] bg-white font-bold tabular-nums"
+            />
+          </label>
+          <label className="block rounded-xl bg-[#FAF5EE] border border-[#E5D9CC] p-2.5 text-xs">
+            <span className="font-bold text-[#5E463E]">Pâté opt-out (%)</span>
+            <input
+              type="number"
+              min={0}
+              max={100}
+              value={prepState.assumptions.pateOptOutPct}
+              onChange={(e) => updateAssumption('pateOptOutPct', Number(e.target.value) || 0)}
+              className="mt-1 w-full px-2 py-1 rounded-lg border border-[#E5D9CC] bg-white font-bold tabular-nums"
+            />
+          </label>
+        </div>
+
+        {/* Editable Weather Scenario Shift Assumptions */}
+        <div className="grid grid-cols-3 gap-2.5">
+          <label className="block rounded-xl bg-[#FAF5EE] border border-[#E5D9CC] p-2.5 text-xs">
+            <span className="font-bold text-[#5E463E]">Heatwave shift (+%)</span>
+            <input
+              type="number"
+              min={0}
+              max={100}
+              value={prepState.assumptions.heatwaveShiftPct}
+              onChange={(e) => updateAssumption('heatwaveShiftPct', Number(e.target.value) || 0)}
+              className="mt-1 w-full px-2 py-1 rounded-lg border border-[#E5D9CC] bg-white font-bold tabular-nums"
+            />
+          </label>
+          <label className="block rounded-xl bg-[#FAF5EE] border border-[#E5D9CC] p-2.5 text-xs">
+            <span className="font-bold text-[#5E463E]">Cool Cơm Niêu (+%)</span>
+            <input
+              type="number"
+              min={0}
+              max={100}
+              value={prepState.assumptions.coolClaypotBoostPct}
+              onChange={(e) => updateAssumption('coolClaypotBoostPct', Number(e.target.value) || 0)}
+              className="mt-1 w-full px-2 py-1 rounded-lg border border-[#E5D9CC] bg-white font-bold tabular-nums"
+            />
+          </label>
+          <label className="block rounded-xl bg-[#FAF5EE] border border-[#E5D9CC] p-2.5 text-xs">
+            <span className="font-bold text-[#5E463E]">Monsoon trim (-%)</span>
+            <input
+              type="number"
+              min={0}
+              max={80}
+              value={prepState.assumptions.monsoonTrimPct}
+              onChange={(e) => updateAssumption('monsoonTrimPct', Number(e.target.value) || 0)}
+              className="mt-1 w-full px-2 py-1 rounded-lg border border-[#E5D9CC] bg-white font-bold tabular-nums"
+            />
+          </label>
+        </div>
+      </section>
+
+      {/* Actionable Prep Sheet Table: Baseline vs Weather-Adjusted */}
+      <section className="rounded-2xl bg-[#FFFDF9] border border-[#E5D9CC] p-5 space-y-3 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-lg font-display font-bold text-[#241916]">
+              Actionable Prep Sheet (Baseline vs Weather)
+            </h3>
+            <p className="text-xs text-[#5E463E]">{sheet.weatherStatusNote}</p>
+          </div>
+          <span className="px-3 py-1 rounded-full bg-[#F3EAE0] text-xs font-bold text-[#241916] tabular-nums">
+            {sheet.totalBasePortions} total portions ({sheet.expandedCombos} combos expanded)
+          </span>
+        </div>
+
+        <div className="overflow-x-auto rounded-xl border border-[#E5D9CC]">
+          <table className="w-full text-left text-xs sm:text-sm tabular-nums">
+            <thead className="bg-[#F3EAE0] text-[#5E463E]">
+              <tr>
+                <th className="px-3.5 py-2.5 font-bold">Ingredient</th>
+                <th className="px-3.5 py-2.5 font-bold">Baseline Recipe Total</th>
+                <th className="px-3.5 py-2.5 font-bold">Weather-Adjusted</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#E5D9CC] bg-[#FFFDF9]">
+              {sheet.rows.map((row) => (
+                <tr key={row.id}>
+                  <td className="px-3.5 py-3">
+                    <div className="font-bold text-[#241916]">{row.label}</div>
+                    <div className="text-[11px] text-[#5E463E]">{row.formulaNote}</div>
+                  </td>
+                  <td className="px-3.5 py-3 font-extrabold text-[#241916]">
+                    {row.baselineDisplay}
+                  </td>
+                  <td className="px-3.5 py-3 font-extrabold text-[#C24522]">
+                    {row.weatherAdjustedDisplay}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        {sheet.tips.length > 0 && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
+            {sheet.tips.map((tip) => (
+              <div
+                key={tip.id}
+                className={`rounded-xl p-3.5 border space-y-1 ${
+                  tip.severity === 'warning'
+                    ? 'bg-[#FEF3DC]/70 border-[#F4A261]/60'
+                    : 'bg-[#E6F0EA]/70 border-[#2F5E45]/30'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#241916]">
+                    {tip.severity === 'warning' ? (
+                      <AlertTriangle className="w-4 h-4 text-[#9A5714]" />
+                    ) : (
+                      <TrendingUp className="w-4 h-4 text-[#2F5E45]" />
+                    )}
+                    {tip.title}
+                  </span>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white text-[#5E463E]">
+                    {tip.badge}
+                  </span>
+                </div>
+                <p className="text-xs text-[#241916]/85">{tip.body}</p>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Closing Shift Log & Comparable Services */}
+      <section className="rounded-2xl bg-[#FFFDF9] border border-[#E5D9CC] p-5 space-y-4 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Sliders className="w-4 h-4 text-[#D95D39]" />
-            <h3 className="text-lg font-display font-bold text-[#2B1E1A]">
-              Daily Prep Calculator
-            </h3>
+            <ClipboardCheck className="w-5 h-5 text-[#2F5E45]" />
+            <div>
+              <h3 className="text-lg font-display font-bold text-[#241916]">
+                Closing Shift Log
+              </h3>
+              <p className="text-xs text-[#5E463E]">
+                Record leftovers, waste &amp; sold-out dishes. Completed live sales today:{' '}
+                <strong className="tabular-nums">{completedLiveSales}</strong>.
+              </p>
+            </div>
           </div>
-          <div className="px-3.5 py-1.5 rounded-full bg-[#D95D39]/12 text-[#D95D39] text-sm font-extrabold">
-            {covers} Expected Orders
-          </div>
+
+          <span className="px-3 py-1 rounded-full bg-[#E6F0EA] text-[#2F5E45] text-xs font-bold tabular-nums">
+            Comparable services ({weather.regime}): {comparableCount}
+          </span>
         </div>
 
-        <div>
-          <input
-            id="advisor-covers-slider"
-            type="range"
-            min={30}
-            max={200}
-            step={5}
-            value={covers}
-            onChange={(e) => onChangeCovers(Number(e.target.value))}
-            className="w-full accent-[#D95D39] cursor-pointer"
-            aria-label="Expected Daily Covers or Orders"
-          />
-          <div className="flex justify-between text-[11px] font-semibold text-[#7A5C52] mt-1">
-            <span>30 orders (Quiet Weekday)</span>
-            <span>80 orders (Standard)</span>
-            <span>200 orders (Weekend Rush)</span>
+        <form onSubmit={handleSaveClosing} className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+          <label className="block text-xs font-bold text-[#5E463E]">
+            Leftover baguettes
+            <input
+              type="number"
+              min={0}
+              value={leftoverBaguettes}
+              onChange={(e) => setLeftoverBaguettes(Math.max(0, Number(e.target.value) || 0))}
+              className="mt-1 w-full px-3 py-2 rounded-xl bg-[#FAF5EE] border border-[#E5D9CC] text-sm font-bold text-[#241916] tabular-nums"
+            />
+          </label>
+          <label className="block text-xs font-bold text-[#5E463E]">
+            Pork waste (g)
+            <input
+              type="number"
+              min={0}
+              value={wastePorkGrams}
+              onChange={(e) => setWastePorkGrams(Math.max(0, Number(e.target.value) || 0))}
+              className="mt-1 w-full px-3 py-2 rounded-xl bg-[#FAF5EE] border border-[#E5D9CC] text-sm font-bold text-[#241916] tabular-nums"
+            />
+          </label>
+          <label className="block text-xs font-bold text-[#5E463E]">
+            Sold-out dishes
+            <input
+              type="text"
+              value={soldOutInput}
+              onChange={(e) => setSoldOutInput(e.target.value)}
+              placeholder="e.g., Cơm Niêu"
+              className="mt-1 w-full px-3 py-2 rounded-xl bg-[#FAF5EE] border border-[#E5D9CC] text-sm text-[#241916]"
+            />
+          </label>
+          <div className="flex items-end">
+            <button
+              type="submit"
+              className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-[#2F5E45] hover:bg-[#244A36] text-[#FFFDF9] text-xs font-bold"
+            >
+              Save Closing Log
+            </button>
           </div>
-        </div>
+        </form>
 
-        {/* Demand Mix visual bar */}
-        <div className="space-y-1.5">
-          <div className="flex justify-between text-xs font-semibold text-[#7A5C52]">
-            <span>Predicted Phoenix Order Mix</span>
-            <span>
-              Bánh Mì {plan.banhMiSharePct}% • Cơm Niêu {plan.comNieuSharePct}% • Bún/Rolls{' '}
-              {plan.coldBowlSharePct}%
-            </span>
-          </div>
-          <div className="h-3 rounded-full overflow-hidden flex bg-[#F6EBDC]">
+        <div className="space-y-2">
+          {closingLogs.slice(0, 4).map((log) => (
             <div
-              style={{ width: `${plan.banhMiSharePct}%` }}
-              className="bg-[#D95D39] transition-all duration-300"
-              title="Bánh Mì Share"
-            />
-            <div
-              style={{ width: `${plan.comNieuSharePct}%` }}
-              className="bg-[#F4A261] transition-all duration-300"
-              title="Cơm Niêu Share"
-            />
-            <div
-              style={{ width: `${plan.coldBowlSharePct}%` }}
-              className="bg-[#3D6B52] transition-all duration-300"
-              title="Vermicelli & Spring Rolls Share"
-            />
-          </div>
-        </div>
-
-        {/* Ingredient Output Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 pt-2">
-          {plan.items.map((item) => (
-            <div
-              key={item.id}
-              className="rounded-2xl bg-[#FFF8F0] border border-[#2B1E1A]/10 p-3.5 flex flex-col justify-between gap-2"
+              key={log.id}
+              className="rounded-xl bg-[#FAF5EE] border border-[#E5D9CC] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
             >
               <div>
-                <div className="flex items-start justify-between gap-2">
-                  <span className="text-xs font-bold text-[#7A5C52]">{item.viLabel}</span>
-                  {item.deltaNote && (
-                    <span className="shrink-0 px-2 py-0.5 rounded-full bg-[#D95D39]/12 text-[#B84725] text-[10px] font-bold">
-                      {item.deltaNote}
-                    </span>
-                  )}
-                </div>
-                <div className="text-sm font-bold text-[#2B1E1A] mt-0.5">{item.label}</div>
+                <span className="font-bold text-[#241916]">{log.dateLabel}</span>
+                <span className="ml-2 text-[#5E463E]">
+                  Sold {log.soldCount} • Leftover {log.leftoverBaguettes} bread • Waste {log.wastePorkGrams}g
+                </span>
               </div>
-
-              <div>
-                <div className="text-xl font-display font-bold text-[#D95D39]">
-                  {item.quantityDisplay}
-                </div>
-                <div className="text-[11px] text-[#7A5C52] mt-0.5">{item.subDetail}</div>
-              </div>
+              {log.soldOutDishes.length > 0 && (
+                <span className="px-2 py-0.5 rounded-full bg-[#FEF3DC] text-[#9A5714] font-bold">
+                  Sold out: {log.soldOutDishes.join(', ')}
+                </span>
+              )}
             </div>
           ))}
         </div>
-      </div>
-
-      {/* Phoenix-Specific Operational Intelligence Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-        {plan.tips.map((tip) => (
-          <div
-            key={tip.id}
-            className={`rounded-3xl p-4 sm:p-5 border space-y-2 ${
-              tip.severity === 'warning'
-                ? 'bg-[#FFF5EE] border-[#D95D39]/35'
-                : tip.severity === 'highlight'
-                  ? 'bg-[#E6F0EA]/70 border-[#3D6B52]/30'
-                  : 'bg-[#F6EBDC]/75 border-[#2B1E1A]/10'
-            }`}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                {tip.severity === 'warning' ? (
-                  <AlertTriangle className="w-4 h-4 text-[#D95D39] shrink-0" />
-                ) : tip.severity === 'highlight' ? (
-                  <TrendingUp className="w-4 h-4 text-[#3D6B52] shrink-0" />
-                ) : (
-                  <Sparkles className="w-4 h-4 text-[#D95D39] shrink-0" />
-                )}
-                <h4 className="text-base font-display font-bold text-[#2B1E1A]">{tip.title}</h4>
-              </div>
-
-              <span className="shrink-0 px-2.5 py-0.5 rounded-full bg-[#FFFDF9] border border-[#2B1E1A]/10 text-[10px] font-extrabold text-[#7A5C52]">
-                {tip.badge}
-              </span>
-            </div>
-            <p className="text-xs sm:text-sm text-[#2B1E1A]/85 leading-relaxed">{tip.body}</p>
-          </div>
-        ))}
-      </div>
-
-      {/* Quick Solo-Owner Coffee Note */}
-      <div className="rounded-2xl bg-[#2B1E1A] text-[#FFF8F0] px-4 py-3 flex items-center gap-3 text-xs sm:text-sm">
-        <Coffee className="w-4 h-4 text-[#F4A261] shrink-0" />
-        <span>
-          <strong>Solo Prep Rhythm:</strong> Pre-toast baguettes only on order (90s), batch-soak
-          claypot jasmine rice ahead, and let BRB QR Mode capture orders while you reload the oven!
-        </span>
-      </div>
+      </section>
     </div>
   );
 };

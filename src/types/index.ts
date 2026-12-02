@@ -1,5 +1,7 @@
 export type TabId = 'sim' | 'kiosk' | 'advisor' | 'kitchen';
 
+export type OpeningStage = 'closed' | 'first_guest' | 'open';
+
 export type WeatherRegime =
   | 'HOT_DESERT'
   | 'SUNSET_GOLDEN'
@@ -11,6 +13,14 @@ export type WeatherScenarioId =
   | 'heatwave'
   | 'cool_evening'
   | 'monsoon';
+
+export type PhoenixDaylight = 'dawn' | 'day' | 'sunset' | 'night';
+
+export type WeatherSource =
+  | 'live_open_meteo'
+  | 'cached'
+  | 'unavailable'
+  | 'simulated';
 
 export interface DailyForecastDay {
   date: string;
@@ -24,15 +34,20 @@ export interface DailyForecastDay {
 export interface WeatherState {
   scenarioId: WeatherScenarioId;
   regime: WeatherRegime;
-  tempF: number;
-  tempC: number;
-  humidity: number;
-  windMph: number;
+  tempF: number | null;
+  tempC: number | null;
+  humidity: number | null;
+  windMph: number | null;
   weatherCode: number;
   conditionLabel: string;
-  isLive: boolean;
-  isFallback: boolean;
+  source: WeatherSource;
+  weatherAvailable: boolean;
+  cachedAt?: string;
   updatedAt: string;
+  phoenixLocalTime: string;
+  phoenixHour: number;
+  phoenixDaylight: PhoenixDaylight;
+  attribution: string;
   forecast: DailyForecastDay[];
 }
 
@@ -49,6 +64,39 @@ export type DietaryTag =
   | 'Hot Comfort'
   | 'Heat Beater';
 
+export type AllergenId = 'peanuts' | 'shellfish' | 'gluten' | 'dairy';
+
+export interface DishTiming {
+  handsPrepMin: number;
+  burnerMin: number;
+  handsFinishMin: number;
+}
+
+export interface DishAllergyInfo {
+  ingredients: string[];
+  sauces: string[];
+  allergens: AllergenId[];
+  sharedEquipmentNote: string;
+  hasPeanutTopping?: boolean;
+  containsPeanutSauce?: boolean;
+}
+
+export interface DishRecipeSpec {
+  baguettes?: number;
+  cookedPorkGrams?: number;
+  cookedBeefGrams?: number;
+  cookedFishTofuGrams?: number;
+  dryJasmineRiceGrams?: number;
+  vermicelliGrams?: number;
+  ricePaperWrappers?: number;
+  coffeeMl?: number;
+  teaMl?: number;
+  doChuaGrams?: number;
+  jalapenoGrams?: number;
+  pateGrams?: number;
+  garlicMayoGrams?: number;
+}
+
 export interface MenuItem {
   id: string;
   category: MenuCategory;
@@ -58,6 +106,11 @@ export interface MenuItem {
   description: string;
   tags: DietaryTag[];
   prepMinutes: number;
+  timing: DishTiming;
+  allergyInfo: DishAllergyInfo;
+  recipe: DishRecipeSpec;
+  defaultFeatured: boolean;
+  isCombo?: boolean;
   supportsNoPate?: boolean;
   supportsCrispyCrust?: boolean;
   supportsNoPeanuts?: boolean;
@@ -75,8 +128,13 @@ export interface OrderModifiers {
   noCilantro: boolean;
   noPateSwapGarlicMayo: boolean;
   extraCrispyRiceCrust: boolean;
-  noPeanuts: boolean;
+  skipPeanutTopping: boolean;
+  allergyAlert: boolean;
+  declaredAllergens: AllergenId[];
+  allergyNote?: string;
   spiceLevel: SpiceLevel;
+  comboMainId?: string;
+  comboDrinkId?: string;
   note?: string;
 }
 
@@ -87,30 +145,82 @@ export interface CartItem {
   modifiers: OrderModifiers;
 }
 
-export type KitchenOrderStatus = 'new' | 'cooking' | 'ready';
+export type KitchenOrderStatus =
+  | 'awaiting_allergy_review'
+  | 'new'
+  | 'cooking'
+  | 'ready'
+  | 'picked_up'
+  | 'declined';
 
-export interface KitchenOrder {
+export type PaymentStatus = 'unpaid' | 'paid';
+
+export type PaymentMethod = 'Pay at pickup' | 'Square Online';
+
+export interface FlaggedAllergyItem {
+  itemName: string;
+  ingredients: string[];
+  sauces: string[];
+  sharedEquipmentNote: string;
+}
+
+export interface AllergyReviewInfo {
+  status: 'pending' | 'accepted' | 'declined';
+  allergens: AllergenId[];
+  guestNote?: string;
+  kitchenNote?: string;
+  reviewedAt?: number;
+  flaggedItems: FlaggedAllergyItem[];
+}
+
+export interface LiveOrder {
   id: string;
+  clientRequestId: string;
   ticketNumber: number;
   customerName: string;
   pickupNote?: string;
   items: CartItem[];
   total: number;
-  paymentMethod: 'Apple Pay' | 'Square Pay' | 'At Counter';
-  status: KitchenOrderStatus;
+  paymentMethod: PaymentMethod;
+  paymentStatus: PaymentStatus;
+  kitchenStatus: KitchenOrderStatus;
   createdAt: number;
   estimatedWaitMin: number;
+  pickupWindowText: string;
   placedDuringBrb: boolean;
+  allergyReview?: AllergyReviewInfo;
 }
 
-export interface BrbState {
+export interface LiveBrbState {
   active: boolean;
+  mode: 'accept_later' | 'pause_orders';
   message: string;
   durationMinutes: 3 | 5 | 10;
   endsAt: number | null;
+  awaitingReturnConfirmation: boolean;
+}
+
+export type OrderingDestination = 'custom_queue' | 'square_pos';
+
+export interface LiveShopSettings {
+  orderingDestination: OrderingDestination;
+  ordersPaused: boolean;
+  featuredDishIds: string[];
+  portionStock: Record<string, number>;
+  claypotBurners: number;
+}
+
+export interface LiveServiceSnapshot {
+  revision: number;
+  ticketSeq: number;
+  orders: LiveOrder[];
+  brb: LiveBrbState;
+  settings: LiveShopSettings;
 }
 
 export type OwnerSimState =
+  | 'CLOSED'
+  | 'FIRST_GUEST_WAIT'
   | 'IDLE'
   | 'TAKING_ORDER'
   | 'MAKING_BANH_MI'
@@ -175,14 +285,110 @@ export interface SimStats {
   qrOrdersCaptured: number;
 }
 
-export interface PrepRecommendationItem {
+export type LimitingResource =
+  | 'none'
+  | 'claypot_burners'
+  | 'anh_hands'
+  | 'break_window'
+  | 'prepared_portions';
+
+export interface RehearsalPreparedPortions {
+  baguettes: number;
+  claypotPortions: number;
+  porkPortions: number;
+  drinkPortions: number;
+}
+
+export interface RehearsalInputs {
+  guestCount: number;
+  arrivalWindowMin: number;
+  burnerCount: number;
+  breakDurationMin: number;
+  breakStartMin: number;
+  quotedWindowMin: number;
+  rehearsalBrbEnabled: boolean;
+  preparedPortions: RehearsalPreparedPortions;
+}
+
+export interface RehearsalArrival {
+  guestIndex: number;
+  guestLabel: string;
+  archetype: CustomerArchetype;
+  dishId: string;
+  dishName: string;
+  category: MenuCategory;
+  arrivalMin: number;
+}
+
+export interface RehearsalTicketResult {
+  guestIndex: number;
+  guestLabel: string;
+  dishName: string;
+  category: MenuCategory;
+  arrivalMin: number;
+  startMin: number | null;
+  readyMin: number | null;
+  waitMin: number | null;
+  quotedWindowMin: number;
+  withinQuoted: boolean;
+  stockedOut: boolean;
+  limitingFactor: LimitingResource;
+}
+
+export interface RehearsalRunResult {
+  simulated: true;
+  inputs: RehearsalInputs;
+  cohort: RehearsalArrival[];
+  tickets: RehearsalTicketResult[];
+  longestWaitMin: number;
+  averageWaitMin: number;
+  withinQuotedCount: number;
+  servedCount: number;
+  stockedOutCount: number;
+  totalTickets: number;
+  firstLimitingResource: LimitingResource;
+  bottleneckDetail: string;
+  remainingPortions: RehearsalPreparedPortions;
+}
+
+export interface DishDaypartDemand {
+  dishId: string;
+  lunch: number;
+  dinner: number;
+}
+
+export interface PrepAssumptions {
+  cookedPorkPerBanhMiG: number;
+  usableCookedPorkStockG: number;
+  porkCookingYieldPct: number;
+  dryRicePerClaypotG: number;
+  usableSoakedRiceG: number;
+  riceHydrationYieldPct: number;
+  pateOptOutPct: number;
+  heatwaveShiftPct: number;
+  coolClaypotBoostPct: number;
+  monsoonTrimPct: number;
+}
+
+export interface PrepSheetState {
+  featuredDishIds: string[];
+  daypartDemand: Record<string, { lunch: number; dinner: number }>;
+  comboCount: number;
+  comboMainId: string;
+  comboDrinkId: string;
+  assumptions: PrepAssumptions;
+}
+
+export interface PrepComparisonRow {
   id: string;
   label: string;
   viLabel: string;
-  quantityDisplay: string;
-  subDetail: string;
-  category: 'bread' | 'protein' | 'rice' | 'fresh' | 'drinks' | 'sauces';
-  deltaNote?: string;
+  unit: string;
+  baselineDisplay: string;
+  weatherAdjustedDisplay: string;
+  baselineValue: number;
+  weatherAdjustedValue: number;
+  formulaNote: string;
 }
 
 export interface PrepTipCard {
@@ -193,12 +399,27 @@ export interface PrepTipCard {
   badge: string;
 }
 
-export interface PrepPlan {
-  covers: number;
-  regime: WeatherRegime;
-  banhMiSharePct: number;
-  comNieuSharePct: number;
-  coldBowlSharePct: number;
-  items: PrepRecommendationItem[];
+export interface PrepSheetOutput {
+  totalBasePortions: number;
+  expandedCombos: number;
+  weatherApplied: boolean;
+  weatherStatusNote: string;
+  porkBanhMiTotalCount: number;
+  porkCookedDemandG: number;
+  porkRemainingCookedG: number;
+  porkRawToPrepKg: number;
+  rows: PrepComparisonRow[];
   tips: PrepTipCard[];
+}
+
+export interface ClosingShiftLogEntry {
+  id: string;
+  dateLabel: string;
+  regime: WeatherRegime;
+  dayType: 'weekday' | 'weekend';
+  soldCount: number;
+  leftoverBaguettes: number;
+  wastePorkGrams: number;
+  soldOutDishes: string[];
+  notes?: string;
 }
