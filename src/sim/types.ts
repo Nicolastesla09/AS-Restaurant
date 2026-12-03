@@ -325,6 +325,21 @@ export interface SnapshotTicket {
   step: string | null;
 }
 
+/** One guest that is still in the shop, so renderers can pick a look and show patience without replaying events. */
+export interface SnapshotGuest {
+  id: string;
+  archetype: string;
+  channel: Channel;
+  language: Lang;
+  /** Guest phase: arriving, waiting_seat, waiting_order, ordering, waiting_food, eating (done guests are omitted). */
+  phase: string;
+  /** Remaining patience, 0 (gone) to 1 (fresh). */
+  patience: number;
+  vehicleId: string | null;
+  seatId: string | null;
+  partySize: number;
+}
+
 export interface SimSnapshot {
   now: number;
   /** Phoenix local time, HH:MM. */
@@ -335,6 +350,8 @@ export interface SimSnapshot {
   cars: SnapshotCar[];
   /** Guests waiting at the counter to order or collect. */
   counter: string[];
+  /** Every guest still in the shop (not yet finished or abandoned). */
+  guests: SnapshotGuest[];
   /** Seat ID to guest ID (null when free). */
   seats: Record<string, string | null>;
   staffAt: Record<StaffId, string>;

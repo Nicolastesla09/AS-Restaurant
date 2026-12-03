@@ -391,3 +391,20 @@ test('recipes reject dish IDs that are not on the menu', () => {
     /not-a-dish/
   );
 });
+
+test('snapshot lists guests still in the shop with archetype, patience fraction and slots', () => {
+  const sim = createSim(content, scripted([at(0, CLAYPOT, 'drive_thru'), at(1, ROLLS, 'walk_up'), at(2, 'ref-ca-phe-sua-da', 'dine_in')]), SEED);
+  sim.command({ type: 'open_shop' });
+  sim.step(60);
+  const snap = sim.snapshot();
+  assert.ok(snap.guests.length >= 1);
+  for (const g of snap.guests) {
+    assert.ok(g.patience >= 0 && g.patience <= 1);
+    assert.notEqual(g.phase, 'done');
+    assert.ok(g.archetype.length > 0);
+  }
+  assert.deepEqual(new Set(snap.counter), new Set(snap.guests.filter((g) => g.channel === 'walk_up' && g.phase !== 'arriving').map((g) => g.id)));
+  assert.equal(JSON.stringify(snap).includes('"x"'), false, 'still no world coordinates');
+  sim.step(4000);
+  assert.equal(sim.snapshot().guests.length, 0, 'everyone has left by the end');
+});

@@ -1,0 +1,288 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { clampDt, createBridge, MAX_ADVANCE_MS, SnapshotBuffer, type WorkerLike } from '../../src/diorama/bridge.ts';
+import { createVisualRng } from '../../src/diorama/visualRng.ts';
+import { createArcPath, DEFAULT_CAR, joinPoints, laneTargets, spacingOf, stepCar, type CarKin, type LaneCar } from '../../src/diorama/actors/arcPath.ts';
+import { counterQueuePlacement, guestClip, guestTarget, indexSnapshot, OFFSTAGE, patioWaitPlacement, spotPlacement, staffPlacement, COUNTER_SPACING } from '../../src/diorama/actors/slots.ts';
+import { createQuality, HIGH_MS, MEDIUM_MS, QUALITY, tierForFrameTime } from '../../src/diorama/quality.ts';
+import type { PathsFile, SpotsFile } from '../../src/diorama/loaders.ts';
+import { createSim } from '../../src/sim/engine.ts';
+import type { SimEvent, SimSnapshot, SnapshotGuest } from '../../src/sim/types.ts';
+import { content, scripted, SEED } from '../sim/helpers.ts';
+
+const spots = JSON.parse(readFileSync('public/models/spots.json', 'utf8')) as SpotsFile;
+const paths = JSON.parse(readFileSync('public/models/paths.json', 'utf8')) as PathsFile;
+
+function snap(now: number, extra: Partial<SimSnapshot> = {}): SimSnapshot {
+  return {
+    now,
+    localTime: '11:00',
+    open: true,
+    lane: [],
+    cars: [],
+    counter: [],
+    guests: [],
+    seats: {},
+    staffAt: { anh: 'SPOT_stove', son: 'SPOT_window' },
+    staffBusy: { anh: false, son: false },
+    burners: { busy: 0, held: 0, total: 2 },
+    tickets: [],
+    counts: { arrived: 0, served: 0, balked: 0, abandoned: 0, compliments: 0 },
+    ...extra,
+  };
+}
+
+// ------------------------------------------------------------------------------------------------ bridge
+
+test('snapshot buffer: keeps two snapshots and blends over the previous arrival gap', () => {
+  const buf = new SnapshotBuffer();
+  assert.equal(buf.sample(0), null);
+  buf.push(snap(10), 1000);
+  assert.equal(buf.sample(1000)?.alpha, 1, 'one snapshot: nothing to blend');
+  buf.push(snap(25), 1100);
+  const s0 = buf.sample(1100)!;
+  assert.equal(s0.alpha, 0);
+  assert.equal(s0.gameNow, 10);
+  const s1 = buf.sample(1150)!;
+  assert.ok(Math.abs(s1.alpha - 0.5) < 1e-9);
+  assert.ok(Math.abs(s1.gameNow - 17.5) < 1e-9);
+  assert.equal(buf.sample(5000)!.alpha, 1, 'clamped at the newest snapshot');
+  buf.push(snap(40), 1300);
+  assert.equal(buf.sample(1300)!.from.now, 25, 'only the last two are kept');
+});
+
+class FakeWorker implements WorkerLike {
+  sent: unknown[] = [];
+  onmessage: WorkerLike['onmessage'] = null;
+  terminated = false;
+  postMessage(m: unknown) {
+    this.sent.push(m);
+  }
+  terminate() {
+    this.terminated = true;
+  }
+  emit(data: unknown) {
+    this.onmessage?.({ data } as never);
+  }
+}
+
+test('bridge: advance clamps long frames, pauses while hidden, hands events over once, interpolates snapshots', () => {
+  const w = new FakeWorker();
+  let t = 0;
+  const vis = { hidden: false };
+  const bridge = createBridge({ worker: w, now: () => t, visibility: vis });
+  bridge.advance(16);
+  bridge.advance(5000);
+  assert.deepEqual(w.sent, [
+    { type: 'advance', realDtMs: 16 },
+    { type: 'advance', realDtMs: MAX_ADVANCE_MS },
+  ]);
+  vis.hidden = true;
+  bridge.advance(16);
+  assert.equal(w.sent.length, 2, 'nothing is sent while the tab is hidden');
+  assert.equal(bridge.paused, true);
+  vis.hidden = false;
+  const seen: number[] = [];
+  bridge.onEvents((e) => seen.push(e.length));
+  const ev = { type: 'shop_opened', t: 1 } as SimEvent;
+  w.emit({ type: 'events', events: [ev] });
+  assert.deepEqual(bridge.drainEvents(), [ev]);
+  assert.deepEqual(bridge.drainEvents(), []);
+  assert.deepEqual(seen, [1]);
+  t = 100;
+  w.emit({ type: 'snapshot', snapshot: snap(0) });
+  t = 200;
+  w.emit({ type: 'snapshot', snapshot: snap(15) });
+  const s = bridge.sample(250)!;
+  assert.equal(s.alpha, 0.5);
+  assert.equal(bridge.latest?.now, 15);
+  bridge.dispose();
+  assert.equal(w.terminated, true);
+  assert.equal(clampDt(-4), 0);
+  assert.equal(clampDt(Number.NaN), 0);
+});
+
+// ------------------------------------------------------------------------------------------------ slots
+
+test('slot to world: staff, offstage, counter queue, patio, seats all come from spots.json', () => {
+  const stove = staffPlacement(spots, 'SPOT_stove');
+  assert.deepEqual([stove.x, stove.z], [spots.spots.SPOT_stove.pos[0], spots.spots.SPOT_stove.pos[2]]);
+  const off = staffPlacement(spots, OFFSTAGE);
+  assert.deepEqual([off.x, off.z], [spots.spots.SPOT_offstage_staff.pos[0], spots.spots.SPOT_offstage_staff.pos[2]]);
+  assert.deepEqual(staffPlacement(spots, 'NOT_A_SLOT'), staffPlacement(spots, 'SPOT_stove'));
+  const q0 = counterQueuePlacement(spots, 0);
+  const q2 = counterQueuePlacement(spots, 2);
+  assert.equal(q0.x, spots.spots.SPOT_counter.pos[0]);
+  const f = spots.spots.SPOT_counter.facing!;
+  assert.ok(Math.abs(q2.z - (q0.z - f[1] * COUNTER_SPACING * 2)) < 1e-9, 'line grows away from the counter');
+  const p0 = patioWaitPlacement(spots, 0);
+  const p7 = patioWaitPlacement(spots, 7);
+  assert.notDeepEqual([p0.x, p0.z], [p7.x, p7.z]);
+  const g = (over: Partial<SnapshotGuest>): SnapshotGuest => ({ id: 'G1', archetype: 'cyclist', channel: 'walk_up', language: 'en', phase: 'waiting_order', patience: 1, vehicleId: null, seatId: null, partySize: 1, ...over });
+  const sn = snap(0, { counter: ['G1', 'G2'], guests: [g({}), g({ id: 'G2' }), g({ id: 'G3', channel: 'dine_in', phase: 'waiting_seat' })] });
+  const ix = indexSnapshot(sn);
+  assert.equal(guestTarget(sn.guests[0], spots, ix).mode, 'counter');
+  assert.equal(guestTarget(sn.guests[1], spots, ix).placement?.z, counterQueuePlacement(spots, 1).z);
+  assert.equal(guestTarget(sn.guests[2], spots, ix).mode, 'patio');
+  const seated = guestTarget(g({ seatId: 'SEAT_T1_1' }), spots, ix);
+  assert.equal(seated.mode, 'seat');
+  assert.equal(seated.placement?.x, spots.spots.SEAT_T1_1.pos[0]);
+  assert.equal(guestTarget(g({ vehicleId: 'C1', channel: 'drive_thru' }), spots, ix).mode, 'car');
+  assert.equal(guestClip(g({ phase: 'ordering' }), 'counter'), 'talk');
+  assert.equal(guestClip(g({ phase: 'waiting_food', patience: 0.2 }), 'counter'), 'check_phone');
+  assert.equal(spotPlacement(spots, 'SPOT_nope'), null);
+});
+
+// ------------------------------------------------------------------------------------------------ lane following
+
+const lanePts = paths.paths.PATH_lane.points;
+const lane = createArcPath(lanePts);
+
+test('arc path: length matches paths.json, sampling is continuous and clamped', () => {
+  assert.ok(Math.abs(lane.length - paths.paths.PATH_lane.length) < 0.5);
+  const a = lane.sample(10);
+  const b = lane.sample(10.01);
+  assert.ok(Math.hypot(a.x - b.x, a.z - b.z) < 0.02);
+  const end = lane.sample(1e9);
+  assert.deepEqual([end.x, end.z], [lanePts.at(-1)![0], lanePts.at(-1)![2]]);
+  assert.equal(lane.sample(-5).x, lanePts[0][0]);
+  const op = spots.spots.SPOT_order_point.pos;
+  const s = lane.nearest(op[0], op[2]);
+  const at = lane.sample(s);
+  assert.ok(Math.hypot(at.x - op[0], at.z - op[2]) < 0.5, 'order point lies on the lane');
+  assert.equal(joinPoints([[0, 0, 0], [1, 0, 0]], [[1, 0, 0], [2, 0, 0]]).length, 3, 'duplicate joints are dropped');
+});
+
+const stops = () => {
+  const o = spots.spots.SPOT_order_point.pos;
+  const w = spots.spots.SPOT_window_car.pos;
+  return { order: lane.nearest(o[0], o[2]), window: lane.nearest(w[0], w[2]), end: lane.length };
+};
+
+test('laneTargets: window, order point and creep take their stops; queued cars stand one spacing apart', () => {
+  const st = stops();
+  assert.ok(st.window > st.order);
+  const order: LaneCar[] = [
+    { id: 'A', state: 'window' },
+    { id: 'B', state: 'order_point' },
+    { id: 'C', state: 'queue' },
+    { id: 'D', state: 'queue' },
+    { id: 'E', state: 'enter_lane' },
+  ];
+  const t = laneTargets(order, st);
+  const sp = spacingOf(DEFAULT_CAR);
+  assert.equal(t.get('A'), st.window);
+  assert.ok(t.get('B')! <= st.order + 1e-9);
+  assert.ok(Math.abs(t.get('C')! - (t.get('B')! - sp)) < 1e-9);
+  assert.ok(Math.abs(t.get('E')! - (t.get('D')! - sp)) < 1e-9);
+  assert.ok(sp >= 1.2 * DEFAULT_CAR.length - 1e-9, 'spacing is 1.2 car lengths');
+});
+
+test('stepCar: eases to a stop, never overshoots, never closes below the spacing, brake lights on while stopping', () => {
+  let c: CarKin = { s: 0, v: 0, braking: false };
+  let sawBrake = false;
+  let maxV = 0;
+  for (let i = 0; i < 2000; i++) {
+    c = stepCar(c, 40, null, 1 / 60);
+    assert.ok(c.s <= 40 + 1e-9);
+    maxV = Math.max(maxV, c.v);
+    if (c.braking && c.v > 0.5) sawBrake = true;
+  }
+  assert.ok(Math.abs(c.s - 40) < 0.05, `stopped at target, got ${c.s}`);
+  assert.ok(c.v < 0.05);
+  assert.ok(maxV <= DEFAULT_CAR.vMax + 1e-9);
+  assert.ok(sawBrake);
+  // follower never gets closer than one spacing to a stationary leader
+  let f: CarKin = { s: 0, v: 0, braking: false };
+  const leader = 30;
+  for (let i = 0; i < 3000; i++) {
+    f = stepCar(f, 100, leader, 1 / 60);
+    assert.ok(leader - f.s >= spacingOf(DEFAULT_CAR) - 1e-6);
+  }
+  assert.ok(Math.abs(leader - f.s - spacingOf(DEFAULT_CAR)) < 0.05, 'ends one spacing behind');
+});
+
+test('lane convoy: six cars from the lane entry keep 1.2 car lengths all the way to the stops', () => {
+  const st = stops();
+  const entry = Math.max(0, lane.nearest(...(([x, , z]) => [x, z] as [number, number])(spots.spots.SPOT_lane_entry_sign.pos)) - 20);
+  const ids = ['A', 'B', 'C', 'D', 'E', 'F'];
+  const order: LaneCar[] = ids.map((id, i) => ({ id, state: i === 0 ? 'order_point' : 'queue' }));
+  const targets = laneTargets(order, st);
+  const cars = new Map<string, CarKin>(ids.map((id, i) => [id, { s: entry - i * 2, v: 0, braking: false }]));
+  const sp = spacingOf(DEFAULT_CAR);
+  for (let step = 0; step < 60 * 90; step++) {
+    let ahead: number | null = null;
+    for (const id of ids) {
+      const k = stepCar(cars.get(id)!, targets.get(id)!, ahead, 1 / 60);
+      cars.set(id, k);
+      ahead = k.s;
+    }
+    // After the initial bunching (cars start 2 m apart) the clamp may not hold them closer than they began.
+    if (step > 60 * 80) {
+      for (let i = 1; i < ids.length; i++) assert.ok(cars.get(ids[i - 1])!.s - cars.get(ids[i])!.s >= sp - 1e-6);
+    }
+  }
+  for (const id of ids) assert.ok(Math.abs(cars.get(id)!.s - Math.min(targets.get(id)!, cars.get(id)!.s + 100)) < 0.5, `${id} reached its slot`);
+  assert.ok(cars.get('A')!.s <= st.order + 1e-6);
+});
+
+// ------------------------------------------------------------------------------------------------ quality
+
+test('quality tiers: frame-time thresholds, caps per plan 9.4, auto measuring and override', () => {
+  assert.equal(tierForFrameTime(HIGH_MS), 'high');
+  assert.equal(tierForFrameTime(HIGH_MS + 1), 'medium');
+  assert.equal(tierForFrameTime(MEDIUM_MS), 'medium');
+  assert.equal(tierForFrameTime(MEDIUM_MS + 1), 'low');
+  assert.equal(QUALITY.low.maxGuests, 15);
+  assert.equal(QUALITY.low.maxCars, 8);
+  assert.equal(QUALITY.medium.maxGuests, 25);
+  assert.equal(QUALITY.medium.maxCars, 12);
+  assert.equal(QUALITY.high.maxGuests, 30);
+  assert.equal(QUALITY.low.maxPixelRatio, 1);
+  assert.equal(QUALITY.low.shadowMapSize, 1024);
+  assert.equal(QUALITY.high.tiltShift, true);
+  const q = createQuality('medium', 1000);
+  const changes: string[] = [];
+  q.onChange((s) => changes.push(s.tier));
+  let result = null;
+  for (let i = 0; i < 100 && !result; i++) result = q.frame(40);
+  assert.equal(result?.tier, 'low');
+  assert.deepEqual(changes, ['low']);
+  assert.equal(q.settled, true);
+  assert.equal(q.override('high').tier, 'high');
+  assert.equal(q.frame(100), null, 'an override stops the measuring');
+  assert.deepEqual(changes, ['low', 'high']);
+  const slow = createQuality('high', 500);
+  assert.equal(slow.frame(900), null, 'a tab-switch gap does not count');
+});
+
+// ------------------------------------------------------------------------------------------------ visual RNG isolation
+
+test('visual RNG: deterministic, forks are independent, and drawing from it never changes the sim', () => {
+  const a = createVisualRng(7);
+  const b = createVisualRng(7);
+  assert.deepEqual([a.next(), a.next(), a.next()], [b.next(), b.next(), b.next()]);
+  const f1 = createVisualRng(7).fork('blink:anh');
+  const f2 = createVisualRng(7).fork('blink:son');
+  assert.notEqual(f1.next(), f2.next());
+  const r = createVisualRng(1);
+  for (let i = 0; i < 1000; i++) {
+    const v = r.range(3, 6);
+    assert.ok(v >= 3 && v < 6);
+  }
+  const run = (noise: boolean) => {
+    const sim = createSim(content, scripted([{ atSec: 0, dishId: 'cn-thit-kho', channel: 'drive_thru' }, { atSec: 5, dishId: 'fav-goi-cuon', channel: 'walk_up' }]), SEED);
+    const vis = createVisualRng(SEED);
+    sim.command({ type: 'open_shop' });
+    for (let i = 0; i < 400; i++) {
+      if (noise) for (let k = 0; k < 17; k++) vis.next();
+      sim.step(5);
+    }
+    return JSON.stringify(sim.eventLog());
+  };
+  assert.equal(run(true), run(false), 'visual draws are invisible to the sim');
+  const src = readFileSync('src/diorama/visualRng.ts', 'utf8');
+  assert.equal(/from ['"][^'"]*sim\/rng/.test(src), false, 'visualRng does not import the sim RNG');
+  for (const f of ['bridge.ts', 'actors/arcPath.ts', 'actors/slots.ts']) assert.equal(/Math\.random\(/.test(readFileSync(`src/diorama/${f}`, 'utf8')), false);
+});

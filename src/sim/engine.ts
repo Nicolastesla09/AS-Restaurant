@@ -815,6 +815,19 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       counter: [...guests.values()]
         .filter((g) => g.channel === 'walk_up' && g.phase !== 'done' && g.phase !== 'arriving')
         .map((g) => g.id),
+      guests: [...guests.values()]
+        .filter((g) => g.phase !== 'done')
+        .map((g) => ({
+          id: g.id,
+          archetype: g.archetype,
+          channel: g.channel,
+          language: g.language,
+          phase: g.phase,
+          patience: g.patienceStart > 0 ? Math.max(0, Math.min(1, g.patience / g.patienceStart)) : 1,
+          vehicleId: g.vehicleId,
+          seatId: g.seatId,
+          partySize: g.partySize,
+        })),
       seats,
       staffAt: { anh: staff.anh.at, son: staff.son.at },
       staffBusy: { anh: staff.anh.busyUntil > now, son: staff.son.busyUntil > now },

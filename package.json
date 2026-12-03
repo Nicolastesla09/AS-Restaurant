@@ -14,11 +14,13 @@
     "assets:validate": "python3 -I tools/blender/validate_names.py"
   },
   "dependencies": {
+    "@recast-navigation/three": "^0.44.0",
     "@types/three": "0.187.0",
     "lucide-react": "^1.86.0",
     "qrcode.react": "^4.2.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "recast-navigation": "^0.44.0",
     "three": "0.187.0"
   },
   "devDependencies": {
