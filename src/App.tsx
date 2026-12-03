@@ -5,6 +5,7 @@ import { KitchenQueue } from './components/Kitchen/KitchenQueue.tsx';
 import { Navigation } from './components/Layout/Navigation.tsx';
 import { ApologyModal } from './components/Simulator/ApologyModal.tsx';
 import { FirstTicketModal } from './components/Simulator/FirstTicketModal.tsx';
+import type { PrepHandoff } from './rehearsal/report.ts';
 import { LunchRushRehearsal } from './components/Simulator/LunchRushRehearsal.tsx';
 import { MiniPhoenixView } from './components/Simulator/MiniPhoenixView.tsx';
 import { PhoenixSimCanvas } from './components/Simulator/PhoenixSimCanvas.tsx';
@@ -160,6 +161,7 @@ export function App() {
   const [scenarioId, setScenarioId] = useState<WeatherScenarioId>('live');
   const [loadingWeather, setLoadingWeather] = useState(false);
   const [prepState, setPrepState] = useState<PrepSheetState>(loadInitialPrepState);
+  const [rehearsalHandoff, setRehearsalHandoff] = useState<PrepHandoff | null>(null);
   const [closingLogs, setClosingLogs] =
     useState<ClosingShiftLogEntry[]>(loadInitialClosingLogs);
 
@@ -364,7 +366,7 @@ export function App() {
             >
               <SceneGuard>
                 {sceneMode === 'mini' ? (
-                  <MiniPhoenixView />
+                  <MiniPhoenixView onPrepHandoff={setRehearsalHandoff} />
                 ) : (
                 <PhoenixSimCanvas
                   weather={weather}
@@ -449,6 +451,7 @@ export function App() {
             loadingWeather={loadingWeather}
             weatherDisconnectedTest={weatherDisconnectedTest}
             onChangePrepState={setPrepState}
+            rehearsalHandoff={rehearsalHandoff}
             onAddClosingLog={(entry) =>
               setClosingLogs((prev) => [entry, ...prev])
             }

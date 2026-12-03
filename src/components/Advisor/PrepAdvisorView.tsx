@@ -20,6 +20,7 @@ import {
   DEFAULT_PREP_SHEET_STATE,
   WORKED_EXAMPLE_PREP_STATE,
 } from '../../services/prepCalculator.ts';
+import type { PrepHandoff } from '../../rehearsal/report.ts';
 import type {
   ClosingShiftLogEntry,
   LiveOrder,
@@ -40,6 +41,8 @@ interface PrepAdvisorViewProps {
   onSelectScenario: (id: WeatherScenarioId) => void;
   onToggleWeatherDisconnect: (disconnected: boolean) => void;
   onRefreshLive: () => void;
+  /** Dish counts of a Mini Phoenix rehearsal, shown read-only next to the sheet (never written into the sheet). */
+  rehearsalHandoff?: PrepHandoff | null;
 }
 
 const SCENARIO_BUTTONS: Array<{
@@ -66,6 +69,7 @@ export const PrepAdvisorView: React.FC<PrepAdvisorViewProps> = ({
   onSelectScenario,
   onToggleWeatherDisconnect,
   onRefreshLive,
+  rehearsalHandoff = null,
 }) => {
   const [leftoverBaguettes, setLeftoverBaguettes] = useState(2);
   const [wastePorkGrams, setWastePorkGrams] = useState(80);
@@ -153,6 +157,25 @@ export const PrepAdvisorView: React.FC<PrepAdvisorViewProps> = ({
 
   return (
     <div className="space-y-5 pb-24 sm:pb-6">
+      {rehearsalHandoff && (
+        <section className="rounded-2xl border border-[#2B2440]/25 bg-[#F4F0FA] p-4" aria-label="Từ buổi tập dượt" data-testid="prep-handoff">
+          <h2 className="font-display text-base font-bold text-[#2B2440]">Từ buổi tập dượt · chỉ đọc</h2>
+          <p className="text-xs text-[#5E463E]">
+            Buổi tập (seed {rehearsalHandoff.seed}) đã phục vụ {rehearsalHandoff.total} phần. Đây chỉ là số tham khảo: bảng chuẩn bị bên dưới không bị đổi.
+          </p>
+          <ul className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-1 text-sm text-[#241916]">
+            {rehearsalHandoff.dishes.map((d) => (
+              <li key={d.dishId} className="flex justify-between gap-2">
+                <span>{MENU_ITEMS.find((m) => m.id === d.dishId)?.nameVi ?? d.dishId}</span>
+                <strong className="tabular-nums">{d.count}</strong>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-xs text-[#5E463E]">
+            Còn lại sau buổi tập: {rehearsalHandoff.leftover.claypot} phần cơm niêu, {rehearsalHandoff.leftover.pork} phần thịt, {rehearsalHandoff.leftover.baguettes} ổ bánh mì, {rehearsalHandoff.leftover.drinks} phần nước.
+          </p>
+        </section>
+      )}
       {/* Phoenix Local Time & Weather Panel */}
       <section className="rounded-2xl bg-[#FFFDF9] border border-[#E5D9CC] p-5 shadow-sm space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">

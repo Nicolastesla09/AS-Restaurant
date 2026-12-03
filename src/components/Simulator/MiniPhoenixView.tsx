@@ -1,10 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BookHeart, DoorClosed, DoorOpen, Flame, Mailbox, Receipt, Timer } from 'lucide-react';
+import { BookHeart, DoorClosed, DoorOpen, Dumbbell, Flame, Home, Mailbox, Receipt, Timer } from 'lucide-react';
 import { dialogueContent, recipesContent } from '../../content/index.ts';
 import { createMiniPhoenix, type HotspotId, type MiniPhoenix, type PresetName, type SceneStatus, type SessionKind } from '../../diorama/index.ts';
 import type { PhoenixDate } from '../../diorama/sky.ts';
+import { applyRecipeEdits, defaultForm, formToInputs, newSeed, rehearsalPhase, sanitizeForm, type RecipeEdits, type RehearsalForm } from '../../rehearsal/form.ts';
+import { isPerfectRush, prepHandoff, type PrepHandoff } from '../../rehearsal/report.ts';
+import { runRehearsalReport } from '../../rehearsal/run.ts';
 import { DEFAULT_SIM_INPUTS } from '../../sim/scenario.ts';
-import type { SimEvent, SimSnapshot, StaffId } from '../../sim/types.ts';
+import type { SimEvent, SimReport, SimSnapshot, StaffId } from '../../sim/types.ts';
 import { createStoryController, type StoryController } from '../../story/controller.ts';
 import { readFirstVisit } from '../../story/firstVisit.ts';
 import {
@@ -19,6 +22,8 @@ import { ApologyModal } from './ApologyModal.tsx';
 import { archetypeName, describeEvent, railTickets, ticketLabel } from './activityLog.ts';
 import { FirstTicketModal } from './FirstTicketModal.tsx';
 import { JournalPanel } from './Hud/JournalPanel.tsx';
+import { RehearsalPanel } from './Hud/RehearsalPanel.tsx';
+import { RehearsalReport } from './Hud/RehearsalReport.tsx';
 import { HUD_TEXT, type Lang } from './Hud/text.ts';
 
 type ButtonKey = keyof (typeof HUD_TEXT)['vi']['buttons'];
@@ -40,7 +45,12 @@ function dateFromQuery(query: string): PhoenixDate | undefined {
 }
 
 /** React host for src/diorama plus the HUD: story buttons, camera buttons, status and the aria-live activity log. */
-export const MiniPhoenixView: React.FC = () => {
+interface MiniPhoenixViewProps {
+  /** Read-only hand-off of a rehearsal's dish counts to the Prep Advisor. */
+  onPrepHandoff?: (handoff: PrepHandoff) => void;
+}
+
+export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const handleRef = useRef<MiniPhoenix | null>(null);
   const [lang, setLang] = useState<Lang>('vi');
@@ -78,12 +88,25 @@ export const MiniPhoenixView: React.FC = () => {
   const [ticketOpen, setTicketOpen] = useState(false);
   const [onBreak, setOnBreak] = useState<Record<SessionKind, StaffId[]>>({ story: [], rehearsal: [] });
   const [shopOpen, setShopOpen] = useState(false);
-  const [session] = useState<SessionKind>('story');
+  const [session, setSession] = useState<SessionKind>('story');
+  // rehearsal (M7): its own sim session; the story session keeps waiting underneath
+  const [rehearsalOpen, setRehearsalOpen] = useState(false);
+  const [form, setForm] = useState<RehearsalForm>(defaultForm);
+  const [edits, setEdits] = useState<RecipeEdits>({});
+  const [rehearsalFinished, setRehearsalFinished] = useState(false);
+  const [report, setReport] = useState<SimReport | null>(null);
+  const [reportSeed, setReportSeed] = useState(0);
+  const [baseline, setBaseline] = useState<SimReport | null>(null);
+  const [handedOff, setHandedOff] = useState(false);
+  const rehearsalClosedRef = useRef(false);
+  const rehearsalFinishedRef = useRef(false);
+  const speedByKind = useRef<Record<SessionKind, number>>({ story: 15, rehearsal: 60 });
   const sessionRef = useRef<SessionKind>('story');
   useEffect(() => {
     sessionRef.current = session;
   }, [session]);
   const snapshotRef = useRef<SimSnapshot | null>(null);
+  const finishRehearsalRef = useRef<(snap: SimSnapshot) => void>(() => undefined);
 
   const pushLog = useCallback((...lines: string[]) => {
     if (lines.length === 0) return;
@@ -99,6 +122,7 @@ export const MiniPhoenixView: React.FC = () => {
   );
 
   const changeSpeed = useCallback((value: number) => {
+    speedByKind.current[sessionRef.current] = value;
     setSpeed(value);
     handleRef.current?.setSpeed(value);
   }, []);
@@ -158,6 +182,7 @@ export const MiniPhoenixView: React.FC = () => {
           setSnapshot(snap);
           setShopOpen(snap.open);
           if (kind === 'story') applyEffects(story.snapshot('story', snap));
+          else finishRehearsalRef.current(snap);
         },
         onEvents: (events: SimEvent[], kind) => {
           const lines: string[] = [];
@@ -264,6 +289,89 @@ export const MiniPhoenixView: React.FC = () => {
       return !o;
     });
   }, [pushLog]);
+
+  // ---- rehearsal: start, watch, report, rerun the same guests, hand off to the prep sheet
+  const endRehearsalSession = useCallback(() => {
+    const h = handleRef.current;
+    if (!h || sessionRef.current !== 'rehearsal') return;
+    h.endRehearsal();
+    sessionRef.current = 'story';
+    setSession('story');
+    setSnapshot(null);
+    setSpeed(speedByKind.current.story);
+    h.setSpeed(speedByKind.current.story);
+    pushLog(HUD_TEXT[langRef.current].log_actions.rehearsalEnd);
+  }, [pushLog]);
+
+  useEffect(() => {
+    finishRehearsalRef.current = (snap: SimSnapshot) => {
+      const h = handleRef.current;
+      if (!h || sessionRef.current !== 'rehearsal' || rehearsalFinishedRef.current) return;
+      const phase = rehearsalPhase(snap);
+      if (phase === 'running') return;
+      if (!rehearsalClosedRef.current) {
+        rehearsalClosedRef.current = true;
+        h.command({ type: 'close_shop' });
+      }
+      if (phase !== 'finished') return;
+      rehearsalFinishedRef.current = true;
+      setRehearsalFinished(true);
+      void h.requestReport().then((r) => {
+        setReport(r);
+        setHandedOff(false);
+        pushLog(HUD_TEXT[langRef.current].log_actions.rehearsalReport);
+        if (isPerfectRush(r)) {
+          h.highFive();
+          pushLog(HUD_TEXT[langRef.current].log_actions.highFive);
+        }
+      });
+    };
+  });
+
+  /** The earlier report only stays as the side-by-side baseline while the seed is the same (same guests). */
+  const baselineFor = (seed: number): SimReport | null => (report && reportSeed === seed ? report : null);
+
+  const startRehearsal = useCallback(() => {
+    const h = handleRef.current;
+    if (!h || !story.state.unlocked) return;
+    const f = sanitizeForm(form);
+    setForm(f);
+    setBaseline(baselineFor(f.seed));
+    if (sessionRef.current === 'rehearsal') h.endRehearsal();
+    const ok = h.beginRehearsal({ inputs: formToInputs(f), seed: f.seed, open: true, speed: f.speed, recipes: applyRecipeEdits(recipesContent, edits) });
+    if (!ok) return;
+    rehearsalClosedRef.current = false;
+    rehearsalFinishedRef.current = false;
+    setRehearsalFinished(false);
+    setReport(null);
+    sessionRef.current = 'rehearsal';
+    setSession('rehearsal');
+    setSnapshot(null);
+    speedByKind.current.rehearsal = f.speed;
+    setSpeed(f.speed);
+    setReportSeed(f.seed);
+    pushLog(HUD_TEXT[langRef.current].log_actions.rehearsalStart);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form, edits, report, reportSeed, story, pushLog]);
+
+  const quickRehearsal = useCallback(() => {
+    if (!story.state.unlocked) return;
+    const f = sanitizeForm(form);
+    setForm(f);
+    setBaseline(baselineFor(f.seed));
+    setReport(runRehearsalReport(f, edits));
+    setReportSeed(f.seed);
+    setHandedOff(false);
+    pushLog(HUD_TEXT[langRef.current].log_actions.rehearsalQuick);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form, edits, report, reportSeed, story, pushLog]);
+
+  const doHandoff = useCallback(() => {
+    if (!report) return;
+    onPrepHandoff?.(prepHandoff(report, reportSeed));
+    setHandedOff(true);
+    pushLog(HUD_TEXT[langRef.current].log_actions.rehearsalHandoff);
+  }, [onPrepHandoff, pushLog, report, reportSeed]);
 
   const doBrb = (who: StaffId) => {
     const h = handleRef.current;
@@ -410,6 +518,8 @@ export const MiniPhoenixView: React.FC = () => {
                 <option value={15}>×15</option>
                 <option value={30}>×30</option>
                 <option value={60}>×60</option>
+                <option value={120}>×120</option>
+                <option value={300}>×300</option>
               </select>
             </label>
             <label className="flex items-center gap-2">
@@ -489,6 +599,16 @@ export const MiniPhoenixView: React.FC = () => {
             {t.journal}
             <span className="tabular-nums text-xs text-[#C24522]">{journalEntries.length}</span>
           </button>
+          <button type="button" disabled={!ready} onClick={() => setRehearsalOpen((o) => !o)} aria-expanded={rehearsalOpen} aria-controls="rehearsal-region" className={BTN_PLAIN}>
+            <Dumbbell className="w-4 h-4" />
+            {t.rehearse}
+          </button>
+          {session === 'rehearsal' && (
+            <button type="button" onClick={endRehearsalSession} className={BTN_PRIMARY}>
+              <Home className="w-4 h-4" />
+              {t.backToShop}
+            </button>
+          )}
           {(['anh', 'son'] as const).map((who) => {
             const away = breaking.includes(who);
             return (
@@ -500,6 +620,25 @@ export const MiniPhoenixView: React.FC = () => {
           })}
         </nav>
       )}
+
+      <div id="rehearsal-region">
+        {unlocked && rehearsalOpen && (
+          <RehearsalPanel
+            form={form}
+            edits={edits}
+            running={session === 'rehearsal' && !rehearsalFinished}
+            canRerun={report !== null}
+            onForm={setForm}
+            onEdits={setEdits}
+            onStart={startRehearsal}
+            onQuick={quickRehearsal}
+            onStop={endRehearsalSession}
+            onRerun={() => (session === 'rehearsal' ? startRehearsal() : quickRehearsal())}
+            onNewSeed={() => setForm((f) => ({ ...f, seed: newSeed(f.seed) }))}
+          />
+        )}
+        {unlocked && report && <RehearsalReport report={report} baseline={baseline} seed={reportSeed} handedOff={handedOff} onHandoff={doHandoff} onClose={() => setReport(null)} />}
+      </div>
 
       <nav className="flex flex-wrap gap-2 px-4 py-3 border-t border-[#5E463E]/15 mt-3" aria-label={t.scene}>
         {ORDER.map((key) => (

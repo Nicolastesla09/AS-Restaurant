@@ -174,7 +174,9 @@ export function createFeedbackLayer(opts: FeedbackLayerOptions): FeedbackLayer {
         let y = p.y - 34;
         for (const q of placed) if (Math.abs(q.x - p.x) < 150 && Math.abs(q.y - y) < 36) y = q.y - 38;
         placed.push({ x: p.x, y });
-        place(node, { x: p.x, y }, 0, 0);
+        const half = (node.offsetWidth || 160) / 2 + 4;
+        const width = root.clientWidth || Number.POSITIVE_INFINITY;
+        place(node, { x: width > half * 2 ? Math.min(width - half, Math.max(half, p.x)) : p.x, y: Math.max(y, (node.offsetHeight || 30) + 4) }, 0, 0);
         if (b.spec.aimAt) {
           const t = opts.anchorOf(b.spec.aimAt);
           const tp = t ? opts.project(t) : null;
