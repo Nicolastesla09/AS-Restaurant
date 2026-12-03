@@ -73,6 +73,10 @@ export interface Post {
   /** Re-applies tier, night amount and motion preference. Cheap: only toggles passes and a few numbers. */
   apply(q: QualitySettings, night: number, reducedMotion: boolean): void;
   setSize(width: number, height: number): void;
+  /** Triangles drawn by the colour pass (the RenderPass) of the last frame; the AO pass draws the scene again for depth and normals. */
+  readonly colourTriangles: number;
+  /** Points every pass at another camera (the interior view is perspective, the overview orthographic). */
+  setCamera(camera: Camera): void;
   render(dtSeconds: number): void;
   dispose(): void;
 }
@@ -94,6 +98,13 @@ export function createPost(renderer: WebGLRenderer, scene: Scene, camera: Camera
   const tiltPass = new EffectPass(camera, tilt);
   const gradePass = new EffectPass(camera, grade, vignette);
   const smaaPass = new EffectPass(camera, new SMAAEffect({ preset: SMAAPreset.MEDIUM }));
+  let colourTriangles = 0;
+  const drawColour = renderPass.render.bind(renderPass) as (...a: unknown[]) => void;
+  (renderPass as unknown as { render: (...a: unknown[]) => void }).render = (...a) => {
+    const before = renderer.info.render.triangles;
+    drawColour(...a);
+    colourTriangles = renderer.info.render.triangles - before;
+  };
   composer.addPass(renderPass);
   composer.addPass(ao);
   composer.addPass(bloomPass);
@@ -129,8 +140,21 @@ export function createPost(renderer: WebGLRenderer, scene: Scene, camera: Camera
       return plan.enabled;
     },
     apply,
+    get colourTriangles() {
+      return colourTriangles;
+    },
     setSize(w, h) {
       composer.setSize(w, h, false);
+    },
+    setCamera(cam) {
+      if (ao.camera === cam) return;
+      for (const pass of composer.passes) if (pass !== ao) (pass as unknown as { mainCamera: Camera }).mainCamera = cam;
+      ao.camera = cam;
+      // N8AO bakes an orthographic flag into its shaders: rebuild them for the new projection
+      const depth = ao.configuration.depthBufferType;
+      ao.configureAOPass(depth, cam.type === 'OrthographicCamera');
+      ao.configureDenoisePass(depth, cam.type === 'OrthographicCamera');
+      ao.configureEffectCompositer(depth, cam.type === 'OrthographicCamera');
     },
     render(dt) {
       composer.render(dt);

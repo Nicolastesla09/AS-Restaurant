@@ -11,12 +11,17 @@ declare module 'n8ao' {
     halfRes: boolean;
     gammaCorrection: boolean;
     accumulate: boolean;
+    depthBufferType: number;
     [key: string]: unknown;
   }
 
   export class N8AOPostPass extends Pass {
     constructor(scene: Scene, camera: Camera, width?: number, height?: number);
+    camera: Camera;
     readonly configuration: N8AOConfiguration;
+    configureAOPass(depthBufferType?: number, ortho?: boolean): void;
+    configureDenoisePass(depthBufferType?: number, ortho?: boolean): void;
+    configureEffectCompositer(depthBufferType?: number, ortho?: boolean): void;
     setQualityMode(mode: 'Performance' | 'Low' | 'Medium' | 'High' | 'Ultra'): void;
   }
 }

@@ -89,9 +89,9 @@ const RULES: Record<PresetName, PresetRule> = {
 };
 const KITCHEN_SPOTS = ['SPOT_burner_1', 'SPOT_burner_2', 'SPOT_grill', 'SPOT_banhmi_board', 'SPOT_rolls', 'SPOT_drinks', 'SPOT_pack', 'SPOT_window', 'SPOT_counter_staff'];
 /** Spots the default framing keeps in view: shop front, kitchen, patio tables, the window and the order point. */
-const CENTER_SPOTS = [...KITCHEN_SPOTS, 'SPOT_sign', 'SPOT_door', 'SPOT_counter', 'SPOT_order_point', 'SPOT_window_car', 'SPOT_menuboard', 'SPOT_table_1', 'SPOT_table_2', 'SPOT_table_3', 'SPOT_table_4', 'SPOT_table_5', 'SPOT_table_6'];
+const CENTER_SPOTS = [...KITCHEN_SPOTS, 'SPOT_sign', 'SPOT_door', 'SPOT_counter', 'SPOT_order_point', 'SPOT_window_car', 'SPOT_menuboard', 'SPOT_table_1', 'SPOT_table_2', 'SPOT_table_3', 'SPOT_table_4', 'SPOT_table_5', 'SPOT_table_6', 'SPOT_dining', 'SPOT_menu_indoor'];
 /** Spots that sit outside the playable lot and must not widen the wide framing. */
-const CENTER_EXCLUDE = /^SPOT_(spawn_|offstage|roof)/;
+const CENTER_EXCLUDE = /^SPOT_(spawn_|offstage|roof|cam_|room_)/;
 /** The lane preset spans this many metres of PATH_lane before the order point and after the window. */
 export const LANE_BEFORE_ORDER_M = 30;
 export const LANE_AFTER_WINDOW_M = 10;
@@ -321,7 +321,10 @@ export function createCameraRig(spots: SpotsFile, paths: PathsFile, sceneBounds:
 }
 
 /** Pointer, wheel, pinch and keyboard controls. Returns a function that removes the listeners. */
-export function attachControls(el: HTMLElement, rig: CameraRig): () => void {
+/** What the pointer, wheel and keyboard drive: the overview rig, or the orbit and dolly of the interior view. */
+export type ControlTarget = Pick<CameraRig, 'panByPixels' | 'panByView' | 'zoomBy' | 'setPreset'>;
+
+export function attachControls(el: HTMLElement, rig: ControlTarget): () => void {
   const pointers = new Map<number, { x: number; y: number }>();
   let pinchDist = 0;
   const down = (e: PointerEvent) => {
