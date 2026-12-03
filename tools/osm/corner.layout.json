@@ -31,7 +31,7 @@
       "max": [34, 50]
     },
     "restaurant": {
-      "min": [-12, 8],
+      "min": [-12, 1.5],
       "max": [8, 17],
       "wall_h": 3.4,
       "parapet": 0.6,
@@ -43,6 +43,7 @@
       "w": 2.6
     },
     "walkup": {
+      "_comment": "v5 6.2: no outdoor walk-up window any more. The same x range is two large shop windows (SM_frontwall_glass); the cashier counter is inside.",
       "x0": 3.2,
       "x1": 7.2
     },
@@ -86,48 +87,76 @@
       }
     },
     "staff_y": 14.2,
+    "interior": {
+      "_comment": "Front half of the deepened restaurant (v5 6.2). Kitchen line, prep island, back door and pickup window stay where they are.",
+      "pass_wall": { "x0": -11.55, "x1": 1.0, "y": 10.35, "h": 1.1, "shelf_h": 1.2 },
+      "kitchen_gate": { "x0": 1.0, "x1": 2.6 },
+      "cashier": { "x0": 2.6, "x1": 7.55, "y0": 6.0, "y1": 6.7, "return": { "x0": 2.6, "x1": 3.0, "y1": 10.35 } },
+      "menu_board": { "x0": 3.0, "x1": 7.3, "y": 10.3, "z0": 2.05, "z1": 3.05 },
+      "host_stand": [-1.7, 3.0],
+      "pickup_wait": [6.2, 3.0],
+      "wait_inside": [-0.6, 5.0],
+      "queue": [[5.2, 5.3], [3.4, 5.3], [1.9, 4.6], [0.9, 3.4], [0.5, 2.4]],
+      "tables": [
+        { "id": 7, "pos": [-9.6, 8.0], "seats": 4 },
+        { "id": 8, "pos": [-5.6, 8.0], "seats": 2 },
+        { "id": 9, "pos": [-1.9, 7.9], "seats": 2 },
+        { "id": 10, "pos": [-9.6, 3.9], "seats": 4 },
+        { "id": 11, "pos": [-5.6, 3.9], "seats": 2 }
+      ],
+      "lanterns": [[-9.6, 8.0], [-5.6, 8.0], [-1.9, 7.9], [-9.6, 3.9], [-5.6, 3.9]],
+      "plants": [[-11.0, 2.3], [-11.0, 9.7], [2.2, 2.3]],
+      "wall_art_x": [-10.4, -7.4, -4.4],
+      "waypoints": {
+        "kitchen_w": [-8.0, 13.4], "kitchen_e": [4.6, 13.4], "gate": [1.8, 11.2], "handoff": [1.8, 11.6],
+        "cashier": [5.2, 8.6], "floor_n": [1.8, 9.2], "floor_c": [-3.8, 6.0], "floor_w": [-7.6, 6.0],
+        "door_in": [0.5, 2.6], "door_out": [0.5, 0.4], "back": [-9.0, 15.9]
+      },
+      "links": [["kitchen_w", "kitchen_e"], ["kitchen_e", "gate"], ["kitchen_e", "cashier"], ["gate", "floor_n"], ["floor_n", "floor_c"],
+                ["floor_c", "floor_w"], ["floor_c", "door_in"], ["floor_n", "door_in"], ["door_in", "door_out"], ["kitchen_w", "back"], ["gate", "handoff"]]
+    },
     "patio": {
-      "min": [-23, -11],
-      "max": [7, 5.5],
+      "min": [-23, -17.5],
+      "max": [7, -1],
       "tables": [
         {
           "id": 1,
-          "pos": [-19, 1.5],
+          "pos": [-19, -5.0],
           "seats": 2
         },
         {
           "id": 2,
-          "pos": [-12, 1.5],
+          "pos": [-12, -5.0],
           "seats": 4
         },
         {
           "id": 3,
-          "pos": [-5, 1.5],
+          "pos": [-5, -5.0],
           "seats": 2
         },
         {
           "id": 4,
-          "pos": [-19, -5.5],
+          "pos": [-19, -12.0],
           "seats": 4
         },
         {
           "id": 5,
-          "pos": [-12, -5.5],
+          "pos": [-12, -12.0],
           "seats": 2
         },
         {
           "id": 6,
-          "pos": [-5, -5.5],
+          "pos": [-5, -12.0],
           "seats": 4
         }
       ],
       "sail": [
-        [-3.2, -3.0, 3.7],
-        [5.6, -3.0, 3.4],
-        [5.6, -9.0, 3.0],
-        [-3.2, -9.0, 3.3]
+        [-3.2, -9.5, 3.7],
+        [5.6, -9.5, 3.4],
+        [5.6, -15.5, 3.0],
+        [-3.2, -15.5, 3.3]
       ],
-      "mist_y": -10.2
+      "mist_y": -16.7
     },
     "front_path": {
       "x": 0.5,
@@ -164,7 +193,7 @@
       "pos": [-11, -29.0]
     },
     "mailbox": {
-      "pos": [3.4, -18.5]
+      "pos": [3.4, -21.0]
     },
     "street_furniture": {
       "hydrant": [5.2, -27.6],
@@ -181,10 +210,10 @@
       "traffic_light": [-34.6, -30.6]
     },
     "bougainvillea_pots": [
-      [-22.4, 5.0],
-      [-22.4, -10.4],
-      [6.6, -10.4],
-      [-1.8, 4.9]
+      [-22.4, -1.5],
+      [-22.4, -16.9],
+      [6.6, -16.9],
+      [-1.8, -1.6]
     ]
   },
   "neighbors": [
