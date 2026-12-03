@@ -46,7 +46,10 @@ def preset_bounds(name):
     if name == 'lane':
         # Rule shared with camera.ts: PATH_lane points from 30 m before the order point to 10 m past the window,
         # plus SPOT_order_point, SPOT_window_car and SPOT_menuboard.
-        path = [tuple(p.co.xyz) for p in bpy.data.objects['PATH_lane'].data.splines[0].points]
+        # exported polyline (resampled), converted from three (x, y up, -y) back to Blender coordinates
+        import json
+        data = json.loads((Path(__file__).resolve().parents[2] / 'public/models/paths.json').read_text())
+        path = [(x, -z, y) for x, y, z in data['paths']['PATH_lane']['points']]
         arc = [0.0]
         for a, b in zip(path, path[1:]):
             arc.append(arc[-1] + math.dist(a[:2], b[:2]))
