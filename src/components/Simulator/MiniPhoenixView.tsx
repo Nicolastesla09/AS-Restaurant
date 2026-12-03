@@ -69,6 +69,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
   const fsBtnRef = useRef<HTMLButtonElement | null>(null);
   const [fsMode, setFsMode] = useState<FullscreenMode>('off');
   const [cameraOpen, setCameraOpen] = useState(false);
+  const [inside, setInside] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
   const handleRef = useRef<MiniPhoenix | null>(null);
@@ -242,6 +243,10 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
           pushLog(`${who}: “${b.text}”`);
         },
         onHotspot: (id) => handleHotspotRef.current(id),
+        onView: (view) => {
+          setInside(view === 'interior');
+          announce(view === 'interior' ? 'interior' : 'exterior');
+        },
         onSky: (state) => soundService.setNight(state.lights),
         onStatus: (s) => {
           setStatus(s);
@@ -474,6 +479,12 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
     pushLog(HUD_TEXT[langRef.current].log_actions[going ? 'brbStart' : 'brbEnd'](HUD_TEXT[langRef.current].who[who]));
   };
 
+  /** Vào trong quán / Ra ngoài: the button, the I key and a tap on the door all come here. */
+  const toggleInterior = useCallback(() => {
+    const h = handleRef.current;
+    if (!h) return;
+    h.setView(h.view === 'interior' ? 'overview' : 'interior');
+  }, []);
   useEffect(() => {
     handleHotspotRef.current = (id) => {
       if (id === 'sign') {
@@ -481,11 +492,12 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
           if (story.state.phase !== 'closed' && snapshotRef.current?.open) doCloseShop();
           else doOpenShop();
         }
-      } else if (id === 'pot') doLiftLid();
+      } else if (id === 'door') toggleInterior();
+      else if (id === 'pot') doLiftLid();
       else if (id === 'mailbox') doMailbox();
       else if (id === 'ticket') doTicket();
     };
-  }, [doCloseShop, doLiftLid, doMailbox, doOpenShop, doTicket, story]);
+  }, [doCloseShop, doLiftLid, doMailbox, doOpenShop, doTicket, story, toggleInterior]);
 
   // rings that show what to tap next
   useEffect(() => {
@@ -500,6 +512,10 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
   const run = (key: ButtonKey) => {
     const h = handleRef.current;
     if (!h) return;
+    if (key === 'interior') {
+      toggleInterior();
+      return;
+    }
     if (key === 'zoomIn') h.zoomIn();
     else if (key === 'zoomOut') h.zoomOut();
     else h.setPreset(PRESETS[key]);
@@ -615,11 +631,12 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
 
   /** F toggles full screen while the canvas or the view itself has focus (never while typing). */
   const onRootKeyDown = (e: React.KeyboardEvent) => {
-    if ((e.key !== 'f' && e.key !== 'F') || e.ctrlKey || e.metaKey || e.altKey) return;
+    if ((e.key !== 'f' && e.key !== 'F' && e.key !== 'i' && e.key !== 'I') || e.ctrlKey || e.metaKey || e.altKey) return;
     const target = e.target as HTMLElement;
     if (target !== e.currentTarget && target.tagName !== 'CANVAS') return;
     e.preventDefault();
-    toggleFullscreen();
+    if (e.key === 'i' || e.key === 'I') toggleInterior();
+    else toggleFullscreen();
   };
 
   const fsButton = (compact: boolean) => <FullscreenButton ref={fsBtnRef} t={t} active={fs} compact={compact} onToggle={toggleFullscreen} />;
@@ -811,8 +828,8 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
             {cameraOpen && (
               <div role="group" aria-label={t.cameraMenu} data-testid="fs-camera-menu" className="absolute left-2 bottom-16 z-30 w-56 rounded-2xl border border-[#5E463E]/20 bg-[#FFFDF9] p-2 flex flex-col gap-1.5">
                 {CAMERA_ORDER.map((key) => (
-                  <button key={key} type="button" disabled={!ready} onClick={() => run(key)} className={`${BTN_PLAIN} justify-start`}>
-                    {t.buttons[key]}
+                  <button key={key} type="button" disabled={!ready} onClick={() => run(key)} className={`${BTN_PLAIN} justify-start`} {...(key === 'interior' ? { 'aria-pressed': inside, 'data-testid': 'fs-camera-interior' } : {})}>
+                    {key === 'interior' && inside ? t.buttons.exterior : t.buttons[key]}
                   </button>
                 ))}
               </div>
@@ -907,7 +924,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
 
           <div id="rehearsal-region">{rehearsalRegion}</div>
 
-          <CameraBar t={t} ready={ready} settingsOpen={settingsOpen} onCamera={run} onToggleSettings={() => setSettingsOpen((o) => !o)} />
+          <CameraBar t={t} ready={ready} inside={inside} settingsOpen={settingsOpen} onCamera={run} onToggleSettings={() => setSettingsOpen((o) => !o)} />
 
           <div id="settings-region">{settingsRegion}</div>
 
