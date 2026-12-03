@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createSim, runScenario } from '../../src/sim/engine.ts';
@@ -407,4 +409,10 @@ test('snapshot lists guests still in the shop with archetype, patience fraction 
   assert.equal(JSON.stringify(snap).includes('"x"'), false, 'still no world coordinates');
   sim.step(4000);
   assert.equal(sim.snapshot().guests.length, 0, 'everyone has left by the end');
+});
+
+test('golden: the default scenario event log is byte-identical to the pre-M11 log (rotation off, skills 1.0)', () => {
+  const expected = readFileSync(new URL('./fixtures/default-log.sha256', import.meta.url), 'utf8').trim();
+  const actual = createHash('sha256').update(JSON.stringify(runScenario(content, DEFAULT_SIM_INPUTS, SEED).eventLog())).digest('hex');
+  assert.equal(actual, expected);
 });
