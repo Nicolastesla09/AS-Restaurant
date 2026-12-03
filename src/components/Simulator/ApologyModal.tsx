@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Flower2, Heart, MailOpen, Sparkles, Ticket, X } from 'lucide-react';
-import { GIFT_LETTER } from '../../config/giftLetter.ts';
+import { LETTER_FALLBACK_TEXT, loadGiftLetter, type GiftLetter } from '../../story/giftLetter.ts';
 import { SHOP_CONFIG } from '../../config/shopConfig.ts';
 
 interface ApologyModalProps {
@@ -10,6 +10,8 @@ interface ApologyModalProps {
 
 export const ApologyModal: React.FC<ApologyModalProps> = ({ open, onClose }) => {
   const [claimedVouchers, setClaimedVouchers] = useState<number[]>([]);
+  const [letter, setLetter] = useState<GiftLetter | null>(null);
+  const [letterChecked, setLetterChecked] = useState(false);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
@@ -30,7 +32,55 @@ export const ApologyModal: React.FC<ApologyModalProps> = ({ open, onClose }) => 
     };
   }, [open, onClose]);
 
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    void loadGiftLetter().then((loaded) => {
+      if (cancelled) return;
+      setLetter(loaded);
+      setLetterChecked(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (open) closeBtnRef.current?.focus();
+  }, [open, letter]);
+
   if (!open) return null;
+
+  if (!letter) {
+    return (
+      <div
+        className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#241916]/60 backdrop-blur-sm"
+        role="dialog"
+        aria-modal="true"
+        aria-label={LETTER_FALLBACK_TEXT}
+        onClick={onClose}
+      >
+        <div
+          className="relative w-full max-w-sm rounded-2xl paper-surface border-2 border-[#C24522]/30 shadow-2xl p-6 sm:p-8 text-[#241916]"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            ref={closeBtnRef}
+            id="close-apology-modal"
+            type="button"
+            onClick={onClose}
+            className="absolute top-4 right-4 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full bg-[#F3EAE0] text-[#5E463E] hover:text-[#241916] hover:bg-[#E5D9CC] transition-colors"
+            aria-label="Đóng bức thư"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <p className="pr-10 font-display italic text-lg text-[#C24522] font-semibold">
+            {letterChecked ? LETTER_FALLBACK_TEXT : ''}
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   const toggleClaim = (index: number) => {
     setClaimedVouchers((prev) =>
@@ -74,7 +124,7 @@ export const ApologyModal: React.FC<ApologyModalProps> = ({ open, onClose }) => 
               id="apology-letter-title"
               className="text-xl sm:text-2xl font-display font-bold text-[#241916]"
             >
-              {GIFT_LETTER.title}
+              {letter.title}
             </h2>
           </div>
         </div>
@@ -83,15 +133,15 @@ export const ApologyModal: React.FC<ApologyModalProps> = ({ open, onClose }) => 
 
         <div className="space-y-4 text-[15px] leading-relaxed text-[#241916]">
           <p className="font-display italic text-lg text-[#C24522] font-semibold">
-            {GIFT_LETTER.greeting}
+            {letter.greeting}
           </p>
 
-          {GIFT_LETTER.paragraphs.map((para, idx) => (
+          {letter.paragraphs.map((para, idx) => (
             <p key={idx}>{para}</p>
           ))}
 
           <p className="pt-2 font-display italic font-semibold text-[#2F5E45] text-base">
-            {GIFT_LETTER.signOff}
+            {letter.signOff}
           </p>
         </div>
 
@@ -102,7 +152,7 @@ export const ApologyModal: React.FC<ApologyModalProps> = ({ open, onClose }) => 
           </div>
 
           <div className="space-y-2.5">
-            {GIFT_LETTER.vouchers.map((voucher, idx) => {
+            {letter.vouchers.map((voucher, idx) => {
               const claimed = claimedVouchers.includes(idx);
               return (
                 <button

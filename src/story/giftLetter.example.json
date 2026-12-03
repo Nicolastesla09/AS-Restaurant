@@ -1,0 +1,13 @@
+{
+  "title": "Thư mẫu — tiêu đề",
+  "greeting": "Thư mẫu — lời chào,",
+  "paragraphs": [
+    "Thư mẫu — đoạn thứ nhất. Đây chỉ là văn bản giữ chỗ.",
+    "Thư mẫu — đoạn thứ hai. Thay bằng nội dung riêng trong giftLetter.local.json."
+  ],
+  "signOff": "Thư mẫu — lời kết",
+  "vouchers": [
+    "Thư mẫu — phiếu 1",
+    "Thư mẫu — phiếu 2"
+  ]
+}

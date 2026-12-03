@@ -22,3 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Private gift letter (never commit)
+src/story/giftLetter.local.json
+src/story/private/
