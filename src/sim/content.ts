@@ -101,8 +101,10 @@ export function parseRecipes(raw: unknown): RecipesContent {
     note: typeof o.note === 'string' ? o.note : undefined,
     dishes,
     service: {
+      takeOrder: parseSteps(svc.takeOrder, 'recipes.service.takeOrder'),
       handoff: parseSteps(svc.handoff, 'recipes.service.handoff'),
       patioRun: parseSteps(svc.patioRun, 'recipes.service.patioRun'),
+      bus: parseSteps(svc.bus, 'recipes.service.bus'),
     },
   };
 }

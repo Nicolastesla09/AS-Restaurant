@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "note": "Weights need not sum to 1; they are normalised. channels: drive_thru / walk_up / dine_in (patio).",
+  "note": "Weights need not sum to 1; they are normalised. channels: drive_thru / walk_up / dine_in (patio). patienceSec is how long a guest waits (game-seconds) before giving up; tuned in M2 so a claypot order made to the plan 6.5 timings is not abandoned while on schedule.",
   "archetypes": [
     {
       "id": "ASU Student",
@@ -17,8 +17,8 @@
         "mix": 0.2
       },
       "patienceSec": {
-        "base": 540,
-        "spread": 120
+        "base": 1500,
+        "spread": 300
       },
       "partySize": {
         "min": 1,
@@ -40,8 +40,8 @@
         "mix": 0.1
       },
       "patienceSec": {
-        "base": 480,
-        "spread": 120
+        "base": 1200,
+        "spread": 240
       },
       "partySize": {
         "min": 1,
@@ -63,8 +63,8 @@
         "mix": 0.1
       },
       "patienceSec": {
-        "base": 600,
-        "spread": 150
+        "base": 1800,
+        "spread": 300
       },
       "partySize": {
         "min": 1,
@@ -86,8 +86,8 @@
         "mix": 0
       },
       "patienceSec": {
-        "base": 720,
-        "spread": 180
+        "base": 2100,
+        "spread": 360
       },
       "partySize": {
         "min": 1,
@@ -109,8 +109,8 @@
         "mix": 0.3
       },
       "patienceSec": {
-        "base": 600,
-        "spread": 150
+        "base": 1800,
+        "spread": 300
       },
       "partySize": {
         "min": 1,
@@ -132,8 +132,8 @@
         "mix": 0.5
       },
       "patienceSec": {
-        "base": 780,
-        "spread": 180
+        "base": 2100,
+        "spread": 360
       },
       "partySize": {
         "min": 3,
@@ -155,8 +155,8 @@
         "mix": 0
       },
       "patienceSec": {
-        "base": 840,
-        "spread": 180
+        "base": 2400,
+        "spread": 360
       },
       "partySize": {
         "min": 2,
@@ -178,8 +178,8 @@
         "mix": 0
       },
       "patienceSec": {
-        "base": 420,
-        "spread": 90
+        "base": 1200,
+        "spread": 240
       },
       "partySize": {
         "min": 1,
@@ -201,8 +201,8 @@
         "mix": 0
       },
       "patienceSec": {
-        "base": 420,
-        "spread": 90
+        "base": 1200,
+        "spread": 240
       },
       "partySize": {
         "min": 1,
@@ -224,8 +224,8 @@
         "mix": 0.4
       },
       "patienceSec": {
-        "base": 660,
-        "spread": 150
+        "base": 1800,
+        "spread": 300
       },
       "partySize": {
         "min": 2,
@@ -247,8 +247,8 @@
         "mix": 0
       },
       "patienceSec": {
-        "base": 450,
-        "spread": 90
+        "base": 1200,
+        "spread": 240
       },
       "partySize": {
         "min": 1,
@@ -270,8 +270,8 @@
         "mix": 0
       },
       "patienceSec": {
-        "base": 780,
-        "spread": 180
+        "base": 2100,
+        "spread": 360
       },
       "partySize": {
         "min": 2,
@@ -293,8 +293,8 @@
         "mix": 0
       },
       "patienceSec": {
-        "base": 360,
-        "spread": 60
+        "base": 900,
+        "spread": 180
       },
       "partySize": {
         "min": 1,
@@ -316,8 +316,8 @@
         "mix": 0
       },
       "patienceSec": {
-        "base": 540,
-        "spread": 120
+        "base": 1500,
+        "spread": 300
       },
       "partySize": {
         "min": 1,
@@ -339,8 +339,8 @@
         "mix": 0
       },
       "patienceSec": {
-        "base": 780,
-        "spread": 180
+        "base": 2100,
+        "spread": 360
       },
       "partySize": {
         "min": 1,
@@ -362,8 +362,8 @@
         "mix": 0
       },
       "patienceSec": {
-        "base": 600,
-        "spread": 120
+        "base": 1800,
+        "spread": 300
       },
       "partySize": {
         "min": 1,
@@ -385,8 +385,8 @@
         "mix": 0.8
       },
       "patienceSec": {
-        "base": 900,
-        "spread": 180
+        "base": 2400,
+        "spread": 360
       },
       "partySize": {
         "min": 1,

@@ -1,40 +1,130 @@
 {
   "version": 1,
-  "note": "Illustrative, editable. Times in game-seconds. hands = staff busy time, station = resource busy time (plan 6.5).",
+  "note": "Illustrative, editable. Times in game-seconds. hands = staff busy time, station = resource busy time (plan 6.5). service.takeOrder and service.bus are assumptions added in M2.",
   "dishes": {
     "cn-thit-kho": {
       "steps": [
-        { "name": "prep", "role": "cook", "station": "banh_mi_board", "handsSec": 60, "stationSec": 0 },
-        { "name": "cook", "role": "cook", "station": "burner", "handsSec": 30, "stationSec": 720 },
-        { "name": "crisp", "role": "cook", "station": "burner", "handsSec": 30, "stationSec": 180 },
-        { "name": "plate", "role": "cook", "station": "banh_mi_board", "handsSec": 60, "stationSec": 0 }
+        {
+          "name": "prep",
+          "role": "cook",
+          "station": "banh_mi_board",
+          "handsSec": 60,
+          "stationSec": 0
+        },
+        {
+          "name": "cook",
+          "role": "cook",
+          "station": "burner",
+          "handsSec": 30,
+          "stationSec": 720
+        },
+        {
+          "name": "crisp",
+          "role": "cook",
+          "station": "burner",
+          "handsSec": 30,
+          "stationSec": 180
+        },
+        {
+          "name": "plate",
+          "role": "cook",
+          "station": "banh_mi_board",
+          "handsSec": 60,
+          "stationSec": 0
+        }
       ]
     },
     "bm-bbq-pork": {
       "steps": [
-        { "name": "grill", "role": "cook", "station": "grill", "handsSec": 60, "stationSec": 240 },
-        { "name": "assemble", "role": "cook", "station": "banh_mi_board", "handsSec": 90, "stationSec": 0 }
+        {
+          "name": "grill",
+          "role": "cook",
+          "station": "grill",
+          "handsSec": 60,
+          "stationSec": 240
+        },
+        {
+          "name": "assemble",
+          "role": "cook",
+          "station": "banh_mi_board",
+          "handsSec": 90,
+          "stationSec": 0
+        }
       ]
     },
     "fav-goi-cuon": {
       "steps": [
-        { "name": "roll", "role": "cook", "station": "rolls", "handsSec": 180, "stationSec": 0 }
+        {
+          "name": "roll",
+          "role": "cook",
+          "station": "rolls",
+          "handsSec": 180,
+          "stationSec": 0
+        }
       ]
     },
     "ref-ca-phe-sua-da": {
       "steps": [
-        { "name": "brew", "role": "any", "station": "drinks", "handsSec": 30, "stationSec": 240 },
-        { "name": "finish", "role": "any", "station": "drinks", "handsSec": 30, "stationSec": 0 }
+        {
+          "name": "brew",
+          "role": "any",
+          "station": "drinks",
+          "handsSec": 30,
+          "stationSec": 240
+        },
+        {
+          "name": "finish",
+          "role": "any",
+          "station": "drinks",
+          "handsSec": 30,
+          "stationSec": 0
+        }
       ]
     }
   },
   "service": {
+    "takeOrder": [
+      {
+        "name": "take_order",
+        "role": "window",
+        "station": null,
+        "handsSec": 40,
+        "stationSec": 0
+      }
+    ],
     "handoff": [
-      { "name": "pack", "role": "window", "station": "pack", "handsSec": 30, "stationSec": 0 },
-      { "name": "hand_off", "role": "window", "station": "window", "handsSec": 30, "stationSec": 0 }
+      {
+        "name": "pack",
+        "role": "window",
+        "station": "pack",
+        "handsSec": 30,
+        "stationSec": 0
+      },
+      {
+        "name": "hand_off",
+        "role": "window",
+        "station": "window",
+        "handsSec": 30,
+        "stationSec": 0
+      }
     ],
     "patioRun": [
-      { "name": "run", "role": "window", "station": null, "handsSec": 60, "stationSec": 0 }
+      {
+        "name": "run",
+        "role": "window",
+        "station": null,
+        "handsSec": 60,
+        "stationSec": 0
+      }
+    ],
+    "bus": [
+      {
+        "name": "bus",
+        "role": "any",
+        "station": null,
+        "handsSec": 30,
+        "stationSec": 0
+      }
     ]
   }
 }
