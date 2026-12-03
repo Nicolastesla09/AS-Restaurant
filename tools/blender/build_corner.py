@@ -170,13 +170,16 @@ def make_kit(layout, ctx):
     RS.build(kit, L)
     LOT.build(kit, ctx, L)
     # planting merged into the env; prototypes also go to props.glb for instancing
-    plants = kit.mb('SM_plants', outline=0.05, ao=True)
+    plants = kit.mb('SM_plants', outline=0.05, ao=True, extras={'zone': 'near'})  # planting inside the parcel
+    plants_far = kit.mb('SM_plants_far', outline=0.05, ao=True, extras={'zone': 'far'})  # planting outside it (hidden in the interior view)
+    (pc0, pr0), (pc1, pr1) = ctx['parcel']['min'], ctx['parcel']['max']
+    inside = lambda x, y: pc0 <= x <= pc1 and pr0 <= y <= pr1  # noqa: E731
     for pl in layout.get('planting', []):
         x, y = pl['at']
         z = 0.10 if (y < ctx['sidewalk_edge_y'] or x < -35) else 0.06
-        PL.plant(plants, pl['kind'], x, y, z, yaw=(abs(x * 13 + y * 7) % 360), s=pl.get('scale', 1.0))
+        PL.plant(plants if inside(x, y) else plants_far, pl['kind'], x, y, z, yaw=(abs(x * 13 + y * 7) % 360), s=pl.get('scale', 1.0))
     for (x, y) in ctx.get('trees', []):  # OSM trees become palo verdes
-        PL.plant(plants, 'palo_verde', x, y, 0.06, yaw=(abs(x * 13 + y * 7) % 360))
+        PL.plant(plants if inside(x, y) else plants_far, 'palo_verde', x, y, 0.06, yaw=(abs(x * 13 + y * 7) % 360))
     for nb in ctx['neighbors']:
         NB.shop(kit, nb)
     for fb in ctx['far_buildings']:

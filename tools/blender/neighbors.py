@@ -25,8 +25,8 @@ def building(mb, fp, h, tone, parapet=0.45, cap='adobe:2'):
 
 
 def shop(kit, nb):
-    mb = kit.mb('SM_neighbors', ao=True)
-    sg = kit.mb('SM_neighbor_signs', mat='signs')
+    mb = kit.mb('SM_neighbors', ao=True, extras={'zone': 'far'})
+    sg = kit.mb('SM_neighbor_signs', mat='signs', extras={'zone': 'far'})
     fp = nb['footprint']
     h = nb['height']
     x0, y0, x1, y1 = _bounds(fp)
@@ -64,7 +64,7 @@ def shop(kit, nb):
 
 
 def far_building(kit, fb):
-    mb = kit.mb('SM_far_buildings')
+    mb = kit.mb('SM_far_buildings', extras={'zone': 'far'})
     building(mb, fb['footprint'], fb['height'], fb.get('tone', 'adobe:5'), 0.3)
     x0, y0, x1, y1 = _bounds(fb['footprint'])
     # blank windows band on the south face
@@ -72,7 +72,7 @@ def far_building(kit, fb):
 
 
 def backdrop(kit, bd):
-    mb = kit.mb('SM_backdrop')
+    mb = kit.mb('SM_backdrop', extras={'zone': 'far'})
     hw = bd['half_width']
     for li, (y, hmax, tone) in enumerate(zip(bd['y'], bd['heights'], bd['tones'])):
         n = 30

@@ -62,7 +62,8 @@ def offset_polyline(pts, off):
 
 
 def build(kit, ctx):
-    g = kit.mb('SM_ground', ao=True)
+    g = kit.mb('SM_ground', ao=True, extras={'zone': 'near'})  # plinth, lot parcel
+    gf = kit.mb('SM_ground_far', ao=True, extras={'zone': 'far'})  # roads, sidewalks, medians, rails, crosswalks
     sl = ctx['slab']
     (x0, y0), (x1, y1) = sl['min'], sl['max']
     # Toy-diorama plinth: chunky chamfered slab, wood sides, adobe top.
@@ -78,30 +79,30 @@ def build(kit, ctx):
     roads = ctx['roads']
     sw = ctx.get('sidewalk', 4.0)
     for i, r in enumerate(roads):
-        g.ribbon(r['pts'], r['width'] + 2 * sw, Z_BASE, Z_SIDEWALK + 0.0004 * i, 'adobe:5')
+        gf.ribbon(r['pts'], r['width'] + 2 * sw, Z_BASE, Z_SIDEWALK + 0.0004 * i, 'adobe:5')
     for i, r in enumerate(roads):
         if r.get('median'):
             continue
     for i, r in enumerate(roads):
         z = Z_ROAD + 0.0006 * i
-        g.ribbon(r['pts'], r['width'], Z_BASE, z, 'ink:4')
+        gf.ribbon(r['pts'], r['width'], Z_BASE, z, 'ink:4')
     # curb lines (cream) either side of each road
     for i, r in enumerate(roads):
         for s in (-1, 1):
             line = offset_polyline(r['pts'], s * (r['width'] / 2 + 0.2))
-            g.ribbon(line, 0.4, Z_BASE, Z_ROAD + 0.012 + 0.0006 * i, 'cream:3')
+            gf.ribbon(line, 0.4, Z_BASE, Z_ROAD + 0.012 + 0.0006 * i, 'cream:3')
 
     # medians with tram rails, centre dashes
     for r in roads:
         m = r.get('median')
         if m:
             c = r['pts']
-            g.ribbon(c, m['width'], Z_BASE, Z_MEDIAN, 'adobe:2')
-            g.ribbon(c, m['width'] - 0.7, Z_BASE, Z_MEDIAN + 0.02, 'adobe:1')
+            gf.ribbon(c, m['width'], Z_BASE, Z_MEDIAN, 'adobe:2')
+            gf.ribbon(c, m['width'] - 0.7, Z_BASE, Z_MEDIAN + 0.02, 'adobe:1')
             if m.get('rail'):
                 total = sum((Vector(c[k + 1]) - Vector(c[k])).length for k in range(len(c) - 1))
                 for off in (-0.72, 0.72):
-                    g.ribbon(offset_polyline(c, off), 0.14, Z_MEDIAN, Z_MEDIAN + 0.12, 'ink:6')
+                    gf.ribbon(offset_polyline(c, off), 0.14, Z_MEDIAN, Z_MEDIAN + 0.12, 'ink:6')
                 # ties along the first segment direction
                 for k in range(len(c) - 1):
                     a, b = Vector(c[k]), Vector(c[k + 1])
@@ -111,28 +112,28 @@ def build(kit, ctx):
                     ang = math.degrees(math.atan2(d.y, d.x))
                     for t in range(n):
                         p = a + d * (t * 1.1 + 0.55)
-                        g.push((p.x, p.y, Z_MEDIAN + 0.02), yaw=ang)
-                        g.bbox(-0.14, -1.0, 0, 0.14, 1.0, 0.07, 'wood:2')
-                        g.pop()
+                        gf.push((p.x, p.y, Z_MEDIAN + 0.02), yaw=ang)
+                        gf.bbox(-0.14, -1.0, 0, 0.14, 1.0, 0.07, 'wood:2')
+                        gf.pop()
         else:
             # lane dashes on the centre line (two-lane streets) in Lantern
             for p0, p1 in _dashes(resample_poly(r['pts']), 2.2, 2.2):
-                _line(g, p0, p1, 0.22, Z_ROAD + 0.02, 'lantern:3')
+                _line(gf, p0, p1, 0.22, Z_ROAD + 0.02, 'lantern:3')
 
     for rl in ctx.get('rails', []):  # tram / light-rail lines from OSM: ballast bed, rails and ties
-        g.ribbon(rl, 3.2, Z_BASE, Z_ROAD + 0.01, 'adobe:2')
+        gf.ribbon(rl, 3.2, Z_BASE, Z_ROAD + 0.01, 'adobe:2')
         for off in (-0.72, 0.72):
-            g.ribbon(offset_polyline(rl, off), 0.14, Z_BASE, Z_ROAD + 0.12, 'ink:6')
+            gf.ribbon(offset_polyline(rl, off), 0.14, Z_BASE, Z_ROAD + 0.12, 'ink:6')
 
     for cw in ctx.get('crosswalks', []):
         cx, cy = cw['at']
         n = cw['bars']
         ang = cw.get('angle', 0.0 if cw.get('dir', 'EW') == 'EW' else 90.0)
-        g.push((cx, cy, Z_ROAD), yaw=ang)  # bars elongated along local x, repeated along local y
+        gf.push((cx, cy, Z_ROAD), yaw=ang)  # bars elongated along local x, repeated along local y
         for k in range(n):
             t = (k - (n - 1) / 2) * 1.2
-            g.bbox(-cw['len'] / 2, t - 0.3, 0.0, cw['len'] / 2, t + 0.3, 0.03, 'cream:4')
-        g.pop()
+            gf.bbox(-cw['len'] / 2, t - 0.3, 0.0, cw['len'] / 2, t + 0.3, 0.03, 'cream:4')
+        gf.pop()
 
 
 def resample_poly(pts):

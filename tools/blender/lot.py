@@ -9,14 +9,15 @@ from textures import sign_uv_rect
 
 
 def build(kit, ctx, L):
-    g = kit.mb('SM_ground')  # shared with streets.build
-    lotp = kit.mb('SM_lot_props', outline=0.07, ao=True)
-    furn = kit.mb('SM_street_furniture', outline=0.06, ao=True)
-    glow_s = kit.mb('SM_glow_string', mat='glow')
-    glow_l = kit.mb('SM_glow_street', mat='glow')
-    sail = kit.mb('SM_shadesail', mat='sail')
-    lotsign = kit.mb('SM_lot_signs', mat='signs')
-    cars = kit.mb('SM_parked_cars', outline=0.07, ao=True)
+    near, far = {'zone': 'near'}, {'zone': 'far'}  # v5 6.3: lot, lane, patio, parking are near; sidewalk furniture is far
+    g = kit.mb('SM_ground', extras=near)  # shared with streets.build
+    lotp = kit.mb('SM_lot_props', outline=0.07, ao=True, extras=near)
+    furn = kit.mb('SM_street_furniture', outline=0.06, ao=True, extras=far)
+    glow_s = kit.mb('SM_glow_string', mat='glow', extras=near)
+    glow_l = kit.mb('SM_glow_street', mat='glow', extras=far)
+    sail = kit.mb('SM_shadesail', mat='sail', extras=near)
+    lotsign = kit.mb('SM_lot_signs', mat='signs', extras=near)
+    cars = kit.mb('SM_parked_cars', outline=0.07, ao=True, extras=near)
 
     R = L['restaurant']
     rx0, ry0 = R['min']
@@ -71,7 +72,7 @@ def build(kit, ctx, L):
     oy, wyy = ln['order_y'], ln['window_y']
     kit.spot('SPOT_order_point', (lx, oy, 0.135), face=0, hint='car stops here, speaker post to the west')
     kit.spot('SPOT_window_car', (lx, wyy, 0.135), face=0, hint='car stops here for pickup')
-    DT.build(kit, ctx, L, g, lotp, lotsign, kit.mb('SM_lane_curbs', outline=0.04, ao=True), kit.mb('SM_lane_paint'), kit.mb('SM_lane_decals', mat='decal'), glow_l)
+    DT.build(kit, ctx, L, g, lotp, lotsign, kit.mb('SM_lane_curbs', outline=0.04, ao=True, extras=near), kit.mb('SM_lane_paint', extras=near), kit.mb('SM_lane_decals', mat='decal', extras=near), glow_l)
     mb_ = L['menuboard']['pos']
     kit.spot('SPOT_menuboard', (mb_[0], mb_[1] - 0.6, 0.0), face=270 - 0, hint='drive-thru menu board; the car at SPOT_order_point reads it')
 
@@ -81,8 +82,8 @@ def build(kit, ctx, L):
         tx, ty = t['pos']
         seats = PR.table_set(lotp, tx, ty, t['seats'])
         for j, (sx_, sy_, fdeg) in enumerate(seats):
-            kit.spot(f"SEAT_T{t['id']}_{j + 1}", (sx_, sy_, 0.08), face=fdeg)
-        kit.spot(f"SPOT_table_{t['id']}", (tx, ty, 0.08), face=0)
+            kit.spot(f"SEAT_T{t['id']}_{j + 1}", (sx_, sy_, 0.08), face=fdeg, area='patio')
+        kit.spot(f"SPOT_table_{t['id']}", (tx, ty, 0.08), face=0, area='patio')
     kit.spot('SPOT_patio', ((px0 + px1) / 2, (py0 + py1) / 2, 0.08), face=0, hint='abstract sim slot: patio centre')
     # chalkboard menu (A-frame) near the entrance
     cbx, cby = fp['x'] + 2.3, py1 - 0.8
@@ -153,8 +154,8 @@ def build(kit, ctx, L):
 
     # ------------------------------------------------------------------ mailbox with the pink carnation (v2 rule)
     mx, my_ = L['mailbox']['pos']
-    PR.mailbox(furn, mx, my_)
-    PR.carnation(furn, mx + 0.85, my_ - 0.1)
+    PR.mailbox(lotp, mx, my_)  # the mailbox stands on the lot's front path (near zone), not on the far sidewalk
+    PR.carnation(lotp, mx + 0.85, my_ - 0.1)
     kit.spot('SPOT_mailbox', (mx, my_ - 0.8, 0.0), face=0, hint='wooden mailbox; letter is loaded only in the private gift build')
     kit.spot('SPOT_carnation', (mx + 0.85, my_ - 0.4, 0.0), face=0)
 
@@ -189,7 +190,9 @@ def build(kit, ctx, L):
     kit.spot('SPOT_spawn_walk_E', (sl['max'][0] - 2.5, ctx['sidewalk_y'], 0.1), face=90)
     kit.spot('SPOT_spawn_walk_W', (sl['min'][0] + 2.5, ctx['sidewalk_y'], 0.1), face=270)
     # patio run: window hand-off to the tables
-    kit.path('PATH_patio_run', fillet([(rx1 - 2.0, 12.2, 0.12), (fp['x'], 10.2, 0.12), (fp['x'], 6.2, 0.085), (-3.0, 3.2, 0.085), (-9.5, -1.2, 0.085)], 1.5, 6))
+    # (v5 6.2: the food leaves through the front door now, the route follows the door waypoints of lot.interior)
+    wp = L['interior']['waypoints']
+    kit.path('PATH_patio_run', fillet([(rx1 - 2.0, 12.2, 0.12), (4.6, 10.0, 0.12), (wp['floor_n'][0], wp['floor_n'][1], 0.12), (wp['door_in'][0], wp['door_in'][1], 0.12), (wp['door_out'][0], wp['door_out'][1], 0.09), (fp['x'], py1 - 0.5, 0.085), (-3.0, py1 - 2.5, 0.085), (-9.5, py1 - 5.5, 0.085)], 1.5, 6))
 
     # ------------------------------------------------------------------ navmesh source and collision proxies
     nav = kit.mb('NAV_walkable', extras={'hidden': True})
@@ -197,6 +200,16 @@ def build(kit, ctx, L):
         nav.slab(a, b, c_, d, 0.0, 0.1, 'cream', sides=False)
     nav.slab(px0, py0, px1, py1, 0.0, 0.085, 'cream', sides=False)
     nav.slab(rx0, py1, rx1, ry0, 0.0, 0.09, 'cream', sides=False)
+    # the dining floor, the door and the queue area (not the kitchen or the cashier zone: staff walk the waypoint graph)
+    I, FZ = L['interior'], R['floor_z']
+    iy0 = ry0 + R['wall_t'] + 0.2
+    pass_y = I['pass_wall']['y'] - 0.45
+    split = I['cashier']['y0'] - 0.3
+    dx0, dx1 = rx0 + R['wall_t'] + 0.25, rx1 - R['wall_t'] - 0.25
+    nav.slab(dx0, iy0, dx1, split, 0.0, FZ, 'cream', sides=False)
+    nav.slab(dx0, split, I['cashier']['x0'] - 0.3, pass_y, 0.0, FZ, 'cream', sides=False)
+    dxa, dxb = L['door']['x'] - L['door']['w'] / 2 + 0.2, L['door']['x'] + L['door']['w'] / 2 - 0.2
+    nav.slab(dxa, ry0 - 0.3, dxb, iy0 + 0.1, 0.0, 0.1, 'cream', sides=False)
     nav.slab(fp['x'] - fp['w'] / 2, ctx['sidewalk_edge_y'], fp['x'] + fp['w'] / 2, py1, 0.0, 0.1, 'cream', sides=False)
     nav.slab(sx0, sy0 + sd, sx0 + n * sw, sy0 + sd + 5.2, 0.0, 0.125, 'cream', sides=False)
     col = kit.mb('COL_props', extras={'hidden': True})
