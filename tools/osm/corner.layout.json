@@ -109,7 +109,7 @@
       "wall_art_x": [-10.4, -7.4, -4.4],
       "waypoints": {
         "kitchen_w": [-8.0, 13.4], "kitchen_e": [4.6, 13.4], "gate": [1.8, 11.2], "handoff": [1.8, 11.6],
-        "cashier": [5.2, 8.6], "floor_n": [1.8, 9.2], "floor_c": [-3.8, 6.0], "floor_w": [-7.6, 6.0],
+        "cashier": [5.2, 8.6], "floor_n": [1.8, 8.6], "floor_c": [-3.8, 6.0], "floor_w": [-7.6, 6.0],
         "door_in": [0.5, 2.6], "door_out": [0.5, 0.4], "back": [-9.0, 15.9]
       },
       "links": [["kitchen_w", "kitchen_e"], ["kitchen_e", "gate"], ["kitchen_e", "cashier"], ["gate", "floor_n"], ["floor_n", "floor_c"],

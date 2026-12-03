@@ -5,9 +5,13 @@ Camera looks north from the south at 50 degrees, so the visible faces are south 
 """
 import math
 
+import interior as IN
 import props as PR
 from common import face_deg_to_vec
 from textures import sign_uv_rect
+
+
+ZB = {'zone': 'building'}  # v5 6.3: every restaurant mesh is a building-zone mesh
 
 
 def pieces(x0, x1, cuts):
@@ -36,26 +40,27 @@ def build(kit, L):
     ys = L['staff_y']
     inner_n = ry1 - T  # inner face of the north wall
 
-    body = kit.mb('SM_restaurant_body', outline=0.10, file='restaurant', ao=True)
-    front = kit.mb('SM_frontwall_cutaway', outline=0.10, file='restaurant', ao=True)
-    glass = kit.mb('SM_frontwall_glass', mat='glass', file='restaurant', extras={'cutaway': 'frontwall'})
-    awning = kit.mb('SM_awning', outline=0.06, file='restaurant', extras={'cutaway': 'frontwall'})
-    glow_aw = kit.mb('SM_glow_awning', mat='glow', file='restaurant', extras={'cutaway': 'frontwall'})
-    glow_win = kit.mb('SM_glow_window', mat='glow', file='restaurant')
-    roof = kit.mb('SM_roof_cutaway', outline=0.10, file='restaurant')
-    floor = kit.mb('SM_floor_interior', file='restaurant', ao=True)
-    stations = kit.mb('SM_kitchen_stations', outline=0.05, file='restaurant', ao=True)
-    clutter = kit.mb('SM_kitchen_clutter', outline=0.035, file='restaurant', ao=True)
-    wallart = kit.mb('SM_interior_signs', mat='signs', file='restaurant')
+    body = kit.mb('SM_restaurant_body', outline=0.10, file='restaurant', ao=True, extras=ZB)
+    front = kit.mb('SM_frontwall_cutaway', outline=0.10, file='restaurant', ao=True, extras=ZB)
+    glass = kit.mb('SM_frontwall_glass', mat='glass', file='restaurant', extras={**ZB, 'cutaway': 'frontwall'})
+    awning = kit.mb('SM_awning', outline=0.06, file='restaurant', extras={**ZB, 'cutaway': 'frontwall'})
+    glow_aw = kit.mb('SM_glow_awning', mat='glow', file='restaurant', extras={**ZB, 'cutaway': 'frontwall'})
+    glow_win = kit.mb('SM_glow_window', mat='glow', file='restaurant', extras=ZB)
+    roof = kit.mb('SM_roof_cutaway', outline=0.10, file='restaurant', extras=ZB)
+    floor = kit.mb('SM_floor_interior', file='restaurant', ao=True, extras=ZB)
+    stations = kit.mb('SM_kitchen_stations', outline=0.05, file='restaurant', ao=True, extras=ZB)
+    clutter = kit.mb('SM_kitchen_clutter', outline=0.035, file='restaurant', ao=True, extras=ZB)
+    wallart = kit.mb('SM_interior_signs', mat='signs', file='restaurant', extras=ZB)
+    pass_y = L['interior']['pass_wall']['y']
     cab_y0, cab_y1 = inner_n - 1.4, inner_n
     cab_cy = (cab_y0 + cab_y1) / 2
     top = FZ + 0.95
     rim_z = top + 0.16 + 0.54
-    lid1 = kit.mb('SM_lid_1', outline=0.035, file='restaurant', pivot=(st['burner_1']['x'], cab_cy, rim_z))
-    lid2 = kit.mb('SM_lid_2', outline=0.035, file='restaurant', pivot=(st['burner_2']['x'], cab_cy, rim_z))
+    lid1 = kit.mb('SM_lid_1', outline=0.035, file='restaurant', extras=ZB, pivot=(st['burner_1']['x'], cab_cy, rim_z))
+    lid2 = kit.mb('SM_lid_2', outline=0.035, file='restaurant', extras=ZB, pivot=(st['burner_2']['x'], cab_cy, rim_z))
 
     # ------------------------------------------------------------------ floor and foundation
-    floor.slab(rx0 + T, ry0 + T, rx1 - T, ry1 - T, 0.0, FZ, 'cream:5', cell=1.0, checker=['cream:5', 'adobe:5'], sides=False)
+    floor.slab(rx0 + T, pass_y, rx1 - T, ry1 - T, 0.0, FZ, 'cream:5', cell=1.0, checker=['cream:5', 'adobe:5'], sides=False)  # kitchen only; the dining floor is in interior.py
     # terracotta base band on the north, west and east walls (the front band lives on the cutaway wall)
     body.bbox(rx0 - 0.08, ry1 - T - 0.02, 0, rx1 + 0.08, ry1 + 0.08, 0.5, 'terra:2', bevel=0.04)
     body.bbox(rx0 - 0.08, ry0, 0, rx0 + T + 0.02, ry1 + 0.08, 0.5, 'terra:2', bevel=0.04)
@@ -100,7 +105,7 @@ def build(kit, L):
     # sliding sash, half open
     body.bbox(rx1 - 0.06, wy0, 1.1, rx1 - 0.02, (wy0 + wy1) / 2 + 0.2, 2.65, 'jade:3')
     glass.bbox(rx1 - 0.05, wy0 + 0.1, 1.2, rx1 - 0.03, (wy0 + wy1) / 2 + 0.1, 2.55, 'jade:7')
-    flag = kit.mb('SM_window_flag', mat='signs', file='restaurant')
+    flag = kit.mb('SM_window_flag', mat='signs', file='restaurant', extras=ZB)
     fl_x0, fl_x1 = rx1 + 0.15, rx1 + 1.75
     body.bbox(fl_x0 - 0.05, wy1 + 0.35, 3.3, fl_x1 + 0.05, wy1 + 0.43, 4.28, 'wood:3', bevel=0.04)
     body.rod((rx1, wy1 + 0.39, 3.55), (fl_x0, wy1 + 0.39, 3.55), 0.04, 'ink:4', 5)
@@ -114,11 +119,14 @@ def build(kit, L):
     gx0, gx1 = door['x'] - door['w'] / 2, door['x'] + door['w'] / 2
     W1 = (rx0 + 0.9, rx0 + 4.9)
     W2 = (rx0 + 5.9, rx0 + 9.2)
+    # v5 6.2: the old walk-up window range is now two large shop windows by the cashier
+    W3 = (walk['x0'] + 0.1, (walk['x0'] + walk['x1']) / 2 - 0.2)
+    W4 = ((walk['x0'] + walk['x1']) / 2 + 0.2, walk['x1'] - 0.1)
     wz0, wz1 = 0.95, 2.75
-    cuts = [W1, W2, (gx0, gx1), (walk['x0'], walk['x1'])]
+    cuts = [W1, W2, W3, W4, (gx0, gx1)]
     for a, b in pieces(rx0, rx1, cuts):
         front.bbox(a, fy0, 0.0, b, fy1, H, 'adobe:3', bevel=0.04, top='adobe:5')
-    for (a, b) in (W1, W2):
+    for (a, b) in (W1, W2, W3, W4):
         front.bbox(a, fy0, 0.0, b, fy1, wz0, 'adobe:3', bevel=0.03)
         front.bbox(a, fy0, wz1, b, fy1, H, 'adobe:3', bevel=0.03)
         # jade trim and sill
@@ -129,8 +137,8 @@ def build(kit, L):
         # mullion
         front.bbox((a + b) / 2 - 0.04, fy0 + 0.1, wz0, (a + b) / 2 + 0.04, fy0 + 0.2, wz1, 'jade:2')
         glass.bbox(a, fy0 + 0.12, wz0, b, fy0 + 0.17, wz1, 'jade:7')
-        # shutters
-        for s, xx in ((-1, a - 0.14 - 0.62), (1, b + 0.14 + 0.02)):
+        # shutters (the two cashier windows get none, they sit close together)
+        for s, xx in (((-1, a - 0.14 - 0.62), (1, b + 0.14 + 0.02)) if (a, b) in (W1, W2) else ()):
             front.bbox(xx, fy0 - 0.1, wz0 - 0.1, xx + 0.6, fy0 - 0.02, wz1 + 0.12, 'jade:3', bevel=0.03)
             for k in range(5):
                 front.bbox(xx + 0.08, fy0 - 0.13, wz0 + 0.1 + k * 0.34, xx + 0.52, fy0 - 0.09, wz0 + 0.22 + k * 0.34, 'jade:2')
@@ -141,18 +149,9 @@ def build(kit, L):
     front.bbox(gx0 - 0.15, fy0 - 0.06, 2.7, gx1 + 0.15, fy0 + 0.05, 2.85, 'jade:3', bevel=0.02)
     front.bbox(gx1 - 0.1, fy0 - 1.0, 0.0, gx1 + 0.05, fy0 - 0.0, 2.65, 'jade:4', bevel=0.03)  # door leaf swung open
     glass.bbox(gx1 - 0.08, fy0 - 0.95, 0.9, gx1 + 0.03, fy0 - 0.05, 2.4, 'jade:7')
-    # walk-up window opening: lintel, sill and counter
-    front.bbox(walk['x0'], fy0, 0.0, walk['x1'], fy1, 1.05, 'adobe:3')
-    front.bbox(walk['x0'], fy0, 2.65, walk['x1'], fy1, H, 'adobe:3')
-    for xx in (walk['x0'] - 0.12, walk['x1']):
-        front.bbox(xx, fy0 - 0.06, 1.0, xx + 0.12, fy0 + 0.05, 2.75, 'jade:3', bevel=0.02)
-    front.bbox(walk['x0'] - 0.12, fy0 - 0.06, 2.65, walk['x1'] + 0.12, fy0 + 0.05, 2.78, 'jade:3', bevel=0.02)
     # cornice and base band
     front.bbox(rx0 - 0.12, fy0 - 0.14, H - 0.22, rx1 + 0.12, fy0 + 0.1, H + 0.03, 'cream:3', bevel=0.04)
     front.bbox(rx0 - 0.05, fy0 - 0.08, 0.0, rx1 + 0.05, fy0 + 0.02, 0.5, 'terra:2', bevel=0.03)
-    # outside walk-up counter (stays with the front wall node)
-    front.bbox(walk['x0'] - 0.3, ry0 - 1.55, 0.0, walk['x1'] + 0.3, ry0 - 0.02, 1.05, 'terra:3', bevel=0.06, top='wood:5')
-    front.bbox(walk['x0'] - 0.1, ry0 - 1.35, 0.1, walk['x1'] + 0.1, ry0 - 1.1, 0.9, 'terra:2')
 
     # ------------------------------------------------------------------ awning (striped Saigon red)
     ax0, ax1 = rx0 + 0.3, rx1 - 0.1
@@ -269,32 +268,25 @@ def build(kit, L):
         PR.bowl(clutter, -8.0 + k * 0.8, iy0 + 0.5, FZ + 0.9, 0.22, 'cream:5', 'jade:3', tone)
     clutter.bbox(-5.4, iy0 + 0.15, FZ + 0.9, -4.2, iy1 - 0.15, FZ + 0.98, 'wood:5', bevel=0.02)
     clutter.bbox(-4.0, iy0 + 0.15, FZ + 0.9, -3.0, iy1 - 0.15, FZ + 1.3, 'adobe:2', bevel=0.03)
-    stations.bbox(rx0 + T + 0.1, ry0 + T + 0.4, FZ, rx0 + T + 1.0, ry0 + T + 1.5, FZ + 2.0, 'cream:6', bevel=0.06, top='ink:5')  # fridge
-    stations.bbox(rx0 + T + 0.12, ry0 + T + 0.5, FZ + 1.15, rx0 + T + 0.2, ry0 + T + 0.9, FZ + 1.4, 'ink:5')
+    fy_ = ys - 0.15  # fridge: north-west corner of the kitchen, beside the back door (v5 6.2)
+    stations.bbox(rx0 + T + 0.05, fy_, FZ, rx0 + T + 0.95, fy_ + 0.95, FZ + 2.0, 'cream:6', bevel=0.06, top='ink:5')
+    stations.bbox(rx0 + T + 0.95, fy_ + 0.12, FZ + 1.15, rx0 + T + 1.03, fy_ + 0.4, FZ + 1.4, 'ink:5')
     for k, (tone, h_) in enumerate((('adobe:5', 0.5), ('adobe:4', 0.45), ('adobe:5', 0.55))):  # rice sacks by the back door
         clutter.bbox(bx1 + 0.3 + k * 0.55, inner_n - 0.7, FZ, bx1 + 0.8 + k * 0.55, inner_n - 0.05, FZ + h_, tone, bevel=0.08)
-    for k in range(3):
-        clutter.bbox(rx1 - T - 1.1, ry0 + T + 0.6 + k * 0.9, FZ, rx1 - T - 0.2, ry0 + T + 1.4 + k * 0.9, FZ + 0.55, 'wood:4', bevel=0.04, top='wood:5')
-        for j in range(3):
-            clutter.sphere(0.13, ('red:4', 'sag:4', 'dusk1')[k], at=(rx1 - T - 0.9 + j * 0.25, ry0 + T + 1.0 + k * 0.9, FZ + 0.62), seg=6, rings=3)
-    clutter.cyl(0.28, 0.6, 'ink:4', seg=9, at=(gx1 + 0.8, ry0 + T + 0.7, FZ), bevel=0.04, r2=0.31)  # bin
-    clutter.cyl(0.3, 0.45, 'jade:4', seg=9, at=(rx0 + T + 2.2, ry0 + T + 0.8, FZ), r2=0.33)  # mop bucket
-    clutter.rod((rx0 + T + 2.2, ry0 + T + 0.8, FZ + 0.4), (rx0 + T + 2.0, ry0 + T + 0.6, FZ + 1.6), 0.03, 'wood:4', 5)
+    # produce crates by the pickup window (north of its opening, clear of SPOT_window and SPOT_pack), bin and mop bucket in the kitchen
+    for k in range(2):  # two crates stacked against the east wall
+        cy0 = wy1 + 0.12
+        clutter.bbox(rx1 - T - 0.55, cy0, FZ + k * 0.5, rx1 - T - 0.02, cy0 + 0.62, FZ + 0.5 + k * 0.5, 'wood:4', bevel=0.04, top='wood:5')
+    for j in range(3):
+        clutter.sphere(0.12, 'red:4', at=(rx1 - T - 0.3, cy0 + 0.15 + j * 0.16, FZ + 1.12), seg=6, rings=3)
+    clutter.cyl(0.26, 0.6, 'ink:4', seg=9, at=(rx1 - T - 0.45, ys + 0.75, FZ), bevel=0.04, r2=0.29)  # bin
+    clutter.cyl(0.3, 0.45, 'jade:4', seg=9, at=(rx0 + T + 0.6, ys - 1.4, FZ), r2=0.33)  # mop bucket
+    clutter.rod((rx0 + T + 0.6, ys - 1.4, FZ + 0.4), (rx0 + T + 0.45, ys - 1.55, FZ + 1.6), 0.03, 'wood:4', 5)
 
     # ------------------------------------------------------------------ pickup window shelf (east wall, inside)
     clutter.bbox(rx1 - T - 0.5, wy0 - 0.1, FZ + 0.95, rx1 - T, wy1 + 0.1, FZ + 1.05, 'wood:5', bevel=0.02)
     PR.lucky_cat(clutter, rx1 - T - 0.28, wy1 - 0.2, FZ + 1.05, 180)
-    # bell, ticket rail, tip jar on the outside walk-up counter
-    cz = 1.05
-    cy = ry0 - 0.8
-    PR.bell(clutter, walk['x1'] - 0.55, cy, cz)
-    PR.tip_jar(clutter, walk['x1'] - 1.0, cy + 0.1, cz)
-    clutter.bbox(walk['x0'] - 0.05, ry0 - 0.12, 2.2, walk['x0'] + 0.9, ry0 - 0.02, 2.28, 'ink:4')  # ticket rail
-    for k in range(4):
-        clutter.bbox(walk['x0'] + 0.05 + k * 0.2, ry0 - 0.1, 1.85 - (k % 2) * 0.05, walk['x0'] + 0.17 + k * 0.2, ry0 - 0.08, 2.2, 'cream:5' if k else 'lantern:5')
-    kit.spot('SPOT_ticket_001', (walk['x0'] + 0.1, ry0 - 0.5, cz + 0.02), face=180, hint='first ticket rests on the counter by the rail')
-    # napkin holder + sauce on the counter
-    clutter.bbox(walk['x0'] + 0.35, cy - 0.05, cz, walk['x0'] + 0.6, cy + 0.1, cz + 0.2, 'jade:3', bevel=0.02)
+    # bell, ticket rail, tip jar and ticket #001 now live on the cashier counter (interior.py)
 
     # ------------------------------------------------------------------ wall decor (north wall interior, faces south)
     wy = inner_n - 0.03
@@ -317,7 +309,7 @@ def build(kit, L):
     for k, (b, c) in enumerate((('red:3', 'cream:5'), ('terra:4', 'jade:3'), ('red:2', 'ink:4'), ('lantern:3', 'red:3'), ('sag:4', 'cream:5'))):
         PR.bottle(clutter, rx0 + 0.85 + k * 0.45, wy - 0.15, FZ + 1.87, b, c, 0.42)
     # herb window boxes under the big front windows
-    for (a, b) in (W1, W2):
+    for (a, b) in (W1, W2, W3, W4):
         front.bbox(a + 0.1, fy0 - 0.34, wz0 - 0.32, b - 0.1, fy0 - 0.06, wz0 - 0.1, 'wood:3', bevel=0.03)
         for k in range(4):
             PR.herb_pot(front, a + 0.5 + k * (b - a - 1.0) / 3, fy0 - 0.2, wz0 - 0.1, 0.13, 'sag:4' if k % 2 else 'sag:3')
@@ -333,12 +325,12 @@ def build(kit, L):
         clutter.cyl(0.11, 0.04, 'lantern:3', seg=6, at=(x, ry1 - 3.1, H - 0.98))
 
     # ------------------------------------------------------------------ main sign on the parapet, flip sign, neon OPEN
-    sg = kit.mb('SM_sign_main', mat='signs', file='restaurant')
+    sg = kit.mb('SM_sign_main', mat='signs', file='restaurant', extras=ZB)
     sx0, sx1 = rx0 + 1.6, rx0 + 8.0
     sgh = (sx1 - sx0) * 192 / 512
     sz0 = H + 1.0
-    frame = kit.mb('SM_sign_frame', outline=0.07, file='restaurant')
-    glow_sign = kit.mb('SM_glow_sign', mat='glow', file='restaurant')
+    frame = kit.mb('SM_sign_frame', outline=0.07, file='restaurant', extras=ZB)
+    glow_sign = kit.mb('SM_glow_sign', mat='glow', file='restaurant', extras=ZB)
     sy = ry1 - 0.6  # rooftop sign stands on the back parapet and faces the camera, so it never hides the kitchen
     frame.bbox(sx0 - 0.18, sy, sz0 - 0.1, sx1 + 0.18, sy + 0.25, sz0 + sgh + 0.14, 'wood:3', bevel=0.07)
     for xx in (sx0 + 0.5, sx1 - 0.5):
@@ -351,8 +343,8 @@ def build(kit, L):
     # flip sign: board with two faces; node pivot at its centre so the app rotates it 180 degrees about Z
     fcx, fcy, fcz = -1.5, ry0 - 0.2, 1.75
     fw, fh = 0.9, 1.1
-    flip = kit.mb('SM_flipsign', mat='signs', file='restaurant', pivot=(fcx, fcy, fcz))
-    flip_frame = kit.mb('SM_flipsign_frame', outline=0.04, file='restaurant')
+    flip = kit.mb('SM_flipsign', mat='signs', file='restaurant', extras=ZB, pivot=(fcx, fcy, fcz))
+    flip_frame = kit.mb('SM_flipsign_frame', outline=0.04, file='restaurant', extras=ZB)
     uc = sign_uv_rect('flip_closed')
     uo = sign_uv_rect('flip_open')
     flip.quad((fcx - fw / 2, fcy - 0.04, fcz - fh / 2), (fcx + fw / 2, fcy - 0.04, fcz - fh / 2), (fcx + fw / 2, fcy - 0.04, fcz + fh / 2), (fcx - fw / 2, fcy - 0.04, fcz + fh / 2), {'rect': uc})
@@ -360,7 +352,7 @@ def build(kit, L):
     flip_frame.rod((fcx - 0.3, fcy, fcz + fh / 2), (fcx - 0.3, fcy, fcz + fh / 2 + 0.25), 0.02, 'ink:4', 4)
     flip_frame.rod((fcx + 0.3, fcy, fcz + fh / 2), (fcx + 0.3, fcy, fcz + fh / 2 + 0.25), 0.02, 'ink:4', 4)
 
-    neon = kit.mb('SM_neon_open', mat='neon', file='restaurant', pivot=(rx0 + 7.55, ry0 + 0.1, 1.9))
+    neon = kit.mb('SM_neon_open', mat='neon', file='restaurant', extras=ZB, pivot=(rx0 + 7.55, ry0 + 0.1, 1.9))
     nx, nz = rx0 + 7.55, 1.55
     neon.quad((nx - 0.8, ry0 + 0.22, nz), (nx + 0.8, ry0 + 0.22, nz), (nx + 0.8, ry0 + 0.22, nz + 0.6), (nx - 0.8, ry0 + 0.22, nz + 0.6),
               {'rect': (0.0, 0.0, 1.0, 1.0)})
@@ -369,7 +361,7 @@ def build(kit, L):
     # photo frame (private): border is ordinary geometry, the picture plane is its own node with no texture
     px0 = 3.4
     clutter.bbox(px0 - 0.07, wy - 0.05, FZ + 1.88, px0 + 0.77, wy + 0.0, FZ + 2.58, 'wood:3', bevel=0.02)
-    photo = kit.mb('SM_photo_frame', mat='photo', file='restaurant')
+    photo = kit.mb('SM_photo_frame', mat='photo', file='restaurant', extras=ZB)
     photo.quad((px0, wy - 0.052, FZ + 1.95), (px0 + 0.7, wy - 0.052, FZ + 1.95), (px0 + 0.7, wy - 0.052, FZ + 2.51), (px0, wy - 0.052, FZ + 2.51), {'rect': (0, 0, 1, 1)})
 
     # ------------------------------------------------------------------ markers inside the restaurant
@@ -385,17 +377,23 @@ def build(kit, L):
     kit.spot('SPOT_drinks', (st['drinks']['x'], top_y, FZ), face=0)
     kit.spot('SPOT_pack', (st['pack']['x'], top_y, FZ), face=0)
     kit.spot('SPOT_window', (rx1 - T - 1.2, win['y'], FZ), face=270, hint='Son hands bags through the east window')
-    kit.spot('SPOT_counter_staff', (walk['x0'] + 2.0, ry0 + T + 1.2, FZ), face=180, hint='staff side of the walk-up counter')
-    kit.spot('SPOT_counter', (walk['x0'] + 2.0, ry0 - 2.7, 0.0), face=0, hint='guest queue point at the walk-up counter')
+    cx_, q0 = L['interior']['cashier'], L['interior']['queue'][0]
+    kit.spot('SPOT_counter_staff', (q0[0], cx_['y1'] + 0.65, FZ), face=180, hint='staff side of the indoor cashier counter; front post home slot')
+    kit.spot('SPOT_counter', (q0[0], q0[1], FZ), face=0, hint='guest side of the cashier counter, queue head')
     kit.spot('SPOT_door', (door['x'], ry0 - 0.6, 0.0), face=0)
     kit.spot('SPOT_offstage_staff', (bd['x'], ry1 + 2.8, 0.0), face=180, hint='behind the back door, off camera for BRB')
-    kit.spot('SPOT_bell', (walk['x1'] - 0.55, cy, cz + 0.18), face=180)
     kit.spot('SPOT_cat', (rx1 - T - 0.28, wy1 - 0.2, FZ + 1.5), face=180, hint='lucky cat on the window shelf')
     kit.spot('SPOT_altar', (ax, wy - 0.2, FZ + 2.1), face=180)
     kit.spot('SPOT_photo', (px0 + 0.35, wy - 0.06, FZ + 2.23), face=180, hint='private photo frame, texture loaded only in the gift build')
     # kitchen Collision proxies
+    # collision boxes of the outer walls (front wall in pieces around the door): the follow camera and the navmesh checks use them
     col = kit.mb('COL_restaurant', file='restaurant', extras={'hidden': True})
-    col.bbox(rx0, ry0, 0, rx1, ry1, H, 'cream')
+    col.bbox(rx0, ry1 - T, 0, rx1, ry1, H, 'cream')
+    col.bbox(rx0, ry0, 0, rx0 + T, ry1, H, 'cream')
+    col.bbox(rx1 - T, ry0, 0, rx1, ry1, H, 'cream')
+    col.bbox(rx0, fy0, 0, gx0, fy1, H, 'cream')
+    col.bbox(gx1, fy0, 0, rx1, fy1, H, 'cream')
+    IN.build(kit, L)
     kit.spot('SPOT_roof_centre', ((rx0 + rx1) / 2, (ry0 + ry1) / 2, H), face=0, hint='camera/cutaway reference')
 
 
