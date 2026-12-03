@@ -271,6 +271,12 @@ export interface StaffProfile {
   owner: boolean;
 }
 
+/** What `set_inputs` and `mergeInputs` accept: nested policy and profiles may be partial. */
+export type SimInputsPatch = Omit<Partial<SimInputs>, 'rotation' | 'staffProfiles'> & {
+  rotation?: Partial<RotationPolicy>;
+  staffProfiles?: { [K in StaffId]?: { owner?: boolean; skill?: Partial<Record<PostId, number>> } };
+};
+
 export interface SimInputs {
   startLocalSec: number;
   staffProfiles: Record<StaffId, StaffProfile>;
@@ -370,7 +376,7 @@ export type SimCommand =
   | { type: 'open_shop' }
   | { type: 'close_shop' }
   | { type: 'lift_lid'; ticketId?: string }
-  | { type: 'set_inputs'; inputs: Partial<SimInputs> }
+  | { type: 'set_inputs'; inputs: SimInputsPatch }
   | { type: 'start_break'; staff: StaffId; durationSec: number }
   | { type: 'end_break'; staff: StaffId }
   | { type: 'rotate_now' };

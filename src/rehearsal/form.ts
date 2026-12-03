@@ -1,12 +1,23 @@
 // Mini Phoenix rehearsal form (M7): plain numbers a person types, turned into SimInputs for a separate sim session.
 // Pure: no DOM, no storage. The story session never sees any of this.
+import { staffContent, staffProfilesFromContent } from '../content/index.ts';
 import { DEFAULT_SIM_INPUTS } from '../sim/scenario.ts';
-import type { Channel, RecipesContent, SimInputs, StaffId } from '../sim/types.ts';
+import type { Channel, RecipesContent, RotationPolicy, SimInputs, StaffId } from '../sim/types.ts';
 
 export interface BreakForm {
   on: boolean;
   startMin: number;
   durationMin: number;
+}
+
+export interface RotationForm {
+  mode: RotationPolicy['mode'];
+  /** Swap every N game-minutes. */
+  everyMin: number;
+  /** Who holds the kitchen first. */
+  firstCook: StaffId;
+  /** Early swap when this many cook steps are waiting. */
+  queueThreshold: number;
 }
 
 export interface RehearsalForm {
@@ -22,6 +33,11 @@ export interface RehearsalForm {
   quotedWindowMin: number;
   /** Claypot portions; the other ingredients scale with it. */
   portions: number;
+  rotation: RotationForm;
+  skill: {
+    /** Son's kitchen hands-time multiplier (Loan Anh's is fixed by staff.json). Lower is faster. */
+    sonKitchen: number;
+  };
   seed: number;
   /** Game-seconds per real second while watching. */
   speed: number;
@@ -49,6 +65,9 @@ export const LIMITS = {
   breakStartMin: { min: 0, max: 115 },
   breakDurationMin: { min: 1, max: 30 },
   recipeSec: { min: 0, max: 3600 },
+  rotationEveryMin: { min: 15, max: 240 },
+  queueThreshold: { min: 2, max: 20 },
+  sonKitchen: { min: 1, max: 1.6 },
 } as const;
 
 export function defaultForm(): RehearsalForm {
@@ -67,6 +86,8 @@ export function defaultForm(): RehearsalForm {
     laneCapacity: DEFAULT_SIM_INPUTS.laneCapacity,
     quotedWindowMin: DEFAULT_SIM_INPUTS.quotedWindowSec / 60,
     portions: DEFAULT_CLAYPOT,
+    rotation: { mode: 'interval_or_queue', everyMin: DEFAULT_SIM_INPUTS.rotation.everySec / 60, firstCook: DEFAULT_SIM_INPUTS.rotation.firstCook, queueThreshold: DEFAULT_SIM_INPUTS.rotation.queueThreshold },
+    skill: { sonKitchen: staffContent.staff.son.skill.kitchen },
     seed: DEFAULT_SEED,
     speed: 60,
   };
@@ -97,6 +118,13 @@ export function sanitizeForm(f: RehearsalForm): RehearsalForm {
     laneCapacity: whole(f.laneCapacity, LIMITS.laneCapacity.min, LIMITS.laneCapacity.max, d.laneCapacity),
     quotedWindowMin: whole(f.quotedWindowMin, LIMITS.quotedWindowMin.min, LIMITS.quotedWindowMin.max, d.quotedWindowMin),
     portions: whole(f.portions, LIMITS.portions.min, LIMITS.portions.max, d.portions),
+    rotation: {
+      mode: (['off', 'interval', 'interval_or_queue'] as const).includes(f.rotation?.mode) ? f.rotation.mode : d.rotation.mode,
+      everyMin: whole(f.rotation?.everyMin, LIMITS.rotationEveryMin.min, LIMITS.rotationEveryMin.max, d.rotation.everyMin),
+      firstCook: f.rotation?.firstCook === 'son' ? 'son' : 'anh',
+      queueThreshold: whole(f.rotation?.queueThreshold, LIMITS.queueThreshold.min, LIMITS.queueThreshold.max, d.rotation.queueThreshold),
+    },
+    skill: { sonKitchen: Math.round(clamp(f.skill?.sonKitchen, LIMITS.sonKitchen.min, LIMITS.sonKitchen.max, d.skill.sonKitchen) * 20) / 20 },
     seed: Math.abs(Math.trunc(Number.isFinite(f.seed) ? f.seed : d.seed)) % 2147483647,
     speed: SPEEDS.includes(f.speed as (typeof SPEEDS)[number]) ? f.speed : d.speed,
   };
@@ -122,8 +150,12 @@ export function formToInputs(form: RehearsalForm): SimInputs {
   const breaks = (['anh', 'son'] as const)
     .filter((who) => f.breaks[who].on && (who === 'anh' || f.sonPresent))
     .map((who) => ({ staff: who, startSec: f.breaks[who].startMin * 60, durationSec: f.breaks[who].durationMin * 60 }));
+  const profiles = staffProfilesFromContent();
+  profiles.son = { ...profiles.son, skill: { ...profiles.son.skill, kitchen: f.skill.sonKitchen } };
   return {
     ...DEFAULT_SIM_INPUTS,
+    staffProfiles: profiles,
+    rotation: { ...DEFAULT_SIM_INPUTS.rotation, mode: f.rotation.mode, everySec: f.rotation.everyMin * 60, firstCook: f.rotation.firstCook, queueThreshold: f.rotation.queueThreshold },
     burnerCount: f.burners,
     sonPresent: f.sonPresent,
     crossCover: f.crossCover,

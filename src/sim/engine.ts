@@ -38,6 +38,7 @@ import type {
   SimCommand,
   SimEvent,
   SimInputs,
+  SimInputsPatch,
   SimReport,
   SimSnapshot,
   SnapshotStaff,
@@ -844,7 +845,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
 
   // ---------- commands ----------
 
-  function applyInputs(patch: Partial<SimInputs>, now: number) {
+  function applyInputs(patch: SimInputsPatch, now: number) {
     inputs = mergeInputs(inputs, patch);
     const caps = stationCapacities(inputs);
     for (const [id, cap] of Object.entries(caps) as [StationId, number][]) {

@@ -20,7 +20,7 @@ test('removing Son changes the limiting resource', async ({ page }) => {
   await page.getByLabel('Khách mỗi 10 phút').fill('8');
   await quickRun(page);
   const withSon = await limiting(page);
-  await page.getByLabel('Son có mặt ở cửa sổ').uncheck();
+  await page.getByLabel('Son có mặt').uncheck();
   await quickRun(page);
   const withoutSon = await limiting(page);
   expect(withoutSon).not.toEqual(withSon);

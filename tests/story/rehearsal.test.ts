@@ -157,3 +157,43 @@ test('the report reads in English too, with the same numbers', () => {
   const rows = compareReports(report, report, 'en');
   assert.ok(rows.every((r) => !/[ăâđêôơư]/i.test(r.label)));
 });
+
+test('rotation fields: form to inputs, clamping, and the staff.json skills', () => {
+  const d = defaultForm();
+  assert.equal(d.rotation.mode, 'interval_or_queue');
+  assert.equal(d.rotation.everyMin, 60);
+  assert.equal(d.skill.sonKitchen, 1.15, 'Son’s default kitchen skill comes from staff.json');
+  const f = { ...d, rotation: { mode: 'interval' as const, everyMin: 45, firstCook: 'son' as const, queueThreshold: 99 }, skill: { sonKitchen: 1.333 } };
+  const s = sanitizeForm(f);
+  assert.equal(s.rotation.queueThreshold, 20);
+  assert.equal(s.skill.sonKitchen, 1.35);
+  const inputs = formToInputs(f);
+  assert.equal(inputs.rotation.mode, 'interval');
+  assert.equal(inputs.rotation.everySec, 2700);
+  assert.equal(inputs.rotation.firstCook, 'son');
+  assert.equal(inputs.staffProfiles.son.skill.kitchen, 1.35);
+  assert.equal(inputs.staffProfiles.anh.skill.kitchen, 1);
+  assert.equal(inputs.staffProfiles.anh.owner, true);
+  assert.equal(sanitizeForm({ ...d, rotation: { ...d.rotation, everyMin: 5 } }).rotation.everyMin, 15);
+});
+
+test('rotation off versus on with the same seed gives different reports and rotation rows in the side-by-side', () => {
+  const on = defaultForm();
+  const off = { ...on, rotation: { ...on.rotation, mode: 'off' as const } };
+  const a = runRehearsalReport(off, {});
+  const b = runRehearsalReport(on, {});
+  assert.ok(sameGuests(a, b), 'same guests');
+  assert.equal(a.rotation.count, 0);
+  assert.ok(b.rotation.count >= 1, 'a 120 minute rush with a 60 minute rotation swaps at least once');
+  assert.notDeepEqual(a, b);
+  const rows = compareReports(a, b);
+  const swaps = rows.find((r) => r.key === 'swaps')!;
+  assert.deepEqual([swaps.a, swaps.b], ['0', String(b.rotation.count)]);
+  assert.ok(rows.find((r) => r.key === 'handover')!.changed);
+  const view = formatReport(b);
+  assert.equal(view.rotation.count, b.rotation.count);
+  assert.match(view.rotation.summary, /lần đổi ca/);
+  assert.match(formatReport(b, 'en').rotation.summary, /shift swap/);
+  assert.ok(view.rotation.people.every((p) => p.kitchenPct + p.frontPct === 100));
+  assert.deepEqual(view.rotation.people.map((p) => p.name), ['Loan Anh', 'Son']);
+});

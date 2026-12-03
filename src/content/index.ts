@@ -1,6 +1,6 @@
 // Typed, validated access to the JSON content files.
 import { parseDialogue, parseGuests, parseRecipes, parseRoles, parseSceneConfig, parseStaff } from '../sim/content.ts';
-import type { StaffId } from '../sim/types.ts';
+import type { StaffId, StaffProfile } from '../sim/types.ts';
 import dialogueJson from './dialogue.json' with { type: 'json' };
 import guestsJson from './guests.json' with { type: 'json' };
 import recipesJson from './recipes.json' with { type: 'json' };
@@ -25,4 +25,10 @@ export function staffName(id: StaffId, _lang?: DisplayLang): string {
 /** How a person is addressed in a sentence ("chị Loan Anh" in Vietnamese). */
 export function staffAddress(id: StaffId, lang: DisplayLang): string {
   return staffContent.staff[id].address[lang];
+}
+
+/** Sim staff profiles (owner flag and skills) from staff.json; DEFAULT_SIM_INPUTS keeps every skill at 1.0 instead. */
+export function staffProfilesFromContent(): Record<StaffId, StaffProfile> {
+  const make = (id: StaffId): StaffProfile => ({ owner: staffContent.staff[id].owner, skill: { ...staffContent.staff[id].skill } });
+  return { anh: make('anh'), son: make('son') };
 }

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { Flame, ReceiptText, X } from 'lucide-react';
+import { staffName } from '../../content/index.ts';
 
 interface FirstTicketModalProps {
   open: boolean;
@@ -78,7 +79,7 @@ export const FirstTicketModal: React.FC<FirstTicketModalProps> = ({
             <span>Cháy giòn • Crispy Rice Crust</span>
           </div>
           <p className="text-xs text-[#5E463E] pt-1">
-            Món cơm niêu đầu tiên Anh tự tay mở nắp phục vụ khi đèn hiên quán bật sáng.
+            Món cơm niêu đầu tiên {staffName('anh')} tự tay mở nắp phục vụ khi đèn hiên quán bật sáng.
           </p>
           {openedAtLabel && (
             <p className="text-[11px] font-semibold text-[#2F5E45]">

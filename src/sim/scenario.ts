@@ -1,5 +1,5 @@
 // Default scenario (the "v3 default scenario": two people, two burners, six-car lane, lunch rush).
-import type { Channel, RotationPolicy, SimInputs, StaffProfile, StationId } from './types.ts';
+import type { Channel, RotationPolicy, SimInputs, SimInputsPatch, StaffProfile, StationId } from './types.ts';
 
 export const DEFAULT_STATION_CAPACITY: Record<StationId, number> = {
   burner: 2,
@@ -85,7 +85,7 @@ export function withoutSon(inputs: SimInputs): SimInputs {
   return { ...inputs, sonPresent: false, breaks: inputs.breaks.filter((b) => b.staff !== 'son') };
 }
 
-export function mergeInputs(base: SimInputs, patch: Partial<SimInputs>): SimInputs {
+export function mergeInputs(base: SimInputs, patch: SimInputsPatch): SimInputs {
   return {
     ...base,
     ...patch,
@@ -99,6 +99,6 @@ export function mergeInputs(base: SimInputs, patch: Partial<SimInputs>): SimInpu
   };
 }
 
-function mergeProfile(base: StaffProfile, patch: Partial<StaffProfile> | undefined): StaffProfile {
+function mergeProfile(base: StaffProfile, patch: { owner?: boolean; skill?: Partial<StaffProfile['skill']> } | undefined): StaffProfile {
   return { ...base, ...(patch ?? {}), skill: { ...base.skill, ...(patch?.skill ?? {}) } };
 }

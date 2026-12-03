@@ -1,6 +1,6 @@
 // Opening sequence state machine (plan 7.1, spec/tasks/M6.md step 4). Pure TypeScript: it reads sim events and snapshots
 // and answers with effects (commands, speed, pause) that the host applies. It never touches the sim directly.
-import type { RecipesContent, SimCommand, SimEvent, SimInputs, SimSnapshot } from '../sim/types.ts';
+import type { RecipesContent, SimCommand, SimEvent, SimInputs, SimInputsPatch, SimSnapshot } from '../sim/types.ts';
 import { DEFAULT_SIM_INPUTS } from '../sim/scenario.ts';
 import { ambientPatch } from './ambient.ts';
 
@@ -88,11 +88,13 @@ export function openingSessionInputs(base: SimInputs, config: OpeningConfig): Si
     // the first guest should never leave: this is a gift, not a stress test
     patienceEnabled: false,
     breaks: [],
+    // the opening is a scene of its own: nobody swaps posts until it is over
+    rotation: { ...base.rotation, mode: 'off' },
   };
 }
 
 /** What changes when the opening is over: ambient guests arrive, normal compliment odds, patience on. */
-export function afterOpeningInputs(nowSec: number): Partial<SimInputs> {
+export function afterOpeningInputs(nowSec: number): SimInputsPatch {
   const d = DEFAULT_SIM_INPUTS;
   return {
     scheduledArrivals: null,

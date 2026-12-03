@@ -46,7 +46,7 @@ const PRESETS: Record<'center' | 'kitchen' | 'lane', PresetName> = { center: 'ce
 const MAX_LOG = 14;
 /** The ambient shop of the gift scene (busier than the rehearsal default; see src/content/ambient.json). */
 const STORY_BASE = ambientInputs();
-/** A BRB lasts five game minutes unless Anh or Son comes back earlier. */
+/** A BRB lasts five game minutes unless the person comes back earlier. */
 const BRB_SEC = 5 * 60;
 
 /** `?date=YYYY-MM-DD` sets the calendar day of the sun (screenshots, tests); otherwise today in Phoenix. */
@@ -356,7 +356,9 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
     }
     if (!story.state.unlocked) return;
     h.liftLid();
-    pushLog(HUD_TEXT[langRef.current].log_actions.liftLid);
+    const staffNow = snapshotRef.current?.staff;
+    const cook: StaffId = staffNow && staffNow.son.post === 'kitchen' ? 'son' : 'anh';
+    pushLog(HUD_TEXT[langRef.current].log_actions.liftLid(HUD_TEXT[langRef.current].who[cook]));
   }, [applyEffects, pushLog, story]);
 
   const doMailbox = useCallback(() => {

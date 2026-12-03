@@ -7,5 +7,6 @@
     { "fromMin": 90, "toMin": 120, "perHour": 20 }
   ],
   "channelSplit": { "drive_thru": 0.3, "walk_up": 0.25, "dine_in": 0.45 },
-  "tables": [2, 4, 2, 4, 2, 4]
+  "tables": [2, 4, 2, 4, 2, 4],
+  "rotation": { "mode": "interval_or_queue", "everyMin": 60 }
 }

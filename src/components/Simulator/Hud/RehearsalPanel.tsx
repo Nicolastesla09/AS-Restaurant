@@ -1,6 +1,6 @@
 import React from 'react';
 import { Dices, FastForward, Play, RotateCcw, Square, Zap } from 'lucide-react';
-import { recipesContent } from '../../../content/index.ts';
+import { recipesContent, staffName } from '../../../content/index.ts';
 import { LIMITS, SPEEDS, hasEdits, setRecipeValue, type RecipeEdits, type RehearsalForm } from '../../../rehearsal/form.ts';
 import { dishName, type Lang } from '../activityLog.ts';
 import type { Channel, StaffId } from '../../../sim/types.ts';
@@ -44,7 +44,11 @@ const STEP_NAME: Record<string, [string, string]> = {
   roll: ['Cuốn', 'Roll'],
   brew: ['Pha', 'Brew'],
 };
-const WHO: Record<StaffId, [string, string]> = { anh: ['Chị Anh', 'Anh'], son: ['Son', 'Son'] };
+const ROTATION_MODES: { id: RehearsalForm['rotation']['mode']; vi: string; en: string }[] = [
+  { id: 'off', vi: 'Không đổi ca', en: 'No swaps' },
+  { id: 'interval', vi: 'Theo giờ', en: 'On a timer' },
+  { id: 'interval_or_queue', vi: 'Theo giờ + khi bếp dồn', en: 'Timer + when the kitchen backs up' },
+];
 
 const Num: React.FC<{ id: string; label: string; value: number; min: number; max: number; step?: number; disabled?: boolean; unit?: string; onChange: (v: number) => void }> = ({ id, label, value, min, max, step = 1, disabled, unit, onChange }) => (
   <label htmlFor={id} className="block text-xs font-semibold text-[#5E463E]">
@@ -88,7 +92,7 @@ export const RehearsalPanel: React.FC<RehearsalPanelProps> = ({ lang, form, edit
         <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-[#241916]">
           <label className="inline-flex items-center gap-2 min-h-[44px]">
             <input type="checkbox" className="w-5 h-5" checked={form.sonPresent} onChange={(e) => set('sonPresent', e.target.checked)} />
-            {tr('Son có mặt ở cửa sổ', 'Son is at the window')}
+            {tr(`${staffName('son')} có mặt`, `${staffName('son')} is working`)}
           </label>
           <label className="inline-flex items-center gap-2 min-h-[44px]">
             <input type="checkbox" className="w-5 h-5" checked={form.crossCover} onChange={(e) => set('crossCover', e.target.checked)} />
@@ -100,7 +104,7 @@ export const RehearsalPanel: React.FC<RehearsalPanelProps> = ({ lang, form, edit
             <div key={who} className="rounded-xl bg-white/70 p-2">
               <label className="inline-flex items-center gap-2 min-h-[44px] text-sm font-semibold text-[#241916]">
                 <input type="checkbox" className="w-5 h-5" checked={form.breaks[who].on && (who === 'anh' || form.sonPresent)} disabled={who === 'son' && !form.sonPresent} onChange={(e) => setBreak(who, { on: e.target.checked })} />
-                {tr(`Giờ nghỉ của ${WHO[who][0]}`, `Break for ${WHO[who][1]}`)}
+                {tr(`Giờ nghỉ của ${staffName(who)}`, `Break for ${staffName(who)}`)}
               </label>
               <div className="grid grid-cols-2 gap-2">
                 <Num id={`rh-break-${who}-start`} label={tr('Bắt đầu', 'Starts')} unit={tr('phút thứ', 'at minute')} value={form.breaks[who].startMin} min={LIMITS.breakStartMin.min} max={LIMITS.breakStartMin.max} disabled={!form.breaks[who].on} onChange={(v) => setBreak(who, { startMin: v })} />
@@ -108,6 +112,34 @@ export const RehearsalPanel: React.FC<RehearsalPanelProps> = ({ lang, form, edit
               </div>
             </div>
           ))}
+        </div>
+      </fieldset>
+
+      <fieldset className="mt-3" disabled={running} data-testid="rotation-fieldset">
+        <legend className="text-xs font-bold text-[#5E463E]">{tr('Đổi ca', 'Shift swaps')}</legend>
+        <p className="text-[11px] text-[#5E463E]/80">{tr(`${staffName('anh')} và ${staffName('son')} đổi chỗ giữa bếp và quầy trước. Mỗi lần đổi mất thời gian đi lại và bàn giao.`, `${staffName('anh')} and ${staffName('son')} switch between the kitchen and the front. Each swap costs walking and hand-over time.`)}</p>
+        <div role="radiogroup" aria-label={tr('Cách đổi ca', 'How shifts swap')} className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-[#241916]">
+          {ROTATION_MODES.map((m) => (
+            <label key={m.id} className="inline-flex items-center gap-2 min-h-[44px]">
+              <input type="radio" name="rh-rotation-mode" className="w-5 h-5" checked={form.rotation.mode === m.id} onChange={() => set('rotation', { ...form.rotation, mode: m.id })} />
+              {tr(m.vi, m.en)}
+            </label>
+          ))}
+        </div>
+        <div className="mt-1 grid grid-cols-2 sm:grid-cols-4 gap-3 items-end">
+          <Num id="rh-rot-every" label={tr('Mỗi', 'Every')} unit={tr('phút', 'minutes')} value={form.rotation.everyMin} min={LIMITS.rotationEveryMin.min} max={LIMITS.rotationEveryMin.max} disabled={form.rotation.mode === 'off'} onChange={(v) => set('rotation', { ...form.rotation, everyMin: v })} />
+          <Num id="rh-rot-queue" label={tr('Bếp dồn từ', 'Kitchen backed up from')} unit={tr('món chờ', 'waiting dishes')} value={form.rotation.queueThreshold} min={LIMITS.queueThreshold.min} max={LIMITS.queueThreshold.max} disabled={form.rotation.mode !== 'interval_or_queue'} onChange={(v) => set('rotation', { ...form.rotation, queueThreshold: v })} />
+          <label htmlFor="rh-rot-first" className="block text-xs font-semibold text-[#5E463E]">
+            {tr('Ai nấu trước', 'Who cooks first')}
+            <select id="rh-rot-first" className={`${FIELD} mt-1`} value={form.rotation.firstCook} onChange={(e) => set('rotation', { ...form.rotation, firstCook: e.target.value as StaffId })}>
+              {(['anh', 'son'] as const).map((id) => (
+                <option key={id} value={id}>
+                  {staffName(id)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Num id="rh-skill-son" label={tr(`${staffName('son')} nấu bếp`, `${staffName('son')} in the kitchen`)} unit={tr('1 = nhanh như công thức, cao hơn = chậm hơn', '1 = as fast as the recipe, higher = slower')} value={form.skill.sonKitchen} min={LIMITS.sonKitchen.min} max={LIMITS.sonKitchen.max} step={0.05} onChange={(v) => set('skill', { sonKitchen: v })} />
         </div>
       </fieldset>
 

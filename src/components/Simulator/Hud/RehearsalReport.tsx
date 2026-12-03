@@ -146,6 +146,30 @@ export const RehearsalReport: React.FC<RehearsalReportProps> = ({ lang, report, 
         ))}
       </ul>
 
+      <section className="mt-3" aria-label={tr('Đổi ca', 'Shift swaps')} data-testid="rotation-block">
+        <h4 className="text-sm font-bold text-[#241916]">{tr('Đổi ca', 'Shift swaps')}</h4>
+        <p className="text-sm text-[#241916]" data-testid="rotation-summary">{v.rotation.summary}</p>
+        {(v.rotation.skipped > 0 || v.rotation.deferred > 0) && (
+          <p className="text-[11px] text-[#5E463E]">
+            {tr(`${v.rotation.skipped} lần hoãn vì có người nghỉ hoặc vắng, ${v.rotation.deferred} lần chờ vì niêu sắp cần người.`, `${v.rotation.skipped} postponed (a break or an absence), ${v.rotation.deferred} waited for a claypot.`)}
+          </p>
+        )}
+        <ul className="mt-1 space-y-1" aria-label={tr('Mỗi người ở đâu', 'Where each person worked')}>
+          {v.rotation.people.map((p) => (
+            <li key={p.id} className="grid grid-cols-[7rem_1fr] items-center gap-2 text-sm">
+              <span className="text-[#241916]">{p.name}</span>
+              <span className="flex flex-col gap-0.5">
+                <span className="flex h-3 rounded-full overflow-hidden bg-[#5E463E]/10" role="img" aria-label={tr(`${p.name}: ${p.kitchenPct}% ở bếp, ${p.frontPct}% ở quầy`, `${p.name}: ${p.kitchenPct}% in the kitchen, ${p.frontPct}% at the front`)}>
+                  <span style={{ width: `${p.kitchenPct}%`, background: '#C24522' }} />
+                  <span style={{ width: `${p.frontPct}%`, background: '#2B2440' }} />
+                </span>
+                <span className="text-[11px] text-[#5E463E]">{tr(`Bếp ${p.kitchenPct}% · Quầy ${p.frontPct}%`, `Kitchen ${p.kitchenPct}% · Front ${p.frontPct}%`)}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </section>
+
       <h4 className="mt-3 text-sm font-bold text-[#241916]">{tr('Hàng đợi từng phút', 'The queue, minute by minute')}</h4>
       <QueueChart points={v.queue} summary={v.queueSummary} lang={lang} />
       <details className="mt-1">

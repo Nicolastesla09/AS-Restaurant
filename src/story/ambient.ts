@@ -1,13 +1,16 @@
 // Ambient story shop: the busier default of the gift scene (src/content/ambient.json) layered over the sim defaults.
 // Pure TypeScript. The rehearsal never uses it: rehearsal inputs come from the form and DEFAULT_SIM_INPUTS.
 import ambientJson from '../content/ambient.json' with { type: 'json' };
+import { staffProfilesFromContent } from '../content/index.ts';
 import { DEFAULT_SIM_INPUTS, mergeInputs } from '../sim/scenario.ts';
-import type { Channel, SimInputs } from '../sim/types.ts';
+import type { Channel, RotationPolicy, SimInputs, SimInputsPatch } from '../sim/types.ts';
 
 export interface AmbientContent {
   arrivals: { fromMin: number; toMin: number; perHour: number }[];
   channelSplit: Record<Channel, number>;
   tables: number[];
+  /** Staff swap posts in the story shop; skills come from staff.json. */
+  rotation: { mode: RotationPolicy['mode']; everyMin: number };
 }
 
 export function parseAmbient(raw: unknown): AmbientContent {
@@ -25,14 +28,20 @@ export function parseAmbient(raw: unknown): AmbientContent {
   if (!Array.isArray(o.tables) || o.tables.length === 0 || o.tables.some((n) => !Number.isInteger(n) || n < 1)) {
     throw new Error('content: ambient.json tables must be a list of seat counts');
   }
-  return { arrivals: o.arrivals, channelSplit: split, tables: o.tables };
+  const r = o.rotation;
+  if (!r || !(['off', 'interval', 'interval_or_queue'] as const).includes(r.mode) || typeof r.everyMin !== 'number' || r.everyMin < 15 || r.everyMin > 240) {
+    throw new Error('content: ambient.json rotation needs a mode (off, interval, interval_or_queue) and everyMin 15..240');
+  }
+  return { arrivals: o.arrivals, channelSplit: split, tables: o.tables, rotation: { mode: r.mode, everyMin: r.everyMin } };
 }
 
 export const ambientContent = parseAmbient(ambientJson);
 
 /** The ambient patch starting at game-second `nowSec` (arrival windows are relative to the start of the shop day). */
-export function ambientPatch(nowSec = 0, content: AmbientContent = ambientContent): Partial<SimInputs> {
+export function ambientPatch(nowSec = 0, content: AmbientContent = ambientContent): SimInputsPatch {
   return {
+    staffProfiles: staffProfilesFromContent(),
+    rotation: { mode: content.rotation.mode, everySec: content.rotation.everyMin * 60 },
     arrivalRates: content.arrivals.map((a) => ({ fromSec: nowSec + a.fromMin * 60, toSec: nowSec + a.toMin * 60, perHour: a.perHour })),
     channelSplit: { ...content.channelSplit },
     tables: [...content.tables],

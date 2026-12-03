@@ -1,7 +1,8 @@
 // Plain-language lines for the aria-live activity log and the ticket rail (Vietnamese first, English toggle).
 // Every bubble and event in the scene is mirrored here (plan 10, AGENTS.md accessibility rule).
+import { rolesContent, staffAddress, staffContent, staffName } from '../../content/index.ts';
 import { MENU_ITEMS } from '../../data/menuData.ts';
-import type { SimEvent, SnapshotTicket, TicketStatus } from '../../sim/types.ts';
+import type { PostId, SimEvent, SnapshotTicket, StaffId, StaffRole, TicketStatus } from '../../sim/types.ts';
 
 export type Lang = 'vi' | 'en';
 
@@ -79,12 +80,35 @@ export function describeEvent(e: SimEvent, lang: Lang, archetypeOf: (guestId: st
     case 'compliment':
       return lang === 'vi' ? `${who(e.guestId)} khen: "Ngon quá!"` : `${who(e.guestId)} said it was delicious.`;
     case 'staff_break_started':
-      return lang === 'vi' ? `${e.staff === 'anh' ? 'Chị Anh' : 'Son'} nghỉ giải lao.` : `${e.staff === 'anh' ? 'Anh' : 'Son'} is on a break.`;
+      return lang === 'vi' ? `${staffName(e.staff)} nghỉ giải lao.` : `${staffName(e.staff)} is on a break.`;
     case 'staff_break_ended':
-      return lang === 'vi' ? `${e.staff === 'anh' ? 'Chị Anh' : 'Son'} quay lại làm việc.` : `${e.staff === 'anh' ? 'Anh' : 'Son'} is back.`;
+      return lang === 'vi' ? `${staffName(e.staff)} quay lại làm việc.` : `${staffName(e.staff)} is back.`;
+    case 'rotation_requested':
+      if (e.reason === 'command') return lang === 'vi' ? 'Bạn gọi đổi ca ngay: hai người sắp đổi chỗ.' : 'You asked for a shift swap now: both are about to switch places.';
+      return lang === 'vi' ? 'Sắp đổi ca: hai người chuẩn bị đổi chỗ.' : 'Shift swap coming up: both are about to switch places.';
+    case 'rotation_deferred':
+      return lang === 'vi' ? 'Đổi ca chờ thêm một chút vì niêu sắp cần người.' : 'The shift swap waits a moment: a claypot needs hands soon.';
+    case 'rotation_skipped':
+      if (e.reason === 'break') return lang === 'vi' ? 'Hoãn đổi ca vì có người đang nghỉ giải lao.' : 'The shift swap is postponed: someone is on a break.';
+      if (e.reason === 'absent') return lang === 'vi' ? 'Không đổi ca được vì thiếu một người.' : 'No shift swap: someone is missing.';
+      return lang === 'vi' ? 'Quán đóng cửa nên không đổi ca.' : 'The shop is closed, so no shift swap.';
+    case 'staff_rotated': {
+      const cook: StaffId = e.posts.anh === 'kitchen' ? 'anh' : 'son';
+      const front: StaffId = cook === 'anh' ? 'son' : 'anh';
+      const role = roleName(front, 'front', lang);
+      return lang === 'vi'
+        ? `Đổi ca: ${staffName(cook)} vào bếp, ${staffAddress(front, 'vi')} ra quầy (${role}).`
+        : `Shift swap: ${staffName(cook)} takes the kitchen, ${staffAddress(front, 'en')} takes the front (${role}).`;
+    }
     default:
       return null;
   }
+}
+
+/** The role a person has at a post, from roles.json: kitchen is the cook; the front is the owner for the owner, else the cashier. */
+export function roleName(id: StaffId, post: PostId, lang: Lang, owner = staffContent.staff[id].owner): string {
+  const role: StaffRole = post === 'kitchen' ? 'cook' : owner ? 'owner' : 'cashier';
+  return rolesContent.roles[role][lang];
 }
 
 const STATUS: Record<TicketStatus, { vi: string; en: string }> = {
