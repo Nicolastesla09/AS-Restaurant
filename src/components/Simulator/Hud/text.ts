@@ -104,6 +104,14 @@ const vi = {
   locked: 'Các nút khác sẽ mở sau đơn đầu tiên.',
   who: { anh: 'Chị Anh', son: 'Son' },
   ticketOpenedAt: 'Ghi nhận lần đầu',
+  fullscreen: 'Toàn màn hình',
+  exitFullscreen: 'Thoát toàn màn hình',
+  cameraMenu: 'Camera',
+  moreMenu: 'Thêm',
+  logToggle: 'Nhật ký',
+  closeSheet: 'Đóng',
+  openChip: 'Đang mở',
+  closedChip: 'Đóng cửa',
 };
 
 const en: typeof vi = {
@@ -208,6 +216,14 @@ const en: typeof vi = {
   locked: 'The other controls unlock after the first order.',
   who: { anh: 'Anh', son: 'Son' },
   ticketOpenedAt: 'First recorded',
+  fullscreen: 'Full screen',
+  exitFullscreen: 'Exit full screen',
+  cameraMenu: 'Camera',
+  moreMenu: 'More',
+  logToggle: 'Log',
+  closeSheet: 'Close',
+  openChip: 'Open',
+  closedChip: 'Closed',
 };
 
 export const HUD_TEXT: Record<Lang, typeof vi> = { vi, en };

@@ -1,0 +1,5 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Sandboxed iframe host</title>
+<!-- __APP__ is replaced by the spec with the app on another origin (app.test, routed to the dev server), so the iframe is cross-origin like a real embed; no allow="fullscreen": the Fullscreen API is refused inside, so the CSS fill mode must take over -->
+<iframe title="Mini Phoenix" sandbox="allow-scripts allow-same-origin" src="__APP__/?opening=skip" style="width:390px;height:844px;border:0"></iframe>

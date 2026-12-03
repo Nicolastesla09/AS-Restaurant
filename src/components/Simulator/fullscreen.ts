@@ -4,6 +4,7 @@ export type FullscreenMode = 'off' | 'native' | 'fill';
 
 type FsDoc = Pick<Document, 'fullscreenEnabled' | 'fullscreenElement' | 'exitFullscreen' | 'addEventListener' | 'removeEventListener'> & {
   webkitFullscreenElement?: Element | null;
+  webkitFullscreenEnabled?: boolean;
   webkitExitFullscreen?: () => void;
 };
 export interface FullscreenDeps {
@@ -23,7 +24,9 @@ export async function enterFullscreen(el: HTMLElement, deps: FullscreenDeps | un
       await el.requestFullscreen({ navigationUI: 'hide' });
       return 'native';
     }
-    if (typeof fs.webkitRequestFullscreen === 'function') {
+    // the prefixed API is only for browsers without the standard one (older iPad Safari); Chromium also exposes it
+    // as an alias that does not throw when the frame is not allowed, so a defined fullscreenEnabled settles it
+    if (doc?.fullscreenEnabled === undefined && doc?.webkitFullscreenEnabled !== false && typeof fs.webkitRequestFullscreen === 'function') {
       await fs.webkitRequestFullscreen();
       return 'native';
     }

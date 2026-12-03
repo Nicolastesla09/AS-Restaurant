@@ -3,8 +3,7 @@ import { Settings } from 'lucide-react';
 import { BTN_PLAIN } from './styles.ts';
 import type { HudText } from './text.ts';
 
-export type CameraButtonKey = keyof HudText['buttons'];
-const CAMERA_ORDER: CameraButtonKey[] = ['zoomIn', 'zoomOut', 'center', 'kitchen', 'lane'];
+import { CAMERA_ORDER, type CameraButtonKey } from './cameraKeys.ts';
 
 interface CameraBarProps {
   t: HudText;

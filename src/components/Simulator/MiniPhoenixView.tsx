@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { DoorOpen, Flame } from 'lucide-react';
+import { Camera, DoorOpen, Dumbbell, Flame, MoreHorizontal, ScrollText, Settings, UtensilsCrossed } from 'lucide-react';
 import { dialogueContent, recipesContent } from '../../content/index.ts';
 import { createMiniPhoenix, type HotspotId, type MiniPhoenix, type PresetName, type SceneStatus, type SessionKind } from '../../diorama/index.ts';
 import type { PhoenixDate } from '../../diorama/sky.ts';
@@ -23,17 +23,20 @@ import {
 import { ApologyModal } from './ApologyModal.tsx';
 import { archetypeName, describeEvent, railTickets } from './activityLog.ts';
 import { FirstTicketModal } from './FirstTicketModal.tsx';
+import { enterFullscreen, exitFullscreen, onFullscreenChange, type FullscreenMode } from './fullscreen.ts';
 import { ActivityLog } from './Hud/ActivityLog.tsx';
-import { CameraBar, type CameraButtonKey } from './Hud/CameraBar.tsx';
+import { CameraBar } from './Hud/CameraBar.tsx';
+import { CAMERA_ORDER, type CameraButtonKey } from './Hud/cameraKeys.ts';
 import { ClockBar } from './Hud/ClockBar.tsx';
 import { CreditsPanel } from './Hud/CreditsPanel.tsx';
+import { FullscreenButton } from './Hud/FullscreenButton.tsx';
 import { JournalPanel } from './Hud/JournalPanel.tsx';
 import { loadPrefs, savePrefs, type Prefs } from './Hud/prefs.ts';
 import { RehearsalPanel } from './Hud/RehearsalPanel.tsx';
 import { RehearsalReport } from './Hud/RehearsalReport.tsx';
 import { SceneHeader } from './Hud/SceneHeader.tsx';
 import { SettingsPanel } from './Hud/SettingsPanel.tsx';
-import { BTN_PRIMARY } from './Hud/styles.ts';
+import { BTN_PLAIN, BTN_PRIMARY } from './Hud/styles.ts';
 import { StoryControls } from './Hud/StoryControls.tsx';
 import { TicketRail } from './Hud/TicketRail.tsx';
 import { HUD_TEXT, type Lang } from './Hud/text.ts';
@@ -60,6 +63,12 @@ interface MiniPhoenixViewProps {
 
 export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const rootRef = useRef<HTMLElement | null>(null);
+  const fsBtnRef = useRef<HTMLButtonElement | null>(null);
+  const [fsMode, setFsMode] = useState<FullscreenMode>('off');
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [logOpen, setLogOpen] = useState(false);
   const handleRef = useRef<MiniPhoenix | null>(null);
   const [lang, setLang] = useState<Lang>('vi');
   const [status, setStatus] = useState<SceneStatus>({ phase: 'loading' });
@@ -505,136 +514,392 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
   const breaking = onBreak[session];
   const openedAtLabel = story.firstVisitAt ? new Date(story.firstVisitAt).toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-US') : undefined;
 
-  return (
-    <section className="rounded-2xl border border-[#5E463E]/20 bg-[#FFFDF9] overflow-hidden flex flex-col" aria-label={t.scene} lang={lang}>
-      <SceneHeader t={t} onToggleLang={() => setLang((l) => (l === 'vi' ? 'en' : 'vi'))} />
+  // ---- full screen (v5 5.1): the whole root goes full screen; the CSS fill mode is the fallback
+  const fs = fsMode !== 'off';
+  const dialogOpen = ticketOpen || letterOpen || settingsOpen || creditsOpen || journalOpen;
+  const dialogOpenRef = useRef(false);
+  const popoverRef = useRef({ cameraOpen: false, moreOpen: false, logOpen: false });
+  useEffect(() => {
+    dialogOpenRef.current = dialogOpen;
+    popoverRef.current = { cameraOpen, moreOpen, logOpen };
+  }, [dialogOpen, cameraOpen, moreOpen, logOpen]);
+  const fsModeRef = useRef<FullscreenMode>('off');
+  const keepFocusRef = useRef(false);
 
-      <div ref={containerRef} className="relative w-full h-[62vh] min-h-[360px] max-h-[760px] bg-[#F6E3C2]" data-testid="mini-phoenix-canvas">
-        {status.phase === 'loading' && !errorText && (
-          <p role="status" className="absolute inset-0 flex items-center justify-center p-4 text-sm text-[#5E463E] pointer-events-none">
-            {t.loading}
-          </p>
-        )}
-        {errorText && (
-          <div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-4 text-sm text-[#241916] bg-[#F6E3C2]">
-            <p>
-              {t.errorTitle}: {errorText}
-            </p>
-            {status.phase === 'error' && status.problems.length > 0 && (
-              <>
-                <p className="font-semibold">{t.missing}:</p>
-                <ul className="list-disc text-left text-xs max-h-40 overflow-auto">
-                  {status.problems.map((p) => (
-                    <li key={p}>{p}</li>
-                  ))}
-                </ul>
-              </>
-            )}
-          </div>
-        )}
-        {session === 'rehearsal' && (
-          <div data-testid="rehearsal-banner" className="absolute top-2 left-2 right-2 rounded-xl bg-[#2B2440]/90 text-[#FFF4DE] px-3 py-2 text-sm font-bold pointer-events-none">
-            {t.rehearsalBanner}
-            <span className="block text-[11px] font-medium opacity-90">{t.rehearsalBannerNote}</span>
-          </div>
-        )}
-      </div>
-      <p className="px-4 pt-2 text-xs text-[#5E463E]">{t.hint}</p>
+  const leaveFullscreen = useCallback(() => {
+    const mode = fsModeRef.current;
+    if (mode === 'off') return;
+    keepFocusRef.current = true;
+    fsModeRef.current = 'off';
+    setFsMode('off');
+    void exitFullscreen(mode);
+  }, []);
 
-      {/* story status and the one big action of the opening */}
-      {opening.phase !== 'done' && (
-        <div className="px-4 pt-2" data-testid="opening-panel">
-          <p role="status" className="text-sm font-semibold text-[#241916]">
-            {t.story[opening.phase]}
+  const toggleFullscreen = useCallback(() => {
+    if (fsModeRef.current !== 'off') {
+      leaveFullscreen();
+      return;
+    }
+    const el = rootRef.current;
+    if (!el) return;
+    keepFocusRef.current = true;
+    // the request is issued synchronously inside the click (user activation); a refusal resolves to 'fill'
+    void enterFullscreen(el).then((mode) => {
+      fsModeRef.current = mode;
+      setFsMode(mode);
+      setCameraOpen(false);
+      setMoreOpen(false);
+    });
+  }, [leaveFullscreen]);
+
+  useEffect(() => {
+    return onFullscreenChange((active) => {
+      if (!active && fsModeRef.current === 'native') {
+        fsModeRef.current = 'off';
+        keepFocusRef.current = true;
+        setFsMode('off');
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    const html = document.documentElement;
+    html.classList.toggle('mp-fill-lock', fsMode === 'fill');
+    handleRef.current?.resize();
+    if (keepFocusRef.current) {
+      keepFocusRef.current = false;
+      fsBtnRef.current?.focus();
+    }
+    if (fsMode !== 'fill') return;
+    const vv = window.visualViewport;
+    const onResize = () => handleRef.current?.resize();
+    vv?.addEventListener('resize', onResize);
+    return () => vv?.removeEventListener('resize', onResize);
+  }, [fsMode]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || fsModeRef.current !== 'fill') return;
+      if (dialogOpenRef.current) return; // the dialog's own Escape handler closes it first
+      const pop = popoverRef.current;
+      if (pop.cameraOpen || pop.moreOpen || pop.logOpen) {
+        setCameraOpen(false);
+        setMoreOpen(false);
+        setLogOpen(false);
+        return;
+      }
+      leaveFullscreen();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.documentElement.classList.remove('mp-fill-lock');
+      const mode = fsModeRef.current;
+      fsModeRef.current = 'off';
+      void exitFullscreen(mode);
+    };
+  }, [leaveFullscreen]);
+
+  /** F toggles full screen while the canvas or the view itself has focus (never while typing). */
+  const onRootKeyDown = (e: React.KeyboardEvent) => {
+    if ((e.key !== 'f' && e.key !== 'F') || e.ctrlKey || e.metaKey || e.altKey) return;
+    const target = e.target as HTMLElement;
+    if (target !== e.currentTarget && target.tagName !== 'CANVAS') return;
+    e.preventDefault();
+    toggleFullscreen();
+  };
+
+  const fsButton = (compact: boolean) => <FullscreenButton ref={fsBtnRef} t={t} active={fs} compact={compact} onToggle={toggleFullscreen} />;
+  const toggleLang = () => setLang((l) => (l === 'vi' ? 'en' : 'vi'));
+
+  const canvasChildren = (
+    <>
+      {status.phase === 'loading' && !errorText && (
+        <p role="status" className="absolute inset-0 flex items-center justify-center p-4 text-sm text-[#5E463E] pointer-events-none">
+          {t.loading}
+        </p>
+      )}
+      {errorText && (
+        <div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-4 text-sm text-[#241916] bg-[#F6E3C2]">
+          <p>
+            {t.errorTitle}: {errorText}
           </p>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {opening.phase === 'closed' && (
-              <button type="button" disabled={!ready} onClick={doOpenShop} className={BTN_PRIMARY}>
-                <DoorOpen className="w-4 h-4" />
-                {t.openShop}
-              </button>
-            )}
-            {opening.phase === 'lid_ready' && (
-              <button type="button" onClick={doLiftLid} className={BTN_PRIMARY}>
-                <Flame className="w-4 h-4" />
-                {t.liftLid}
-              </button>
-            )}
-          </div>
-          <p className="mt-1 text-[11px] text-[#5E463E]/80">{t.locked}</p>
+          {status.phase === 'error' && status.problems.length > 0 && (
+            <>
+              <p className="font-semibold">{t.missing}:</p>
+              <ul className="list-disc text-left text-xs max-h-40 overflow-auto">
+                {status.problems.map((p) => (
+                  <li key={p}>{p}</li>
+                ))}
+              </ul>
+            </>
+          )}
         </div>
       )}
+      {session === 'rehearsal' && (
+        <div data-testid="rehearsal-banner" className={`absolute left-2 right-2 rounded-xl bg-[#2B2440]/90 text-[#FFF4DE] px-3 py-2 text-sm font-bold pointer-events-none ${fs ? 'top-14' : 'top-2'}`}>
+          {t.rehearsalBanner}
+          <span className="block text-[11px] font-medium opacity-90">{t.rehearsalBannerNote}</span>
+        </div>
+      )}
+    </>
+  );
 
-      <ClockBar t={t} localTime={snapshot?.localTime} served={snapshot?.counts.served ?? 0} unlocked={unlocked} speed={speed} onSpeed={changeSpeed} />
+  const openingPanel =
+    opening.phase !== 'done' ? (
+      <div className={fs ? 'absolute left-2 right-2 bottom-16 z-10 rounded-2xl bg-[#FFFDF9]/95 border border-[#5E463E]/20 p-3' : 'px-4 pt-2'} data-testid="opening-panel">
+        <p role="status" className="text-sm font-semibold text-[#241916]">
+          {t.story[opening.phase]}
+        </p>
+        <div className="mt-2 flex flex-wrap gap-2">
+          {opening.phase === 'closed' && (
+            <button type="button" disabled={!ready} onClick={doOpenShop} className={BTN_PRIMARY}>
+              <DoorOpen className="w-4 h-4" />
+              {t.openShop}
+            </button>
+          )}
+          {opening.phase === 'lid_ready' && (
+            <button type="button" onClick={doLiftLid} className={BTN_PRIMARY}>
+              <Flame className="w-4 h-4" />
+              {t.liftLid}
+            </button>
+          )}
+        </div>
+        <p className="mt-1 text-[11px] text-[#5E463E]/80">{t.locked}</p>
+      </div>
+    ) : null;
 
-      {unlocked && <TicketRail t={t} lang={lang} tickets={tickets} focused={focused} archetypeOf={archetypeOf} onFocus={focusTicket} />}
+  const storyControls = (omitRehearse: boolean) =>
+    unlocked ? (
+      <StoryControls
+        t={t}
+        ready={ready}
+        shopOpen={shopOpen}
+        ticketVisible={opening.ticketVisible}
+        journalOpen={journalOpen}
+        journalCount={journalEntries.length}
+        rehearsalOpen={rehearsalOpen}
+        rehearsing={session === 'rehearsal'}
+        breaking={breaking}
+        omitRehearse={omitRehearse}
+        onOpenShop={doOpenShop}
+        onCloseShop={doCloseShop}
+        onLiftLid={doLiftLid}
+        onMailbox={doMailbox}
+        onTicket={doTicket}
+        onJournal={doJournal}
+        onToggleRehearsal={() => setRehearsalOpen((o) => !o)}
+        onBackToShop={endRehearsalSession}
+        onBrb={doBrb}
+      />
+    ) : null;
 
-      {/* the control bar: every tappable thing in the scene is also a labeled button here */}
-      {unlocked && (
-        <StoryControls
-          t={t}
-          ready={ready}
-          shopOpen={shopOpen}
-          ticketVisible={opening.ticketVisible}
-          journalOpen={journalOpen}
-          journalCount={journalEntries.length}
-          rehearsalOpen={rehearsalOpen}
-          rehearsing={session === 'rehearsal'}
-          breaking={breaking}
-          onOpenShop={doOpenShop}
-          onCloseShop={doCloseShop}
-          onLiftLid={doLiftLid}
-          onMailbox={doMailbox}
-          onTicket={doTicket}
-          onJournal={doJournal}
-          onToggleRehearsal={() => setRehearsalOpen((o) => !o)}
-          onBackToShop={endRehearsalSession}
-          onBrb={doBrb}
+  const rehearsalRegion = (
+    <>
+      {unlocked && rehearsalOpen && (
+        <RehearsalPanel
+          lang={lang}
+          form={form}
+          edits={edits}
+          running={session === 'rehearsal' && !rehearsalFinished}
+          canRerun={report !== null}
+          onForm={setForm}
+          onEdits={setEdits}
+          onStart={startRehearsal}
+          onQuick={quickRehearsal}
+          onStop={endRehearsalSession}
+          onRerun={() => (session === 'rehearsal' ? startRehearsal() : quickRehearsal())}
+          onNewSeed={() => setForm((f) => ({ ...f, seed: newSeed(f.seed) }))}
         />
       )}
+      {unlocked && report && <RehearsalReport lang={lang} report={report} baseline={baseline} seed={reportSeed} handedOff={handedOff} onHandoff={doHandoff} onClose={() => setReport(null)} />}
+    </>
+  );
 
-      <div id="rehearsal-region">
-        {unlocked && rehearsalOpen && (
-          <RehearsalPanel
-            lang={lang}
-            form={form}
-            edits={edits}
-            running={session === 'rehearsal' && !rehearsalFinished}
-            canRerun={report !== null}
-            onForm={setForm}
-            onEdits={setEdits}
-            onStart={startRehearsal}
-            onQuick={quickRehearsal}
-            onStop={endRehearsalSession}
-            onRerun={() => (session === 'rehearsal' ? startRehearsal() : quickRehearsal())}
-            onNewSeed={() => setForm((f) => ({ ...f, seed: newSeed(f.seed) }))}
-          />
+  const settingsRegion = (
+    <>
+      <SettingsPanel
+        open={settingsOpen}
+        prefs={prefs}
+        t={t}
+        reducedMotion={reducedMotion}
+        soundLive={soundLive}
+        onPrefs={updatePrefs}
+        onOpenCredits={() => setCreditsOpen(true)}
+        onClose={() => setSettingsOpen(false)}
+      />
+      <CreditsPanel open={creditsOpen} t={t} onClose={() => setCreditsOpen(false)} />
+    </>
+  );
+  const journalPanel = <JournalPanel open={journalOpen} entries={journalEntries} persisted={story.journal.persisted} lang={lang} t={t} onClose={() => setJournalOpen(false)} />;
+
+  const rehearsalSheetOpen = unlocked && (rehearsalOpen || report !== null);
+  const panelSheetOpen = settingsOpen || creditsOpen || journalOpen;
+
+  return (
+    <section
+      ref={rootRef}
+      data-testid="mini-phoenix-root"
+      data-fullscreen={fsMode}
+      tabIndex={-1}
+      onKeyDown={onRootKeyDown}
+      className={fs ? `${fsMode === 'fill' ? 'mp-fill ' : ''}overflow-hidden flex flex-col outline-none` : 'rounded-2xl border border-[#5E463E]/20 bg-[#FFFDF9] overflow-hidden flex flex-col outline-none'}
+      aria-label={t.scene}
+      lang={lang}
+    >
+      {!fs && <SceneHeader t={t} onToggleLang={toggleLang} actions={fsButton(false)} />}
+
+      <div className={fs ? 'relative flex-1 min-h-0' : 'relative'}>
+        <div
+          ref={containerRef}
+          className={fs ? 'absolute inset-0 bg-[#F6E3C2]' : 'relative w-full h-[62vh] min-h-[360px] max-h-[760px] bg-[#F6E3C2]'}
+          data-testid="mini-phoenix-canvas"
+        >
+          {canvasChildren}
+        </div>
+
+        {fs && (
+          <>
+            {/* top bar: exit, clock, open chip, served, speed, language */}
+            <div data-testid="fs-topbar" className="absolute top-0 inset-x-0 z-30 h-12 px-2 flex items-center gap-1.5 bg-[#241916]/85 text-[#FFF4DE] text-sm">
+              {fsButton(true)}
+              <span aria-label={`${t.clock}: ${snapshot?.localTime ?? '--:--'}`} className="font-bold tabular-nums">
+                {snapshot?.localTime ?? '--:--'}
+              </span>
+              <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${shopOpen ? 'bg-[#2E6B3F] text-white' : 'bg-[#5E463E] text-white'}`}>{shopOpen ? t.openChip : t.closedChip}</span>
+              <span aria-label={`${t.served}: ${snapshot?.counts.served ?? 0}`} title={t.served} className="inline-flex items-center gap-1 tabular-nums">
+                <UtensilsCrossed className="w-4 h-4" aria-hidden="true" />
+                {snapshot?.counts.served ?? 0}
+              </span>
+              <span className="flex-1" />
+              {unlocked && (
+                <select aria-label={t.speed} value={speed} onChange={(e) => changeSpeed(Number(e.target.value))} className="min-h-[44px] rounded-lg border border-[#5E463E]/20 bg-white px-1 text-[#241916]">
+                  <option value={0}>{t.pause}</option>
+                  {[15, 30, 60, 120, 300].map((v) => (
+                    <option key={v} value={v}>
+                      ×{v}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <button type="button" onClick={toggleLang} aria-label={t.toggleLangLabel} className="min-h-[44px] min-w-[44px] rounded-full border border-[#FFF4DE]/40 text-xs font-bold">
+                {lang === 'vi' ? 'EN' : 'VI'}
+              </button>
+            </div>
+
+            {unlocked && tickets.length > 0 && (
+              <div className="absolute top-12 inset-x-0 z-20 bg-[#FFFDF9]/85 pb-1" data-testid="fs-rail">
+                <TicketRail t={t} lang={lang} tickets={tickets} focused={focused} archetypeOf={archetypeOf} onFocus={focusTicket} />
+              </div>
+            )}
+
+            {openingPanel}
+
+            {cameraOpen && (
+              <div role="group" aria-label={t.cameraMenu} data-testid="fs-camera-menu" className="absolute left-2 bottom-16 z-30 w-56 rounded-2xl border border-[#5E463E]/20 bg-[#FFFDF9] p-2 flex flex-col gap-1.5">
+                {CAMERA_ORDER.map((key) => (
+                  <button key={key} type="button" disabled={!ready} onClick={() => run(key)} className={`${BTN_PLAIN} justify-start`}>
+                    {t.buttons[key]}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {moreOpen && (
+              <div
+                id="more-sheet"
+                data-testid="fs-more-sheet"
+                className="absolute inset-x-2 bottom-16 z-30 max-h-[60%] overflow-auto rounded-2xl border border-[#5E463E]/20 bg-[#FFFDF9] pb-3"
+                onClick={(e) => {
+                  if ((e.target as HTMLElement).closest('button')) setMoreOpen(false);
+                }}
+              >
+                {storyControls(true)}
+                <div className="px-4 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setSettingsOpen(true)}
+                    aria-expanded={settingsOpen}
+                    aria-controls="settings-region"
+                    data-testid="open-settings"
+                    className={BTN_PLAIN}
+                  >
+                    <Settings className="w-4 h-4" aria-hidden="true" />
+                    {t.settings}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {rehearsalSheetOpen && (
+              <div id="rehearsal-region" data-testid="fs-rehearsal-sheet" className="absolute inset-x-0 top-12 bottom-14 z-20 overflow-auto bg-[#FFFDF9] pb-4">
+                {rehearsalRegion}
+              </div>
+            )}
+
+            {panelSheetOpen && (
+              <div id="settings-region" data-testid="fs-panel-sheet" className="absolute inset-x-0 top-12 bottom-14 z-30 overflow-auto bg-[#FFFDF9] pb-4">
+                {settingsRegion}
+                {journalPanel}
+              </div>
+            )}
+
+            {/* the log stays mounted and live in every mode; the drawer only hides it visually */}
+            <div id="log-drawer" className={logOpen ? 'absolute inset-x-2 bottom-16 z-30 max-h-[45%] overflow-auto rounded-2xl border border-[#5E463E]/20 bg-[#FFFDF9] p-2' : 'sr-only'}>
+              <ActivityLog t={t} lines={log} />
+            </div>
+
+            {/* bottom bar: camera menu, rehearsal, log drawer, more */}
+            <div data-testid="fs-bottombar" className="absolute bottom-0 inset-x-0 z-40 h-14 px-2 flex items-center gap-1.5 bg-[#241916]/85">
+              <button type="button" onClick={() => { setCameraOpen((o) => !o); setMoreOpen(false); setLogOpen(false); }} aria-expanded={cameraOpen} aria-haspopup="true" className={`${BTN_PLAIN} flex-1 justify-center !px-1 !gap-1 !text-[13px] whitespace-nowrap`}>
+                <Camera className="w-4 h-4" aria-hidden="true" />
+                {t.cameraMenu}
+              </button>
+              <button type="button" disabled={!ready || !unlocked} onClick={() => setRehearsalOpen((o) => !o)} aria-expanded={rehearsalOpen} aria-controls="rehearsal-region" className={`${BTN_PLAIN} flex-1 justify-center !px-1 !gap-1 !text-[13px] whitespace-nowrap`}>
+                <Dumbbell className="w-4 h-4" aria-hidden="true" />
+                {t.rehearse}
+              </button>
+              <button type="button" onClick={() => { setLogOpen((o) => !o); setCameraOpen(false); setMoreOpen(false); }} aria-expanded={logOpen} aria-controls="log-drawer" className={`${BTN_PLAIN} flex-1 justify-center !px-1 !gap-1 !text-[13px] whitespace-nowrap`}>
+                <ScrollText className="w-4 h-4" aria-hidden="true" />
+                {t.logToggle}
+              </button>
+              <button type="button" onClick={() => { setMoreOpen((o) => !o); setCameraOpen(false); setLogOpen(false); }} aria-expanded={moreOpen} aria-controls="more-sheet" className={`${BTN_PLAIN} flex-1 justify-center !px-1 !gap-1 !text-[13px] whitespace-nowrap`}>
+                <MoreHorizontal className="w-4 h-4" aria-hidden="true" />
+                {t.moreMenu}
+              </button>
+            </div>
+          </>
         )}
-        {unlocked && report && <RehearsalReport lang={lang} report={report} baseline={baseline} seed={reportSeed} handedOff={handedOff} onHandoff={doHandoff} onClose={() => setReport(null)} />}
       </div>
 
-      <CameraBar t={t} ready={ready} settingsOpen={settingsOpen} onCamera={run} onToggleSettings={() => setSettingsOpen((o) => !o)} />
+      {!fs && (
+        <>
+          <p className="px-4 pt-2 text-xs text-[#5E463E]">{t.hint}</p>
 
-      <div id="settings-region">
-        <SettingsPanel
-          open={settingsOpen}
-          prefs={prefs}
-          t={t}
-          reducedMotion={reducedMotion}
-          soundLive={soundLive}
-          onPrefs={updatePrefs}
-          onOpenCredits={() => setCreditsOpen(true)}
-          onClose={() => setSettingsOpen(false)}
-        />
-        <CreditsPanel open={creditsOpen} t={t} onClose={() => setCreditsOpen(false)} />
-      </div>
+          {/* story status and the one big action of the opening */}
+          {openingPanel}
 
-      <JournalPanel open={journalOpen} entries={journalEntries} persisted={story.journal.persisted} lang={lang} t={t} onClose={() => setJournalOpen(false)} />
+          <ClockBar t={t} localTime={snapshot?.localTime} served={snapshot?.counts.served ?? 0} unlocked={unlocked} speed={speed} onSpeed={changeSpeed} />
 
-      <div className="px-4 pb-4">
-        <h3 className="text-xs font-bold uppercase tracking-wider text-[#5E463E] mb-1">{t.log}</h3>
-        <ActivityLog t={t} lines={log} />
-      </div>
+          {unlocked && <TicketRail t={t} lang={lang} tickets={tickets} focused={focused} archetypeOf={archetypeOf} onFocus={focusTicket} />}
+
+          {/* the control bar: every tappable thing in the scene is also a labeled button here */}
+          {storyControls(false)}
+
+          <div id="rehearsal-region">{rehearsalRegion}</div>
+
+          <CameraBar t={t} ready={ready} settingsOpen={settingsOpen} onCamera={run} onToggleSettings={() => setSettingsOpen((o) => !o)} />
+
+          <div id="settings-region">{settingsRegion}</div>
+
+          {journalPanel}
+
+          <div className="px-4 pb-4">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[#5E463E] mb-1">{t.log}</h3>
+            <ActivityLog t={t} lines={log} />
+          </div>
+        </>
+      )}
 
       <FirstTicketModal open={ticketOpen} openedAtLabel={openedAtLabel} onClose={() => setTicketOpen(false)} />
       <ApologyModal open={letterOpen} onClose={() => setLetterOpen(false)} />

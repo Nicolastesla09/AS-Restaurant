@@ -39,10 +39,14 @@ test('missing API or disabled fullscreen falls back to fill', async () => {
 
 test('webkit prefixed path counts as native', async () => {
   let called = false;
-  const mode = await enterFullscreen(el({ webkitRequestFullscreen: () => void (called = true) }), fakeDoc({ fullscreenEnabled: false }).deps);
+  const mode = await enterFullscreen(el({ webkitRequestFullscreen: () => void (called = true) }), fakeDoc({ fullscreenEnabled: undefined, webkitFullscreenEnabled: true }).deps);
   assert.equal(mode, 'native');
   assert.ok(called);
-  assert.equal(await enterFullscreen(el({ webkitRequestFullscreen: () => { throw new Error('no'); } }), fakeDoc().deps), 'fill');
+  assert.equal(await enterFullscreen(el({ webkitRequestFullscreen: () => { throw new Error('no'); } }), fakeDoc({ fullscreenEnabled: undefined }).deps), 'fill');
+  // Chromium alias in a frame that may not go fullscreen: fullscreenEnabled is false, so no prefixed attempt
+  let aliasCalled = false;
+  assert.equal(await enterFullscreen(el({ webkitRequestFullscreen: () => void (aliasCalled = true) }), fakeDoc({ fullscreenEnabled: false }).deps), 'fill');
+  assert.equal(aliasCalled, false);
 });
 
 test('exit calls the native API only for native mode', async () => {

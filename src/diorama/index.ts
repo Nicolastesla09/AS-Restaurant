@@ -142,6 +142,8 @@ export interface MiniPhoenix {
     advanceActors(sec: number): void;
     snapToWalkable(x: number, z: number): { x: number; z: number } | null;
   };
+  /** Re-reads the container size (full screen on iOS, where the visual viewport changes without a ResizeObserver entry). */
+  resize(): void;
   dispose(): void;
 }
 
@@ -622,6 +624,9 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
           requestRender();
         },
       };
+    },
+    resize() {
+      if (!disposed) resize();
     },
     dispose() {
       if (disposed) return;
