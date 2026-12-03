@@ -93,10 +93,82 @@ export interface SimBridge {
   dispose(): void;
 }
 
+/**
+ * A module worker when the page may create one; otherwise (blocked by CSP, sandbox, old browser, or a worker
+ * that fails to load before it says ready) the very same sim handler runs on the main thread behind the same
+ * WorkerLike API. The sim is pure, so the results are identical; only the frame budget differs.
+ */
+export function createResilientWorker(): WorkerLike {
+  const outer: WorkerLike = { postMessage, onmessage: null, terminate };
+  const log: WorkerIn[] = []; // replayed into the fallback if the worker dies before it is ready
+  let real: Worker | null = null;
+  let ready = false;
+  let local: ((m: WorkerIn) => void) | null = null;
+  let localQueue: WorkerIn[] | null = null;
+  let closed = false;
+
+  const deliver = (data: WorkerOut) => {
+    if (closed) return;
+    if (data.type === 'ready') ready = true;
+    outer.onmessage?.({ data });
+  };
+
+  function fallBack(reason: string) {
+    if (local || localQueue || closed) return;
+    console.warn(`[sim] worker unavailable (${reason}); running the simulation on the main thread`);
+    try {
+      real?.terminate();
+    } catch {
+      /* ignore */
+    }
+    real = null;
+    localQueue = [...log];
+    void import('../sim/worker.ts').then((mod) => {
+      // deliver asynchronously so the bridge never re-enters itself from inside postMessage
+      local = mod.createWorkerHandler((m) => void Promise.resolve().then(() => deliver(m)));
+      const queued = localQueue ?? [];
+      localQueue = null;
+      for (const m of queued) local(m);
+    });
+  }
+
+  try {
+    real = new Worker(new URL('../sim/worker.ts', import.meta.url), { type: 'module' });
+    real.onmessage = (e: MessageEvent<WorkerOut>) => deliver(e.data);
+    real.onerror = (e) => {
+      if (!ready) fallBack(e.message || 'error event');
+    };
+    real.onmessageerror = () => {
+      if (!ready) fallBack('message error');
+    };
+  } catch (e) {
+    fallBack(e instanceof Error ? e.message : String(e));
+  }
+
+  function postMessage(message: WorkerIn) {
+    if (closed) return;
+    if (!ready && message.type !== 'advance' && message.type !== 'report') log.push(message);
+    if (local) local(message);
+    else if (localQueue) localQueue.push(message);
+    else {
+      try {
+        real?.postMessage(message);
+      } catch (e) {
+        fallBack(e instanceof Error ? e.message : String(e));
+      }
+    }
+  }
+  function terminate() {
+    closed = true;
+    real?.terminate();
+  }
+  return outer;
+}
+
 export function createBridge(options: BridgeOptions = {}): SimBridge {
   const now = options.now ?? (() => (typeof performance !== 'undefined' ? performance.now() : 0));
   const worker: WorkerLike =
-    options.worker ?? (new Worker(new URL('../sim/worker.ts', import.meta.url), { type: 'module' }) as unknown as WorkerLike);
+    options.worker ?? createResilientWorker();
   const vis = options.visibility ?? (typeof document !== 'undefined' ? document : undefined);
   const buffer = new SnapshotBuffer();
   const eventListeners = new Set<(e: SimEvent[]) => void>();

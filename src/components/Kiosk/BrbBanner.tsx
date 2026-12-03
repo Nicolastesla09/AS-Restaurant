@@ -40,7 +40,7 @@ export const BrbBanner: React.FC<BrbBannerProps> = ({
 
   const customKioskUrl =
     typeof window !== 'undefined'
-      ? `${window.location.origin}/kiosk.html`
+      ? new URL(`${import.meta.env.BASE_URL}kiosk.html`, window.location.href).href
       : 'https://as-restaurant.phoenix/kiosk.html';
 
   const qrTargetUrl =

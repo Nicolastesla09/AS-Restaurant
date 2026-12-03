@@ -199,7 +199,11 @@ export function worldFloatMesh(m: Mesh): Mesh {
 }
 
 export async function buildNavMesh(meshes: Mesh[], cfg: NavConfig = DEFAULT_NAV): Promise<NavMesh | null> {
-  wasmReady ??= init();
+  if (!wasmReady) {
+    // A strict CSP can refuse WebAssembly compilation; the caller then falls back to straight-line walking.
+    wasmReady = init();
+    wasmReady.catch(() => undefined);
+  }
   await wasmReady;
   if (meshes.length === 0) return null;
   const key = hashMeshes(meshes, cfg);

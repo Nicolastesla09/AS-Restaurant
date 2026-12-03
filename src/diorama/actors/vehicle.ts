@@ -19,8 +19,7 @@ import {
   Vector3,
   type Material,
 } from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { createGlbLoader } from '../meshopt.ts';
 import type { ToonFactory } from '../materials/toon.ts';
 import { PALETTE } from '../materials/toon.ts';
 
@@ -114,9 +113,7 @@ const TAIL_GLOW = 0.85;
 
 export async function loadFleet(baseUrl: string, factory: ToonFactory, opts: { maxVehicles?: number } = {}): Promise<Fleet> {
   const maxVehicles = opts.maxVehicles ?? 40;
-  const loader = new GLTFLoader();
-  loader.setMeshoptDecoder(MeshoptDecoder);
-  const gltf = await loader.loadAsync(`${baseUrl}vehicles.glb`);
+  const gltf = await (await createGlbLoader()).load(baseUrl, 'vehicles.glb');
   gltf.scene.updateMatrixWorld(true);
 
   // Collect parts per vehicle root.

@@ -95,11 +95,11 @@ function makeRequestId(): string {
 
 export function App() {
   const initialOpening = loadInitialOpeningStage();
-  // Scene switch (M0): ?scene=legacy (default) or ?scene=mini. Default flips to mini in M8.
+  // Scene switch: Mini Phoenix is the default (M8); ?scene=legacy keeps the old simulator view.
   const [sceneMode] = useState<'legacy' | 'mini'>(() =>
-    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('scene') === 'mini'
-      ? 'mini'
-      : 'legacy'
+    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('scene') === 'legacy'
+      ? 'legacy'
+      : 'mini'
   );
   const [activeTab, setActiveTab] = useState<TabId>('sim');
   const [openingStage, setOpeningStage] = useState<OpeningStage>(initialOpening.stage);

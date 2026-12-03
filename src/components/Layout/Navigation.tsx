@@ -108,7 +108,7 @@ export const Navigation: React.FC<NavigationProps> = ({
             </nav>
 
             <a
-              href="/kiosk.html"
+              href={`${import.meta.env.BASE_URL}kiosk.html`}
               target="_blank"
               rel="noopener noreferrer"
               className="min-h-[38px] inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#FFFDF9] border border-[#E5D9CC] text-xs font-bold text-[#2F5E45] hover:border-[#2F5E45]"

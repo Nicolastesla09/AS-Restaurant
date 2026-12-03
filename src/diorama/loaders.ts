@@ -1,8 +1,7 @@
 // Loads the Mini Phoenix glTF scenes (GLTFLoader + Meshopt), paths.json and spots.json, restyles materials with the
 // shared toon factory and indexes the marker nodes (plan 8.3, 8.4; spec/tasks/M1.md step 5).
 import { Box3, Group, Material, Mesh, type BufferGeometry, type Object3D, type Texture } from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { createGlbLoader } from './meshopt.ts';
 import { indexMarkers, MarkerError, REQUIRED_NAMES, type MarkerIndex, type RequiredNames } from './markers.ts';
 import { createToonFactory, type ToonFactory } from './materials/toon.ts';
 
@@ -105,10 +104,9 @@ async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
 export async function loadScene(opts: LoadOptions = {}): Promise<LoadedScene> {
   const base = opts.baseUrl ?? `${import.meta.env.BASE_URL}models/`;
   const files = opts.files ?? SCENE_FILES;
-  const loader = new GLTFLoader();
-  loader.setMeshoptDecoder(MeshoptDecoder);
+  const loader = await createGlbLoader();
   const [gltfs, paths, spots] = await Promise.all([
-    Promise.all(files.map((f) => loader.loadAsync(base + f))),
+    Promise.all(files.map((f) => loader.load(base, f))),
     fetchJson<PathsFile>(`${base}paths.json`, opts.signal),
     fetchJson<SpotsFile>(`${base}spots.json`, opts.signal),
   ]);

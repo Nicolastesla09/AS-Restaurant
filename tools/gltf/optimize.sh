@@ -29,5 +29,15 @@ for name in env_corner restaurant props chars_base anims vehicles; do
     exit 1
   fi
 done
+# Uncompressed twins in public/models/plain/. They are only fetched when WebAssembly is blocked (a strict CSP),
+# because the meshopt decoder is wasm. Same optimisation, no compression.
+mkdir -p "$OUT/plain"
+for name in env_corner restaurant props chars_base anims vehicles; do
+  [ -f "$IN/$name.glb" ] || continue
+  $GT optimize "$IN/$name.glb" "$OUT/plain/$name.glb" --compress false \
+    --flatten false --join false --instance false --palette false --simplify false \
+    --prune false --prune-attributes false --prune-solid-textures false --sparse false \
+    --texture-compress false --weld true
+done
 echo "--- sizes"
 ls -l "$OUT"/*.glb | awk '{printf "%8.1f KiB  %s\n", $5/1024, $9}'

@@ -20,8 +20,7 @@ import {
   type BufferGeometry,
   type Material,
 } from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { createGlbLoader } from '../meshopt.ts';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { ToonFactory } from '../materials/toon.ts';
 import type { VisualRng } from '../visualRng.ts';
@@ -71,11 +70,10 @@ interface PropProto {
 const triCount = (g: BufferGeometry) => (g.index ? g.index.count : (g.attributes.position?.count ?? 0)) / 3;
 
 export async function loadCharacterKit(baseUrl: string, factory: ToonFactory, signal?: AbortSignal): Promise<CharacterKit> {
-  const loader = new GLTFLoader();
-  loader.setMeshoptDecoder(MeshoptDecoder);
+  const loader = await createGlbLoader();
   const [base, anims, layoutRes] = await Promise.all([
-    loader.loadAsync(`${baseUrl}chars_base.glb`),
-    loader.loadAsync(`${baseUrl}anims.glb`),
+    loader.load(baseUrl, 'chars_base.glb'),
+    loader.load(baseUrl, 'anims.glb'),
     fetch(`${baseUrl}chars_layout.json`, { signal }),
   ]);
   if (!layoutRes.ok) throw new Error(`chars_layout.json: HTTP ${layoutRes.status}`);
