@@ -31,7 +31,7 @@ export const PALETTE = {
 } as const;
 
 /** Names of the glTF materials written by tools/blender/common.py make_materials(). */
-export const MATERIAL_NAMES = ['M_atlas', 'M_signs', 'M_outline', 'M_glass', 'M_sail', 'M_glow', 'M_neon', 'M_photo'] as const;
+export const MATERIAL_NAMES = ['M_atlas', 'M_signs', 'M_outline', 'M_glass', 'M_sail', 'M_glow', 'M_neon', 'M_photo', 'M_decal'] as const;
 export type SceneMaterialName = (typeof MATERIAL_NAMES)[number];
 
 /** A 3-step gradient map (shadow, mid, light) for MeshToonMaterial. */
@@ -103,7 +103,19 @@ export function createToonFactory(): ToonFactory {
       case 'M_glass':
         return new MeshToonMaterial({ color: new Color(PALETTE.jade).lerp(new Color(PALETTE.cream), 0.75), gradientMap, transparent: true, opacity: 0.35, depthWrite: false });
       case 'M_sail':
-        return new MeshToonMaterial({ color: new Color(PALETTE.cream), gradientMap, transparent: true, opacity: 0.42, depthWrite: false, side: DoubleSide });
+        // Shade sail: Saigon-red tinted fabric, partly translucent so the tables below stay readable.
+        return new MeshToonMaterial({ color: new Color(PALETTE.saigonRed).lerp(new Color(PALETTE.cream), 0.35), gradientMap, transparent: true, opacity: 0.55, depthWrite: false, side: DoubleSide });
+      case 'M_decal': {
+        // Painted ground lettering: RGBA atlas, alpha-tested so it never sorts against the lane asphalt.
+        const tex = mapOf(source);
+        if (tex) {
+          tex.colorSpace = SRGBColorSpace;
+          tex.minFilter = LinearFilter;
+          tex.generateMipmaps = false;
+          tex.needsUpdate = true;
+        }
+        return new MeshToonMaterial({ map: tex, gradientMap, alphaTest: 0.5, transparent: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+      }
       case 'M_glow': {
         const m = new MeshBasicMaterial({ color: glowBase.clone().multiplyScalar(0.85) });
         glowMaterials.push(m);

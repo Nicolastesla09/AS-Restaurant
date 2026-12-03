@@ -1,6 +1,7 @@
 """The restaurant lot (plan 3.4): patio, lane, parking, street furniture, lights, markers, nav source."""
 import math
 
+import drivethru as DT
 import props as PR
 import streets as ST
 from common import bezier_points, fillet, resample, face_deg_to_vec
@@ -62,35 +63,16 @@ def build(kit, ctx, L):
     for i in range(n):
         kit.spot(f'SPOT_parking_{i + 1}', (sx0 + (i + 0.5) * sw, sy0 + sd / 2, 0.12), face=0)
 
-    # ------------------------------------------------------------------ drive-thru lane
+    # ------------------------------------------------------------------ drive-thru lane (see drivethru.py)
     ln = L['lane']
     pts = fillet([(p[0], p[1], 0) for p in ln['pts']], ln['corner_radius'], 10)
-    pts2 = [(p[0], p[1]) for p in pts]
-    g.ribbon(pts2, ln['width'], 0.0, 0.135, 'ink:3')
-    for s in (-1, 1):
-        g.ribbon(ST.offset_polyline(pts2, s * (ln['width'] / 2 - 0.2)), 0.14, 0.0, 0.15, 'cream:3')
-    lane_pts = [(p[0], p[1], 0.135) for p in resample([(p[0], p[1], 0.135) for p in pts], 0.25)]
     kit.path('PATH_lane', [(p[0], p[1], 0.135) for p in pts])
     lx = ln['pts'][1][0]
     oy, wyy = ln['order_y'], ln['window_y']
-    # stop bar at the order point and chevrons
-    g.bbox(lx - ln['width'] / 2 + 0.3, oy - 3.2, 0.135, lx + ln['width'] / 2 - 0.3, oy - 3.0, 0.155, 'cream:4')
     kit.spot('SPOT_order_point', (lx, oy, 0.135), face=0, hint='car stops here, speaker post to the west')
     kit.spot('SPOT_window_car', (lx, wyy, 0.135), face=0, hint='car stops here for pickup')
-    # speaker post and menu board at the order point
+    DT.build(kit, ctx, L, g, lotp, lotsign, kit.mb('SM_lane_curbs', outline=0.04, ao=True), kit.mb('SM_lane_paint'), kit.mb('SM_lane_decals', mat='decal'), glow_l)
     mb_ = L['menuboard']['pos']
-    ang = 33.5
-    lotp.push((mb_[0], mb_[1], 0), ang)
-    lotp.bbox(-0.7, -0.12, 0.0, 0.7, 0.14, 0.18, 'ink:3', bevel=0.04)
-    for sxp in (-0.6, 0.6):
-        lotp.bbox(sxp - 0.07, -0.08, 0.18, sxp + 0.07, 0.1, 2.9, 'ink:4')
-    lotp.bbox(-0.9, -0.1, 0.55, 0.9, 0.12, 2.95, 'wood:3', bevel=0.06)
-    lotp.bbox(-0.45, -0.3, 1.0, 0.45, -0.1, 1.25, 'ink:4', bevel=0.04)  # speaker box
-    lotp.cyl(0.14, 0.04, 'ink:6', seg=8, at=(0, -0.31, 1.12))
-    lotsign.push((mb_[0], mb_[1], 0), ang)
-    lotsign.quad((-0.8, -0.115, 0.72), (0.8, -0.115, 0.72), (0.8, -0.115, 2.88), (-0.8, -0.115, 2.88), {'rect': sign_uv_rect('menuboard')})
-    lotsign.pop()
-    lotp.pop()
     kit.spot('SPOT_menuboard', (mb_[0], mb_[1] - 0.6, 0.0), face=270 - 0, hint='drive-thru menu board; the car at SPOT_order_point reads it')
 
     # ------------------------------------------------------------------ patio furniture
@@ -115,12 +97,22 @@ def build(kit, ctx, L):
     # bougainvillea pots (Saigon-red tints, not magenta)
     for (bx, by) in L.get('bougainvillea_pots', []):
         PR.pot_plant(lotp, bx, by, 0.34, 'red:6', 'sag:3', 0.55)
-    # shade sail on four poles (translucent) and misting line
+    # shade sail on four poles: tinted, partly translucent fabric over the empty east end of the patio, with tension lines
     s0 = patio['sail']
     for (x, y, z) in s0:
         lotp.cyl(0.09, z, 'ink:4', seg=6, at=(x, y, 0.08))
-    sail.poly([(s0[0][0], s0[0][1], s0[0][2]), (s0[3][0], s0[3][1], s0[3][2]), (s0[2][0], s0[2][1], s0[2][2]), (s0[1][0], s0[1][1], s0[1][2])], 'cream:3')
-    sail.poly([(s0[0][0], s0[0][1], s0[0][2] - 0.01), (s0[1][0], s0[1][1], s0[1][2] - 0.01), (s0[2][0], s0[2][1], s0[2][2] - 0.01), (s0[3][0], s0[3][1], s0[3][2] - 0.01)], 'cream:3')
+        lotp.sphere(0.12, 'lantern:3', at=(x, y, z + 0.05), seg=6, rings=3)  # ring bolt on top of each pole
+    order = [s0[0], s0[1], s0[2], s0[3]]
+    top_q = [tuple(p) for p in order]
+    sail.poly(top_q, 'red:4')
+    sail.poly([(p[0], p[1], p[2] - 0.012) for p in reversed(order)], 'red:4')
+    cx = sum(p[0] for p in s0) / 4
+    cy_ = sum(p[1] for p in s0) / 4
+    # tension cables: each corner to the pole top, plus a hem of cable around the edge and two seams
+    for a, b in zip(order, order[1:] + order[:1]):
+        lotp.rod((a[0], a[1], a[2] + 0.03), (b[0], b[1], b[2] + 0.03), 0.028, 'ink:5', 4)
+    for a, b in ((order[0], order[2]), (order[1], order[3])):
+        lotp.rod((a[0], a[1], a[2] + 0.025), (b[0], b[1], b[2] + 0.025), 0.016, 'ink:6', 4)
     my = patio['mist_y']
     for xx in (px0 - 0.2, (px0 + px1) / 2 - 3, px1 - 0.4):
         lotp.cyl(0.06, 2.8, 'ink:5', seg=6, at=(xx, my, 0.08))

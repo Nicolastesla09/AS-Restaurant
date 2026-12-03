@@ -2,10 +2,14 @@
 
     python3 -I tools/blender/preview.py OUT_DIR [--presets center,kitchen,lane] [--times noon,dusk] [--samples 24] [--size 960x640]
 
-The camera mirrors src/diorama/camera.ts: orthographic, pitch 50 degrees, yaw 0, framed from marker bounds.
+The camera is the app camera (src/diorama/camera.ts): orthographic, pitch 50 degrees above the ground, yaw 0, framed with the
+same preset rules (center / kitchen / lane) from public/models/spots.json + paths.json. `top` (straight down) is an optional extra.
+Extras: --zoom N and --at SPOT_name for close-ups (the app zoom range is 0.7x-2.5x).
 The toon shading of the app is not reproduced here; this checks composition, colour, density and silhouettes.
 """
+import json
 import math
+import re
 import sys
 from pathlib import Path
 
@@ -17,71 +21,87 @@ import build_corner as BC  # noqa: E402
 import palette as P  # noqa: E402
 import common as C  # noqa: E402
 
-PITCH = 50.0
+PITCH = 50.0  # plan 2.6 / src/diorama/camera.ts CAMERA_PITCH_DEG: elevation of the camera above the ground
+MODELS = Path(__file__).resolve().parents[2] / 'public' / 'models'
+
+# Preset rules copied from src/diorama/camera.ts (RULES, KITCHEN_SPOTS, CENTER_EXCLUDE, laneStretch, presetBounds, fitBounds).
+# Everything is read from public/models/spots.json and paths.json, i.e. the same data the app uses (three space: x east, y up, z south).
+RULES = {'center': ((4, 4, 4, 4), 4.0), 'kitchen': ((3, 2.2, 2.2, 3.2), 3.6), 'lane': ((3, 3, 3, 3), 2.0)}  # pad: west, east, south, north
+KITCHEN_SPOTS = ['SPOT_burner_1', 'SPOT_burner_2', 'SPOT_grill', 'SPOT_banhmi_board', 'SPOT_rolls', 'SPOT_drinks', 'SPOT_pack', 'SPOT_window', 'SPOT_counter_staff']
+LANE_BEFORE_ORDER_M, LANE_AFTER_WINDOW_M = 30, 10
 
 
-def markers(prefixes):
-    return [o for o in bpy.data.objects if o.type == 'EMPTY' and o.name.startswith(prefixes)]
+def load_data():
+    spots = json.loads((MODELS / 'spots.json').read_text())['spots']
+    paths = json.loads((MODELS / 'paths.json').read_text())['paths']
+    return spots, paths
 
 
-def bounds_from(points, pad, ztop):
-    xs = [p[0] for p in points]
-    ys = [p[1] for p in points]
-    return (min(xs) - pad, min(ys) - pad, max(xs) + pad, max(ys) + pad, ztop)
+def lane_stretch(lane, order, window):
+    pts = lane['points']
+    arc = [0.0]
+    for a, b in zip(pts, pts[1:]):
+        arc.append(arc[-1] + math.dist(a, b))
+
+    def nearest(p):
+        return min(range(len(pts)), key=lambda i: math.hypot(pts[i][0] - p[0], pts[i][2] - p[2]))
+    so, sw = arc[nearest(order)], arc[nearest(window)]
+    return [p for p, s_ in zip(pts, arc) if so - LANE_BEFORE_ORDER_M <= s_ <= sw + LANE_AFTER_WINDOW_M]
 
 
-def preset_bounds(name):
-    def loc(n):
-        return tuple(bpy.data.objects[n].location)
+def preset_bounds(name, spots, paths):
+    """Returns (minX, maxX, minZ, maxZ, height) in three space, exactly like presetBounds() in camera.ts."""
+    get = lambda n: spots[n]['pos'] if n in spots else None  # noqa: E731
+    lane = paths.get('PATH_lane')
+    order, win = get('SPOT_order_point'), get('SPOT_window_car')
+    stretch = lane_stretch(lane, order, win) if lane and order and win else []
+    pts = []
     if name == 'center':
-        pts = [tuple(o.location) for o in markers(('SPOT_', 'SEAT_')) if not o.name.startswith(('SPOT_spawn', 'SPOT_offstage', 'SPOT_roof'))]
-        curve = bpy.data.objects['PATH_lane']
-        pts += [tuple(p.co.xyz) for p in curve.data.splines[0].points if p.co.y < 30 and p.co.y > -36 and p.co.x > -30]
-        return bounds_from(pts, 4.0, 4.0)
-    if name == 'kitchen':
-        names = ['SPOT_burner_1', 'SPOT_burner_2', 'SPOT_grill', 'SPOT_banhmi_board', 'SPOT_rolls', 'SPOT_drinks', 'SPOT_pack', 'SPOT_window', 'SPOT_counter_staff']
-        pts = [loc(n) for n in names]
-        pts.append((pts[0][0] - 1.5, 16.8, 0))
-        return bounds_from(pts, 2.2, 3.6)
-    if name == 'lane':
-        # Rule shared with camera.ts: PATH_lane points from 30 m before the order point to 10 m past the window,
-        # plus SPOT_order_point, SPOT_window_car and SPOT_menuboard.
-        # exported polyline (resampled), converted from three (x, y up, -y) back to Blender coordinates
-        import json
-        data = json.loads((Path(__file__).resolve().parents[2] / 'public/models/paths.json').read_text())
-        path = [(x, -z, y) for x, y, z in data['paths']['PATH_lane']['points']]
-        arc = [0.0]
-        for a, b in zip(path, path[1:]):
-            arc.append(arc[-1] + math.dist(a[:2], b[:2]))
-
-        def s_of(pt):
-            return arc[min(range(len(path)), key=lambda i: math.dist(path[i][:2], pt[:2]))]
-        so, sw = s_of(loc('SPOT_order_point')), s_of(loc('SPOT_window_car'))
-        pts = [p for p, s_ in zip(path, arc) if so - 30 <= s_ <= sw + 10]
-        pts += [loc('SPOT_order_point'), loc('SPOT_window_car'), loc('SPOT_menuboard')]
-        return bounds_from(pts, 3.0, 2.0)
-    raise ValueError(name)
+        for n, sp in spots.items():
+            if not re.match(r'^SPOT_(spawn_|offstage|roof)', n):
+                pts.append(sp['pos'])
+        pts += stretch
+    elif name == 'kitchen':
+        pts += [get(n) for n in KITCHEN_SPOTS if get(n)]
+    else:
+        pts += stretch
+        pts += [get(n) for n in ('SPOT_order_point', 'SPOT_window_car', 'SPOT_menuboard') if get(n)]
+    pad, height = RULES[name]
+    xs, zs = [p[0] for p in pts], [p[2] for p in pts]
+    return (min(xs) - pad[0], max(xs) + pad[1], min(zs) - pad[3], max(zs) + pad[2], height)
 
 
-def make_camera(bounds, aspect):
-    x0, y0, x1, y1, zt = bounds
-    s, c = math.sin(math.radians(PITCH)), math.cos(math.radians(PITCH))
-    corners = [(x, y, z) for x in (x0, x1) for y in (y0, y1) for z in (0, zt)]
-    sx = [p[0] for p in corners]
-    sy = [p[1] * s + p[2] * c for p in corners]
-    cx, cy = (min(sx) + max(sx)) / 2, (min(sy) + max(sy)) / 2
-    hw, hh = (max(sx) - min(sx)) / 2, (max(sy) - min(sy)) / 2
-    half_h = max(hh, hw / aspect)
-    target = Vector((cx, cy / s, 0))
-    d = Vector((0, math.cos(math.radians(PITCH)), -math.sin(math.radians(PITCH))))
+def fit_bounds(b, aspect, pitch=PITCH):
+    """fitBounds() from camera.ts: returns (x, z, halfH) of the screen centre on the ground and half the frustum height."""
+    s, c = math.sin(math.radians(pitch)), math.cos(math.radians(pitch))
+    min_x, max_x, min_z, max_z, h = b
+    us, vs = [], []
+    for x in (min_x, max_x):
+        for z in (min_z, max_z):
+            for y in (0, h):
+                us.append(x)
+                vs.append(y * c + -z * s)
+    half_w, half_v = (max(us) - min(us)) / 2, (max(vs) - min(vs)) / 2
+    cv = (min(vs) + max(vs)) / 2
+    return ((min(us) + max(us)) / 2, -cv / s, max(half_v, half_w / aspect))
+
+
+def make_camera(fit, aspect, zoom=1.0, at=None, top=False):
+    x, z, half_h = fit
+    if at is not None:
+        x, z = at[0], at[2]
+    half_h = half_h / zoom
+    pitch = 90.0 if top else PITCH
+    target = Vector((x, -z, 0))  # three (x, z) -> Blender (x, -z)
     cam = bpy.data.cameras.new('cam')
     cam.type = 'ORTHO'
     cam.ortho_scale = 2 * half_h * aspect
-    cam.clip_start, cam.clip_end = 1.0, 600.0
+    cam.clip_start, cam.clip_end = 1.0, 900.0
     ob = bpy.data.objects.new('cam', cam)
     bpy.context.scene.collection.objects.link(ob)
-    ob.location = target - d * 200
-    ob.rotation_euler = (math.radians(90 - PITCH), 0, 0)
+    d = Vector((0, -math.cos(math.radians(pitch)), math.sin(math.radians(pitch))))  # towards the camera, south and up
+    ob.location = target + d * 300
+    ob.rotation_euler = (math.radians(90 - pitch), 0, 0)
     bpy.context.scene.camera = ob
     return ob
 
@@ -163,8 +183,9 @@ def setup_world(time, sc):
     sun.angle = math.radians(4)
 
 
-def render(out_dir, presets, times, samples, size):
+def render(out_dir, presets, times, samples, size, zoom=1.0, at=None):
     w, h = size
+    spots, paths = load_data()
     for time in times:
         for preset in presets:
             kit, ctx = BC.build(save=False)
@@ -181,18 +202,20 @@ def render(out_dir, presets, times, samples, size):
             sc.view_settings.look = 'None'
             sc.cycles.max_bounces = 3
             setup_world(time, sc)
-            make_camera(preset_bounds(preset), w / h)
+            top = preset == 'top'
+            base = 'center' if top else preset
+            fit = fit_bounds(preset_bounds(base, spots, paths), w / h)
+            make_camera(fit, w / h, zoom, spots[at]['pos'] if at else None, top)
             # hide non-render helpers
             for ob in bpy.data.objects:
                 if ob.get('hidden'):
                     ob.hide_render = True
-            for name in ('SM_roof_cutaway',) if preset == 'kitchen' else ():
-                bpy.data.objects[name].hide_render = True
             if preset == 'kitchen':
-                for name in ('SM_frontwall_cutaway', 'SM_frontwall_glass', 'SM_awning', 'SM_glow_awning'):
+                for name in ('SM_roof_cutaway', 'SM_frontwall_cutaway', 'SM_frontwall_glass', 'SM_awning', 'SM_glow_awning'):
                     if name in bpy.data.objects:
                         bpy.data.objects[name].hide_render = True
-            sc.render.filepath = str(Path(out_dir) / f'{preset}_{time}.png')
+            tag = f'{preset}_{time}' + (f'_{at}' if at else '') + (f'_x{zoom:g}' if zoom != 1.0 else '')
+            sc.render.filepath = str(Path(out_dir) / f'{tag}.png')
             bpy.ops.render.render(write_still=True)
             print('[preview] wrote', sc.render.filepath)
 
@@ -204,5 +227,7 @@ if __name__ == '__main__':
     times = argv[argv.index('--times') + 1].split(',') if '--times' in argv else ['noon', 'dusk']
     samples = int(argv[argv.index('--samples') + 1]) if '--samples' in argv else 24
     size = tuple(int(v) for v in argv[argv.index('--size') + 1].split('x')) if '--size' in argv else (960, 640)
+    zoom = float(argv[argv.index('--zoom') + 1]) if '--zoom' in argv else 1.0
+    at = argv[argv.index('--at') + 1] if '--at' in argv else None
     Path(out).mkdir(parents=True, exist_ok=True)
-    render(out, presets, times, samples, size)
+    render(out, presets, times, samples, size, zoom, at)

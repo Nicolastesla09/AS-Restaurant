@@ -63,6 +63,7 @@ export function checkData(paths: PathsFile, spots: SpotsFile, req: RequiredNames
 }
 
 const NO_SHADOW = new Set(['M_outline', 'M_glass', 'M_sail', 'M_glow', 'M_neon', 'M_photo']);
+const RECEIVE_ONLY = new Set(['M_signs', 'M_decal']);
 
 /** Replaces every material below `root` by the shared toon material and sets shadow flags. */
 export function toonify(root: Object3D, factory: ToonFactory): void {
@@ -76,7 +77,7 @@ export function toonify(root: Object3D, factory: ToonFactory): void {
     mesh.material = Array.isArray(src) ? src.map(swap) : swap(src);
     const solid = names.length > 0 && names.every((n) => !NO_SHADOW.has(n));
     mesh.castShadow = solid;
-    mesh.receiveShadow = solid || names.includes('M_signs');
+    mesh.receiveShadow = solid || names.some((n) => RECEIVE_ONLY.has(n));
   });
 }
 

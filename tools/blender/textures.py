@@ -33,6 +33,19 @@ SIGN_RECTS = {
     'wallmenu': (0, 576, 384, 256),
     'calendar': (896, 320, 128, 160),
     'brb': (384, 704, 256, 96),
+    'pickup': (640, 704, 256, 96),
+    'enter': (0, 832, 256, 96),
+    'exit': (256, 832, 256, 96),
+    'speaker': (512, 832, 256, 96),
+}
+
+# Painted ground lettering (RGBA, transparent background; material M_decal in the app uses alphaTest).
+DECAL_W, DECAL_H = 1024, 512
+DECAL_RECTS = {
+    'drivethru': (0, 0, 1024, 200),
+    'order': (0, 208, 512, 128),
+    'pickup': (512, 208, 512, 128),
+    'thanks': (0, 344, 1024, 128),
 }
 
 FONT_DIRS = ['/usr/share/fonts/truetype/dejavu']
@@ -55,6 +68,11 @@ def sign_uv_rect(name):
     """(u0, v0, u1, v1) in Blender UV space (v up), inset by one pixel against bleeding."""
     x, y, w, h = SIGN_RECTS[name]
     return ((x + 1) / SIGN_W, 1 - (y + h - 1) / SIGN_H, (x + w - 1) / SIGN_W, 1 - (y + 1) / SIGN_H)
+
+
+def decal_uv_rect(name):
+    x, y, w, h = DECAL_RECTS[name]
+    return ((x + 1) / DECAL_W, 1 - (y + h - 1) / DECAL_H, (x + w - 1) / DECAL_W, 1 - (y + 1) / DECAL_H)
 
 
 def make_palette():
@@ -266,6 +284,62 @@ def sign_brb(sc=2):
     return img.resize(SIGN_RECTS['brb'][2:], Image.LANCZOS)
 
 
+def sign_arrow_board(key, text, sub, bg, fg, right=True, sc=2):
+    w, h = SIGN_RECTS[key][2] * sc, SIGN_RECTS[key][3] * sc
+    img = Image.new('RGB', (w, h), rgb(bg))
+    d = ImageDraw.Draw(img)
+    d.rectangle([5 * sc, 5 * sc, w - 5 * sc, h - 5 * sc], outline=rgb(fg, 5), width=3 * sc)
+    f = fit_font(d, text, w - 120 * sc, 46 * sc)
+    centered_text(d, (0, 4 * sc, w - 60 * sc, h - 26 * sc), text, f, rgb(fg))
+    if sub:
+        f2 = fit_font(d, sub, w - 110 * sc, 18 * sc, False)
+        centered_text(d, (0, h - 34 * sc, w - 60 * sc, h - 6 * sc), sub, f2, rgb(fg, 5))
+    ax = w - 36 * sc
+    cy = h // 2
+    s_ = 1 if right else -1
+    d.polygon([(ax + 22 * sc * s_, cy), (ax - 4 * sc * s_, cy - 26 * sc), (ax - 4 * sc * s_, cy + 26 * sc)], fill=rgb('lantern'))
+    return img.resize(SIGN_RECTS[key][2:], Image.LANCZOS)
+
+
+def sign_pickup(sc=2):
+    w, h = SIGN_RECTS['pickup'][2] * sc, SIGN_RECTS['pickup'][3] * sc
+    img = Image.new('RGB', (w, h), rgb('jade'))
+    d = ImageDraw.Draw(img)
+    d.rectangle([5 * sc, 5 * sc, w - 5 * sc, h - 5 * sc], outline=rgb('cream', 5), width=3 * sc)
+    f = fit_font(d, 'PICK UP', w - 40 * sc, 48 * sc)
+    centered_text(d, (0, 2 * sc, w, h - 28 * sc), 'PICK UP', f, rgb('cream'))
+    f2 = fit_font(d, 'Nhận món', w - 80 * sc, 20 * sc, False)
+    centered_text(d, (0, h - 36 * sc, w, h - 6 * sc), 'Nhận món', f2, rgb('lantern'))
+    return img.resize(SIGN_RECTS['pickup'][2:], Image.LANCZOS)
+
+
+def sign_speaker(sc=2):
+    w, h = SIGN_RECTS['speaker'][2] * sc, SIGN_RECTS['speaker'][3] * sc
+    img = Image.new('RGB', (w, h), rgb('red'))
+    d = ImageDraw.Draw(img)
+    d.rectangle([5 * sc, 5 * sc, w - 5 * sc, h - 5 * sc], outline=rgb('cream', 5), width=3 * sc)
+    f = fit_font(d, 'ORDER HERE', w - 40 * sc, 46 * sc)
+    centered_text(d, (0, 2 * sc, w, h - 28 * sc), 'ORDER HERE', f, rgb('cream'))
+    f2 = fit_font(d, 'Gọi món tại đây', w - 80 * sc, 20 * sc, False)
+    centered_text(d, (0, h - 36 * sc, w, h - 6 * sc), 'Gọi món tại đây', f2, rgb('lantern'))
+    return img.resize(SIGN_RECTS['speaker'][2:], Image.LANCZOS)
+
+
+def make_decals():
+    img = Image.new('RGBA', (DECAL_W, DECAL_H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    cream = rgb('cream', 3) + (255,)
+    lantern = rgb('lantern') + (255,)
+    for key, text, col, sub in (('drivethru', 'DRIVE-THRU', cream, None), ('order', 'ORDER HERE', lantern, None),
+                                ('pickup', 'PICK UP', cream, None), ('thanks', 'CẢM ƠN · THANK YOU', lantern, None)):
+        x, y, w, h = DECAL_RECTS[key]
+        f = fit_font(d, text, w - 24, h - 16)
+        bb = d.textbbox((0, 0), text, font=f)
+        tw, th = bb[2] - bb[0], bb[3] - bb[1]
+        d.text((x + (w - tw) / 2 - bb[0], y + (h - th) / 2 - bb[1]), text, font=f, fill=col)
+    return img
+
+
 def make_signs():
     atlas = Image.new('RGB', (SIGN_W, SIGN_H), rgb('cream', 6))
     parts = {
@@ -280,6 +354,10 @@ def make_signs():
         'wallmenu': sign_wallmenu(),
         'calendar': sign_calendar(),
         'brb': sign_brb(),
+        'pickup': sign_pickup(),
+        'enter': sign_arrow_board('enter', 'DRIVE-THRU', 'Vào đây · Enter', 'jade', 'cream'),
+        'exit': sign_arrow_board('exit', 'EXIT', 'Ra · Thank you', 'red', 'cream'),
+        'speaker': sign_speaker(),
     }
     for k, im in parts.items():
         x, y, w, h = SIGN_RECTS[k]
@@ -302,6 +380,8 @@ def generate():
     make_palette().save(OUT / 'palette.png')
     make_signs().save(OUT / 'signs.png')
     make_neon().save(OUT / 'neon.png')
+    make_decals().save(OUT / 'decals.png')
+    (OUT / 'decals.json').write_text(json.dumps({k: list(v) for k, v in DECAL_RECTS.items()}, indent=1))
     (OUT / 'signs.json').write_text(json.dumps({k: list(v) for k, v in SIGN_RECTS.items()}, indent=1))
     return OUT
 

@@ -41,6 +41,7 @@ def build(kit, L):
     glass = kit.mb('SM_frontwall_glass', mat='glass', file='restaurant', extras={'cutaway': 'frontwall'})
     awning = kit.mb('SM_awning', outline=0.06, file='restaurant', extras={'cutaway': 'frontwall'})
     glow_aw = kit.mb('SM_glow_awning', mat='glow', file='restaurant', extras={'cutaway': 'frontwall'})
+    glow_win = kit.mb('SM_glow_window', mat='glow', file='restaurant')
     roof = kit.mb('SM_roof_cutaway', outline=0.10, file='restaurant')
     floor = kit.mb('SM_floor_interior', file='restaurant', ao=True)
     stations = kit.mb('SM_kitchen_stations', outline=0.05, file='restaurant', ao=True)
@@ -79,7 +80,31 @@ def build(kit, L):
     body.bbox(rx1 - T - 0.02, wy0 - 0.12, 1.0, rx1 + 0.04, wy1 + 0.12, 1.1, 'jade:3', bevel=0.02)
     body.bbox(rx1 - T - 0.02, wy0 - 0.12, 2.65, rx1 + 0.04, wy1 + 0.12, 2.75, 'jade:3', bevel=0.02)
     body.bbox(rx1 - 0.2, wy0 - 0.12, 1.1, rx1 + 0.5, wy1 + 0.12, 1.2, 'wood:4', bevel=0.03)  # outside shelf
-    body.bbox(rx1 - 0.3, wy0 - 0.15, 2.75, rx1 + 0.55, wy1 + 0.15, 2.95, 'red:3', bevel=0.03)  # small window canopy
+    # pickup window: striped canopy that reaches over the lane edge, jade sliding sash, flag sign facing the camera
+    ca_y0, ca_y1 = wy0 - 0.5, wy1 + 0.5
+    nst = 8
+    stw = (ca_y1 - ca_y0) / nst
+    reach = 1.35
+    for k in range(nst):
+        y = ca_y0 + k * stw
+        awn = 'red:3' if k % 2 == 0 else 'cream:4'
+        body.push((rx1 - 0.05, y, 3.0), roll=0, pitch=0)
+        body.bbox(0, 0, 0.0, reach, stw, 0.07, awn, bevel=0.015)
+        body.bbox(reach - 0.06, 0, -0.30, reach + 0.02, stw, 0.0, awn)  # valance
+        body.pop()
+    for yy in (ca_y0 + 0.1, ca_y1 - 0.1):
+        body.rod((rx1 - 0.05, yy, 2.55), (rx1 + reach - 0.05, yy, 3.0), 0.04, 'ink:4', 5)
+    body.bbox(rx1 + reach - 0.2, ca_y0, 2.62, rx1 + reach - 0.12, ca_y1, 2.68, 'ink:4')  # front rail with the string of lights
+    for k in range(5):
+        PR.bulb(glow_win, rx1 + reach - 0.14, ca_y0 + 0.5 + k * (ca_y1 - ca_y0 - 1.0) / 4, 2.56, 0.08)
+    # sliding sash, half open
+    body.bbox(rx1 - 0.06, wy0, 1.1, rx1 - 0.02, (wy0 + wy1) / 2 + 0.2, 2.65, 'jade:3')
+    glass.bbox(rx1 - 0.05, wy0 + 0.1, 1.2, rx1 - 0.03, (wy0 + wy1) / 2 + 0.1, 2.55, 'jade:7')
+    flag = kit.mb('SM_window_flag', mat='signs', file='restaurant')
+    fl_x0, fl_x1 = rx1 + 0.15, rx1 + 1.75
+    body.bbox(fl_x0 - 0.05, wy1 + 0.35, 3.3, fl_x1 + 0.05, wy1 + 0.43, 4.28, 'wood:3', bevel=0.04)
+    body.rod((rx1, wy1 + 0.39, 3.55), (fl_x0, wy1 + 0.39, 3.55), 0.04, 'ink:4', 5)
+    flag.quad((fl_x0, wy1 + 0.34, 3.36), (fl_x1, wy1 + 0.34, 3.36), (fl_x1, wy1 + 0.34, 4.22), (fl_x0, wy1 + 0.34, 4.22), {'rect': sign_uv_rect('pickup')})
     # corner pilasters
     for cx in (rx0, rx1 - 0.35):
         body.bbox(cx - 0.05, ry1 - 0.35, 0.5, cx + 0.4, ry1 + 0.05, H + 0.05, 'adobe:4', bevel=0.05)

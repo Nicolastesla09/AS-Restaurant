@@ -428,6 +428,30 @@
     -1.0
    ]
   },
+  "SPOT_lane_entry_sign": {
+   "pos": [
+    15.2,
+    0.0,
+    25.4
+   ],
+   "rotY": -3.14159,
+   "facing": [
+    -0.0,
+    -1.0
+   ]
+  },
+  "SPOT_lane_exit_sign": {
+   "pos": [
+    -36.5,
+    0.0,
+    -24.4
+   ],
+   "rotY": -3.14159,
+   "facing": [
+    -0.0,
+    -1.0
+   ]
+  },
   "SPOT_mailbox": {
    "pos": [
     3.4,
@@ -443,9 +467,9 @@
   },
   "SPOT_menuboard": {
    "pos": [
-    8.7,
+    8.35,
     0.0,
-    -0.3
+    -0.5
    ],
    "rotY": 1.5708,
    "facing": [
@@ -714,6 +738,19 @@
     1.0,
     0.0
    ]
+  },
+  "SPOT_speaker": {
+   "pos": [
+    8.85,
+    0.0,
+    -1.0
+   ],
+   "rotY": 1.5708,
+   "facing": [
+    1.0,
+    0.0
+   ],
+   "hint": "speaker pedestal west of the order point"
   },
   "SPOT_stop": {
    "pos": [

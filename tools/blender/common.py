@@ -72,11 +72,16 @@ def make_materials():
     bsdf.inputs['Alpha'].default_value = 0.35
     mats['glass'] = m
 
-    # Shade sail: translucent cream
+    # Shade sail: Saigon-red tinted fabric, partly translucent so the tables under it still read
     m, bsdf = principled('M_sail')
-    bsdf.inputs['Base Color'].default_value = _lin(P.tint('cream', 3))
-    bsdf.inputs['Alpha'].default_value = 0.42
+    bsdf.inputs['Base Color'].default_value = _lin(P.tint('red', 4))
+    bsdf.inputs['Alpha'].default_value = 0.5
     mats['sail'] = m
+
+    # Painted ground lettering: RGBA decal atlas (alpha-tested in the app)
+    m, bsdf, im = textured('M_decal', tex / 'decals.png', False)
+    m.node_tree.links.new(im.outputs['Alpha'], bsdf.inputs['Alpha'])
+    mats['decal'] = m
 
     # Night-light glow bulbs: lantern colour, emissive (the app scales emissiveIntensity by time of day)
     m, bsdf = principled('M_glow')
@@ -96,7 +101,7 @@ def make_materials():
     bsdf.inputs['Base Color'].default_value = _lin(P.tint('cream', 3))
     mats['photo'] = m
     for key, mat in mats.items():
-        mat.use_backface_culling = key not in ('sail', 'glass')  # glTF doubleSided = False keeps inverted-hull outlines working
+        mat.use_backface_culling = key not in ('sail', 'glass', 'decal')  # glTF doubleSided = False keeps inverted-hull outlines working
     return mats
 
 
