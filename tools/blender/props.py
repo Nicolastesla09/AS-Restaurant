@@ -250,3 +250,97 @@ def bell(mb, x, y, z):
 def barrel_cactus_pot(mb, x, y, z):
     mb.cyl(0.15, 0.15, 'terra:3', seg=7, at=(x, y, z), r2=0.12)
     mb.sphere(0.13, 'sag:4', at=(x, y, z + 0.25), seg=7, rings=4)
+
+
+# ----------------------------------------------------------------------------- dining room (M12, v5 6.4)
+# Low-poly on purpose (v5 6.4 budget: restaurant.glb <= +15k triangles, and every outlined mesh is drawn twice): no bevels on
+# furniture, 4-6 sided cylinders, chopsticks as thin 3-sided rods.
+def dining_chair(mb, x, y, yaw, z=0.0, wood='wood:3', seat='terra:3'):
+    """Cafe chair with a back. Same local frame as stool_chair (back on local +Y, away from the table)."""
+    mb.push((x, y, z), yaw)
+    mb.bbox(-0.30, -0.30, 0.46, 0.30, 0.30, 0.55, seat)
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            mb.bbox(sx * 0.25 - 0.035, sy * 0.25 - 0.035, 0, sx * 0.25 + 0.035, sy * 0.25 + 0.035, 0.46, wood)
+    mb.bbox(-0.30, 0.25, 0.55, 0.30, 0.31, 1.02, wood, top=seat)  # one solid back panel
+    mb.pop()
+
+
+def table_clutter(mb, x, y, z):
+    """Chopstick can, napkin holder and chili jar on a table top at height z."""
+    mb.cyl(0.1, 0.22, 'jade:3', seg=6, at=(x - 0.12, y + 0.08, z))
+    for k in range(3):
+        a = k * 2.1
+        mb.rod((x - 0.12 + math.cos(a) * 0.03, y + 0.08 + math.sin(a) * 0.03, z + 0.12), (x - 0.12 + math.cos(a) * 0.07, y + 0.08 + math.sin(a) * 0.07, z + 0.46 + (k % 2) * 0.04), 0.014, 'wood:5', 3)
+    mb.bbox(x + 0.08, y - 0.02, z, x + 0.22, y + 0.06, z + 0.16, 'jade:3')
+    mb.cyl(0.055, 0.12, 'red:3', seg=6, at=(x + 0.02, y - 0.2, z))
+
+
+def dining_table(mb, x, y, seats, z=0.0):
+    """Indoor table: round 2-top (diameter 0.8 m) or square 4-top (1.1 m) in wood:3 with jade trim, plus the table clutter.
+    Returns the chair seats [(x, y, yaw_deg_facing_table)] in a stable order (4-top: N, E, S, W; 2-top: E, W)."""
+    top_z = z + 0.78
+    mb.push((x, y, z))
+    if seats <= 2:
+        mb.cyl(0.05, 0.70, 'ink:3', seg=6)
+        mb.cyl(0.26, 0.04, 'ink:3', seg=8)
+        mb.cyl(0.40, 0.06, 'wood:3', seg=12, at=(0, 0, 0.72), top='wood:4')
+        mb.cyl(0.41, 0.025, 'jade:3', seg=12, at=(0, 0, 0.72))
+    else:
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                mb.bbox(sx * 0.46 - 0.04, sy * 0.46 - 0.04, 0, sx * 0.46 + 0.04, sy * 0.46 + 0.04, 0.72, 'wood:2')
+        mb.bbox(-0.55, -0.55, 0.72, 0.55, 0.55, 0.78, 'wood:3', top='wood:4')
+        mb.bbox(-0.57, -0.57, 0.72, 0.57, 0.57, 0.745, 'jade:3')
+    mb.pop()
+    table_clutter(mb, x, y, top_z)
+    out = []
+    spots = [(-0.86, 0.0), (0.86, 0.0)] if seats <= 2 else [(0.0, 1.0), (1.0, 0.0), (0.0, -1.0), (-1.0, 0.0)]
+    for sx, sy in spots[:max(seats, 1)]:
+        cx, cy = x + sx, y + sy
+        dining_chair(mb, cx, cy, math.degrees(math.atan2(sy, sx)) - 90, z=z)
+        out.append((cx, cy, math.degrees(math.atan2(-(x - cx), y - cy))))
+    return out
+
+
+def indoor_plant(mb, x, y, z=0.0, h=0.5, s=1.0):
+    mb.cyl(0.32 * s, h, 'terra:3', seg=7, at=(x, y, z), r2=0.26 * s, top='terra:2')
+    for k, (dx, dy, dz, r) in enumerate(((0, 0, 0.62, 0.36), (0.2, 0.1, 1.0, 0.27), (-0.18, -0.08, 0.92, 0.28))):
+        mb.sphere(r * s, 'sag:3' if k % 2 == 0 else 'sag:4', at=(x + dx * s, y + dy * s, z + h + dz * s), seg=6, rings=3)
+
+
+def high_chair(mb, x, y, yaw, z=0.0):
+    mb.push((x, y, z), yaw)
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            mb.bbox(sx * 0.22 - 0.03, sy * 0.2 - 0.03, 0, sx * 0.22 + 0.03, sy * 0.2 + 0.03, 0.55, 'wood:3')
+    mb.bbox(-0.26, -0.24, 0.55, 0.26, 0.24, 0.62, 'terra:3')
+    mb.bbox(-0.26, 0.2, 0.62, 0.26, 0.26, 1.0, 'wood:3')
+    mb.bbox(-0.30, -0.3, 0.84, 0.30, -0.24, 0.9, 'wood:4')  # tray
+    mb.pop()
+
+
+def water_dispenser(mb, x, y, z=0.0, yaw=0):
+    mb.push((x, y, z), yaw)
+    mb.bbox(-0.22, -0.2, 0, 0.22, 0.2, 0.9, 'cream:5', top='cream:6')
+    mb.cyl(0.17, 0.42, 'jade:7', seg=7, at=(0, 0, 0.9))
+    mb.cyl(0.04, 0.05, 'jade:3', seg=5, at=(0, -0.2, 0.7))
+    mb.pop()
+
+
+def host_stand(mb, x, y, yaw=0, z=0.0):
+    mb.push((x, y, z), yaw)
+    mb.bbox(-0.32, -0.25, 0, 0.32, 0.25, 0.98, 'wood:3', top='wood:4')
+    mb.bbox(-0.36, -0.29, 0.98, 0.36, 0.29, 1.04, 'wood:4')
+    mb.bbox(-0.2, -0.05, 1.04, 0.2, 0.15, 1.2, 'cream:6')  # reservation book
+    mb.pop()
+
+
+def coat_hook(mb, x, y, z, hat=True):
+    """Wall hook rail on a wall facing +X (rotate with MB.push for the other walls); x is the wall face."""
+    mb.bbox(x, y - 0.35, z, x + 0.05, y + 0.35, z + 0.1, 'wood:3')
+    for k in (-1, 0, 1):
+        mb.sphere(0.03, 'ink:4', at=(x + 0.1, y + k * 0.22, z + 0.05), seg=5, rings=2)
+    if hat:  # straw hat
+        mb.cyl(0.24, 0.03, 'adobe:3', seg=8, at=(x + 0.14, y, z - 0.18), scale=(0.5, 1, 1))
+        mb.cyl(0.12, 0.13, 'adobe:4', seg=6, at=(x + 0.12, y, z - 0.15), r2=0.1, scale=(0.6, 1, 1))

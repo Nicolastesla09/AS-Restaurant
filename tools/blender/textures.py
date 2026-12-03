@@ -19,7 +19,7 @@ import palette as P  # noqa: E402
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / 'assets' / 'build' / 'textures'
 
-SIGN_W = SIGN_H = 1024
+SIGN_W, SIGN_H = 1024, 1280
 # name -> (x, y, w, h) in pixels, origin top-left
 SIGN_RECTS = {
     'main': (0, 0, 512, 192),
@@ -37,6 +37,12 @@ SIGN_RECTS = {
     'enter': (0, 832, 256, 96),
     'exit': (256, 832, 256, 96),
     'speaker': (512, 832, 256, 96),
+    # M12 (v5 6.4): indoor menu board (4.3 m x 1 m), three framed prints, the Wi-Fi chalk sign
+    'menu_indoor': (0, 1024, 1024, 238),
+    'print_claypot': (896, 480, 128, 160),
+    'print_banhmi': (896, 640, 128, 160),
+    'print_phin': (768, 832, 128, 160),
+    'wifi': (896, 832, 128, 96),
 }
 
 # Painted ground lettering (RGBA, transparent background; material M_decal in the app uses alphaTest).
@@ -340,6 +346,117 @@ def make_decals():
     return img
 
 
+MENU_TS = ROOT / 'src' / 'data' / 'menuData.ts'
+RECIPES_JSON = ROOT / 'src' / 'content' / 'recipes.json'
+# the four dishes the shop cooks, in board order (ids from src/content/recipes.json; names and prices from src/data/menuData.ts)
+BOARD_SHORT = {'cn-thit-kho': 'Cơm niêu', 'bm-bbq-pork': 'Bánh mì', 'fav-goi-cuon': 'Gỏi cuốn', 'ref-ca-phe-sua-da': 'Cà phê sữa đá'}
+
+
+def menu_items():
+    """[(id, nameVi, nameEn, price)] for every dish of recipes.json, read from src/data/menuData.ts (never typed here)."""
+    import re
+    ts = MENU_TS.read_text(encoding='utf-8')
+    dishes = list(json.loads(RECIPES_JSON.read_text(encoding='utf-8'))['dishes'].keys())
+    out = []
+    for did in dishes:
+        m = re.search(r"id: '%s',(.*?)\n  \}," % re.escape(did), ts, re.S)
+        if not m:
+            raise SystemExit(f'menuData.ts has no dish {did}')
+        body = m.group(1)
+        vi = re.search(r"nameVi: '([^']*)'", body).group(1)
+        en = re.search(r"nameEn: '([^']*)'", body).group(1)
+        price = float(re.search(r"price: ([0-9.]+)", body).group(1))
+        out.append((did, vi, en, price))
+    return out
+
+
+def draw_dish_doodle(d, i, cx, cy, sc):
+    """Dish doodle; `sc` may be fractional (coordinates are rounded to pixels)."""
+    def B(*v):
+        return [int(round(x * sc)) for x in v]
+
+    def X(x):
+        return int(round(cx + x * sc))
+
+    def Y(y):
+        return int(round(cy + y * sc))
+
+    def W(v):
+        return max(1, int(round(v * sc)))
+    if i == 0:  # claypot
+        d.pieslice([X(-32), Y(-26), X(32), Y(38)], 0, 180, fill=rgb('terra', 2))
+        d.pieslice([X(-27), Y(-20), X(27), Y(28)], 180, 360, fill=rgb('terra'))
+        d.ellipse([X(-5), Y(-28), X(5), Y(-18)], fill=rgb('cream', 4))
+        for k in (-1, 1):
+            d.arc([X(k * 14 - 6), Y(-60), X(k * 14 + 6), Y(-36)], 90, 270, fill=rgb('cream', 5), width=W(3))
+    elif i == 1:  # banh mi
+        d.rounded_rectangle([X(-38), Y(-10), X(38), Y(24)], radius=W(17), fill=rgb('adobe', 4))
+        d.rectangle([X(-31), Y(2), X(31), Y(10)], fill=rgb('sag'))
+        d.rectangle([X(-27), Y(8), X(27), Y(15)], fill=rgb('red', 5))
+    elif i == 2:  # rolls
+        for dy in (-8, 14):
+            d.rounded_rectangle([X(-36), Y(dy), X(36), Y(dy + 22)], radius=W(11), fill=rgb('cream', 6), outline=rgb('jade', 5), width=W(2))
+            d.ellipse([X(-22), Y(dy + 6), X(-12), Y(dy + 16)], fill=rgb('red', 5))
+            d.ellipse([X(8), Y(dy + 6), X(18), Y(dy + 16)], fill=rgb('sag', 5))
+    else:  # phin coffee
+        d.rectangle([X(-20), Y(8), X(20), Y(46)], fill=rgb('cream', 6), outline=rgb('ink', 5), width=W(2))
+        d.rectangle([X(-18), Y(24), X(18), Y(44)], fill=rgb('wood'))
+        d.rectangle([X(-24), Y(-6), X(24), Y(8)], fill=rgb('ink', 4))
+        d.rectangle([X(-4), Y(-16), X(4), Y(-6)], fill=rgb('ink', 3))
+
+
+def sign_menu_indoor(sc=2):
+    """Indoor menu board: Night-ink chalkboard face, four dishes with doodles; names and prices come from menuData.ts."""
+    w, h = SIGN_RECTS['menu_indoor'][2] * sc, SIGN_RECTS['menu_indoor'][3] * sc
+    img = Image.new('RGB', (w, h), rgb('ink', 2))
+    d = ImageDraw.Draw(img)
+    d.rectangle([6 * sc, 6 * sc, w - 6 * sc, h - 6 * sc], outline=rgb('cream', 5), width=2 * sc)
+    items = {i[0]: i for i in menu_items()}
+    cols = [items[k] for k in BOARD_SHORT if k in items]
+    f = fit_font(d, 'THỰC ĐƠN · MENU', 360 * sc, 26 * sc)
+    centered_text(d, (0, 10 * sc, w, 46 * sc), 'THỰC ĐƠN · MENU', f, rgb('lantern'))
+    cw = (w - 40 * sc) // len(cols)
+    for i, (did, vi, en, price) in enumerate(cols):
+        x0 = 20 * sc + i * cw
+        cx = x0 + cw // 2
+        draw_dish_doodle(d, i, cx, 112 * sc, sc * 0.9)
+        short = BOARD_SHORT[did]
+        f = fit_font(d, short, cw - 24 * sc, 34 * sc)
+        centered_text(d, (x0, 150 * sc, x0 + cw, 184 * sc), short, f, rgb('cream', 6))
+        f = fit_font(d, f'${price:.2f}', cw - 40 * sc, 30 * sc)
+        centered_text(d, (x0, 192 * sc, x0 + cw, 226 * sc), f'${price:.2f}', f, rgb('lantern'))
+        if i:
+            d.line([x0, 58 * sc, x0, h - 16 * sc], fill=rgb('cream', 3), width=1 * sc)
+    return img.resize(SIGN_RECTS['menu_indoor'][2:], Image.LANCZOS)
+
+
+def sign_print(kind, sc=2):
+    """Framed still life (claypot, banh mi, phin): a generic doodle, no photo, no text."""
+    key = 'print_' + kind
+    w, h = SIGN_RECTS[key][2] * sc, SIGN_RECTS[key][3] * sc
+    img = Image.new('RGB', (w, h), rgb('cream', 6))
+    d = ImageDraw.Draw(img)
+    d.rectangle([8 * sc, 8 * sc, w - 8 * sc, h - 8 * sc], fill=rgb('adobe', 6), outline=rgb('terra', 5), width=2 * sc)
+    idx = {'claypot': 0, 'banhmi': 1, 'phin': 3}[kind]
+    draw_dish_doodle(d, idx, w // 2, h // 2 - 8 * sc, sc * 1.1)
+    d.rectangle([w // 2 - 36 * sc, h - 34 * sc, w // 2 + 36 * sc, h - 28 * sc], fill=rgb('wood', 5))
+    return img.resize(SIGN_RECTS[key][2:], Image.LANCZOS)
+
+
+def sign_wifi(sc=2):
+    w, h = SIGN_RECTS['wifi'][2] * sc, SIGN_RECTS['wifi'][3] * sc
+    img = Image.new('RGB', (w, h), rgb('ink', 2))
+    d = ImageDraw.Draw(img)
+    d.rectangle([4 * sc, 4 * sc, w - 4 * sc, h - 4 * sc], outline=rgb('wood', 6), width=3 * sc)
+    f = fit_font(d, 'Wi-Fi', w - 70 * sc, 40 * sc)
+    centered_text(d, (28 * sc, 4 * sc, w - 4 * sc, h - 4 * sc), 'Wi-Fi', f, rgb('cream', 6))
+    cx, cy = 20 * sc, h - 30 * sc  # small signal glyph, no network name
+    for r in (8, 15, 22):
+        d.arc([cx - r * sc, cy - r * sc, cx + r * sc, cy + r * sc], 225, 315, fill=rgb('lantern'), width=2 * sc)
+    d.ellipse([cx - 2 * sc, cy - 2 * sc, cx + 2 * sc, cy + 2 * sc], fill=rgb('lantern'))
+    return img.resize(SIGN_RECTS['wifi'][2:], Image.LANCZOS)
+
+
 def make_signs():
     atlas = Image.new('RGB', (SIGN_W, SIGN_H), rgb('cream', 6))
     parts = {
@@ -358,6 +475,11 @@ def make_signs():
         'enter': sign_arrow_board('enter', 'DRIVE-THRU', 'Vào đây · Enter', 'jade', 'cream'),
         'exit': sign_arrow_board('exit', 'EXIT', 'Ra · Thank you', 'red', 'cream'),
         'speaker': sign_speaker(),
+        'menu_indoor': sign_menu_indoor(),
+        'print_claypot': sign_print('claypot'),
+        'print_banhmi': sign_print('banhmi'),
+        'print_phin': sign_print('phin'),
+        'wifi': sign_wifi(),
     }
     for k, im in parts.items():
         x, y, w, h = SIGN_RECTS[k]
