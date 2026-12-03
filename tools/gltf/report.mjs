@@ -11,7 +11,7 @@ const dir = new URL('../../public/models/', import.meta.url).pathname;
 const rows = [];
 let totalTris = 0;
 let totalDraws = 0;
-for (const f of ['env_corner', 'restaurant', 'props']) {
+for (const f of ['env_corner', 'restaurant', 'props', 'chars_base', 'anims', 'vehicles']) {
   const doc = await io.read(`${dir}${f}.glb`);
   const nodes = doc.getRoot().listNodes();
   let tris = 0;
@@ -32,7 +32,7 @@ for (const f of ['env_corner', 'restaurant', 'props']) {
   const markers = nodes.filter((n) => /^(SPOT|SEAT|PATH|LIGHT)_/.test(n.getName())).length;
   const size = statSync(`${dir}${f}.glb`).size;
   rows.push({ file: `${f}.glb`, nodes: nodes.length, markers, tris: Math.round(tris), drawCalls: draws, materials: materials.size, KiB: +(size / 1024).toFixed(1) });
-  if (f !== 'props') {
+  if (f === 'env_corner' || f === 'restaurant') {
     totalTris += tris;
     totalDraws += draws;
   }
