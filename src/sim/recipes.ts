@@ -49,31 +49,3 @@ export function portionsFor(dishId: string): (keyof Inventory)[] {
       return ['porkPortions'];
   }
 }
-
-/**
- * Derive a recipe from the minute-based timing in menuData. Used by the rehearsal compatibility layer so
- * the existing panel keeps its numbers. A burner dish needs a burner and the cook together to begin and
- * keeps the burner until the finish step is done (v2 rule).
- */
-export function recipeFromMenuTiming(timing: {
-  handsPrepMin: number;
-  burnerMin: number;
-  handsFinishMin: number;
-}): DishRecipe {
-  const prepSec = Math.round(timing.handsPrepMin * 60);
-  const burnerSec = Math.round(timing.burnerMin * 60);
-  const finishSec = Math.round(timing.handsFinishMin * 60);
-  if (burnerSec > 0) {
-    return {
-      steps: [
-        { name: 'prep_and_cook', role: 'cook', station: 'burner', handsSec: prepSec, stationSec: prepSec + burnerSec },
-        { name: 'lift_lid_and_plate', role: 'cook', station: 'burner', handsSec: finishSec, stationSec: finishSec },
-      ],
-    };
-  }
-  return {
-    steps: [
-      { name: 'make', role: 'cook', station: 'banh_mi_board', handsSec: prepSec + finishSec, stationSec: 0 },
-    ],
-  };
-}

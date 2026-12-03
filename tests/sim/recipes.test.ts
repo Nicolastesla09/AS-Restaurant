@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MENU_ITEMS } from '../../src/data/menuData.ts';
-import { buildRecipeBook, portionsFor, recipeFromMenuTiming, stepsForDish } from '../../src/sim/recipes.ts';
+import { buildRecipeBook, portionsFor, stepsForDish } from '../../src/sim/recipes.ts';
 import { content } from './helpers.ts';
 
 const book = buildRecipeBook(content.recipes);
@@ -33,15 +33,4 @@ test('prepared portions follow the menu category', () => {
   assert.deepEqual(portionsFor('ref-ca-phe-sua-da'), ['drinkPortions']);
   assert.deepEqual(portionsFor('fav-goi-cuon'), ['porkPortions']);
   assert.deepEqual(portionsFor('unknown'), ['porkPortions']);
-});
-
-test('menu timing converts to recipes: burner dishes hold the burner until served', () => {
-  const claypot = recipeFromMenuTiming({ handsPrepMin: 1.5, burnerMin: 5.5, handsFinishMin: 1 });
-  assert.equal(claypot.steps.length, 2);
-  assert.ok(claypot.steps.every((s) => s.station === 'burner'));
-  assert.equal(claypot.steps[0].handsSec, 90);
-  assert.equal(claypot.steps[0].stationSec, 90 + 330);
-  const banhMi = recipeFromMenuTiming({ handsPrepMin: 1.5, burnerMin: 0, handsFinishMin: 1.5 });
-  assert.equal(banhMi.steps.length, 1);
-  assert.equal(banhMi.steps[0].handsSec, 180);
 });
