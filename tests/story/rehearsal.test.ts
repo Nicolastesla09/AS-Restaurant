@@ -140,3 +140,20 @@ test('isolation: a rehearsal never changes story state, firstVisitDone, the jour
   assert.equal(story.journal.entries.length, 0);
   assert.equal(JSON.stringify(recipesContent), content, 'shipped recipes untouched');
 });
+
+test('the report reads in English too, with the same numbers', () => {
+  const f = defaultForm();
+  const report = runRehearsalReport(f, {});
+  const vi = formatReport(report, 'vi');
+  const en = formatReport(report, 'en');
+  assert.equal(en.utilization.length, vi.utilization.length);
+  assert.deepEqual(en.queue, vi.queue);
+  assert.match(en.headline, /guests|rush/);
+  assert.doesNotMatch(en.headline, /khách|phút/);
+  for (const row of en.limiting) assert.doesNotMatch(row.plain + row.name + row.firstAt + row.blocked, /[ăâđêôơưáàạảãéèẹẻẽíìịỉĩóòọỏõúùụủũýỳỵỷỹ]/i);
+  assert.equal(formatDuration(200, 'en'), '3 min 20 s');
+  assert.equal(formatDuration(45, 'en'), '45 s');
+  assert.match(queueSummary(report, 'en'), /Peak|No queue/);
+  const rows = compareReports(report, report, 'en');
+  assert.ok(rows.every((r) => !/[ăâđêôơư]/i.test(r.label)));
+});

@@ -1,11 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BookHeart, DoorClosed, DoorOpen, Dumbbell, Flame, Home, Mailbox, Receipt, Timer } from 'lucide-react';
+import { BookHeart, DoorClosed, DoorOpen, Dumbbell, Flame, Home, Mailbox, Receipt, Settings, Timer } from 'lucide-react';
 import { dialogueContent, recipesContent } from '../../content/index.ts';
 import { createMiniPhoenix, type HotspotId, type MiniPhoenix, type PresetName, type SceneStatus, type SessionKind } from '../../diorama/index.ts';
 import type { PhoenixDate } from '../../diorama/sky.ts';
 import { applyRecipeEdits, defaultForm, formToInputs, newSeed, rehearsalPhase, sanitizeForm, type RecipeEdits, type RehearsalForm } from '../../rehearsal/form.ts';
 import { isPerfectRush, prepHandoff, type PrepHandoff } from '../../rehearsal/report.ts';
 import { runRehearsalReport } from '../../rehearsal/run.ts';
+import { cueFor, CueGate } from '../../services/sceneAudio.ts';
+import { soundService } from '../../services/soundService.ts';
 import { ambientInputs } from '../../story/ambient.ts';
 import type { SimEvent, SimReport, SimSnapshot, StaffId } from '../../sim/types.ts';
 import { createStoryController, type StoryController } from '../../story/controller.ts';
@@ -21,9 +23,12 @@ import {
 import { ApologyModal } from './ApologyModal.tsx';
 import { archetypeName, describeEvent, railTickets, ticketLabel } from './activityLog.ts';
 import { FirstTicketModal } from './FirstTicketModal.tsx';
+import { CreditsPanel } from './Hud/CreditsPanel.tsx';
 import { JournalPanel } from './Hud/JournalPanel.tsx';
+import { loadPrefs, savePrefs, type Prefs } from './Hud/prefs.ts';
 import { RehearsalPanel } from './Hud/RehearsalPanel.tsx';
 import { RehearsalReport } from './Hud/RehearsalReport.tsx';
+import { SettingsPanel } from './Hud/SettingsPanel.tsx';
 import { HUD_TEXT, type Lang } from './Hud/text.ts';
 
 type ButtonKey = keyof (typeof HUD_TEXT)['vi']['buttons'];
@@ -65,6 +70,14 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
   const handleHotspotRef = useRef<(id: HotspotId) => void>(() => undefined);
   const archetypes = useRef(new Map<string, string>());
   const [archetypeNames, setArchetypeNames] = useState<Record<string, string>>({});
+  const [prefs, setPrefs] = useState<Prefs>(() => loadPrefs());
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [creditsOpen, setCreditsOpen] = useState(false);
+  const [soundLive, setSoundLive] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(() => (typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)').matches : false));
+  const prefsRef = useRef(prefs);
+  const cueGate = useRef(new CueGate());
+  const gestureSeen = useRef(false);
   const t = HUD_TEXT[lang];
   const langRef = useRef(lang);
   useEffect(() => {
@@ -200,6 +213,12 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
           const arrivals: Record<string, string> = {};
           for (const e of events) if (e.type === 'guest_arrived') arrivals[e.guestId] = e.archetype;
           if (Object.keys(arrivals).length > 0) setArchetypeNames((m) => ({ ...m, ...arrivals }));
+          if (kind === sessionRef.current && prefsRef.current.soundOn && !soundService.isMuted()) {
+            for (const e of events) {
+              const cue = cueFor(e);
+              if (cue && cueGate.current.allow(cue, performance.now(), speedByKind.current[kind])) soundService.play(cue);
+            }
+          }
           const effects = story.events(kind, events);
           if (story.lastJournalEntries.length > 0) setJournalEntries([...story.journal.entries]);
           if (lines.length > 0) pushLog(...lines);
@@ -211,6 +230,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
           pushLog(`${who}: “${b.text}”`);
         },
         onHotspot: (id) => handleHotspotRef.current(id),
+        onSky: (state) => soundService.setNight(state.lights),
         onStatus: (s) => {
           setStatus(s);
           if (s.phase === 'ready') {
@@ -225,6 +245,8 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
       return () => {
         handleRef.current = null;
         handle.dispose();
+        soundService.stopAmbience();
+        soundService.setMuted(true);
       };
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
@@ -238,6 +260,61 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
   }, [t, lang, status.phase]);
 
   const ready = status.phase === 'ready' && !startError;
+
+  // ---- preferences: saved on this device, applied to the scene and to sound
+  useEffect(() => {
+    prefsRef.current = prefs;
+    savePrefs(prefs);
+    soundService.setVolume(prefs.volume);
+  }, [prefs]);
+  /** Applies a changed preference: sound starts or stops at once once the page has had a tap, otherwise it waits for it. */
+  const updatePrefs = useCallback((next: Prefs) => {
+    setPrefs(next);
+    prefsRef.current = next;
+    soundService.setVolume(next.volume);
+    if (!gestureSeen.current) return;
+    if (next.soundOn) {
+      soundService.setMuted(false);
+      soundService.unlock();
+      soundService.startAmbience();
+    } else {
+      soundService.setMuted(true);
+      soundService.stopAmbience();
+    }
+    setSoundLive(next.soundOn);
+  }, []);
+  useEffect(() => {
+    if (!ready) return;
+    handleRef.current?.setNameTags(prefs.nameTags);
+    handleRef.current?.setQuality(prefs.quality);
+  }, [ready, prefs.nameTags, prefs.quality]);
+  // sound is silent until the first tap or key press anywhere on the page (browser autoplay rules), then follows the preference
+  useEffect(() => {
+    const arm = () => {
+      window.removeEventListener('pointerdown', arm, true);
+      window.removeEventListener('keydown', arm, true);
+      gestureSeen.current = true;
+      if (!prefsRef.current.soundOn) return;
+      soundService.setVolume(prefsRef.current.volume);
+      soundService.setMuted(false);
+      soundService.unlock();
+      soundService.startAmbience();
+      setSoundLive(true);
+    };
+    window.addEventListener('pointerdown', arm, true);
+    window.addEventListener('keydown', arm, true);
+    return () => {
+      window.removeEventListener('pointerdown', arm, true);
+      window.removeEventListener('keydown', arm, true);
+    };
+  }, []);
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const q = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const on = () => setReducedMotion(q.matches);
+    q.addEventListener?.('change', on);
+    return () => q.removeEventListener?.('change', on);
+  }, []);
   const errorText = startError ?? (status.phase === 'error' ? status.message : null);
   const unlocked = opening.unlocked;
 
@@ -524,19 +601,6 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
                 <option value={300}>×300</option>
               </select>
             </label>
-            <label className="flex items-center gap-2">
-              {t.quality}
-              <select
-                defaultValue="auto"
-                onChange={(e) => handleRef.current?.setQuality(e.target.value as 'auto' | 'low' | 'medium' | 'high')}
-                className="min-h-[36px] rounded-lg border border-[#5E463E]/20 bg-white px-2"
-              >
-                <option value="auto">{t.qualityAuto}</option>
-                <option value="low">Low</option>
-                <option value="medium">Medium</option>
-                <option value="high">High</option>
-              </select>
-            </label>
           </>
         )}
       </div>
@@ -626,6 +690,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
       <div id="rehearsal-region">
         {unlocked && rehearsalOpen && (
           <RehearsalPanel
+            lang={lang}
             form={form}
             edits={edits}
             running={session === 'rehearsal' && !rehearsalFinished}
@@ -639,7 +704,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
             onNewSeed={() => setForm((f) => ({ ...f, seed: newSeed(f.seed) }))}
           />
         )}
-        {unlocked && report && <RehearsalReport report={report} baseline={baseline} seed={reportSeed} handedOff={handedOff} onHandoff={doHandoff} onClose={() => setReport(null)} />}
+        {unlocked && report && <RehearsalReport lang={lang} report={report} baseline={baseline} seed={reportSeed} handedOff={handedOff} onHandoff={doHandoff} onClose={() => setReport(null)} />}
       </div>
 
       <nav className="flex flex-wrap gap-2 px-4 py-3 border-t border-[#5E463E]/15 mt-3" aria-label={t.scene}>
@@ -648,7 +713,25 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
             {t.buttons[key]}
           </button>
         ))}
+        <button type="button" onClick={() => setSettingsOpen((o) => !o)} aria-expanded={settingsOpen} aria-controls="settings-region" className={BTN_PLAIN} data-testid="open-settings">
+          <Settings className="w-4 h-4" aria-hidden="true" />
+          {t.settings}
+        </button>
       </nav>
+
+      <div id="settings-region">
+        <SettingsPanel
+          open={settingsOpen}
+          prefs={prefs}
+          t={t}
+          reducedMotion={reducedMotion}
+          soundLive={soundLive}
+          onPrefs={updatePrefs}
+          onOpenCredits={() => setCreditsOpen(true)}
+          onClose={() => setSettingsOpen(false)}
+        />
+        <CreditsPanel open={creditsOpen} t={t} onClose={() => setCreditsOpen(false)} />
+      </div>
 
       <JournalPanel open={journalOpen} entries={journalEntries} persisted={story.journal.persisted} lang={lang} t={t} onClose={() => setJournalOpen(false)} />
 

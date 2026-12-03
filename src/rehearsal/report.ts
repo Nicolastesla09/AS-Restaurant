@@ -1,7 +1,19 @@
-// Rehearsal report formatting (M7): turns a SimReport into plain Vietnamese for the screen. Pure, so it is tested without a browser.
+// Rehearsal report formatting (M7): turns a SimReport into plain Vietnamese (or English, M8) for the screen. Pure, so it is tested
+// without a browser. Every function takes an optional language and defaults to Vietnamese.
 import type { Channel, LimitingResourceId, SimReport, StationId } from '../sim/types.ts';
 
+export type ReportLang = 'vi' | 'en';
+
 /** Names of the limiting resources, as the owner says them in the kitchen. */
+export const RESOURCE_NAME_EN: Record<LimitingResourceId, string> = {
+  burner: 'Claypot burners',
+  anh: 'Anh’s hands',
+  son: 'Son at the window',
+  lane: 'Lane full',
+  seats: 'No free tables',
+  portions: 'Out of ingredients',
+  break: 'Break time',
+};
 export const RESOURCE_NAME: Record<LimitingResourceId, string> = {
   burner: 'Lò niêu',
   anh: 'Tay Anh',
@@ -23,8 +35,28 @@ export const RESOURCE_PLAIN: Record<LimitingResourceId, string> = {
   break: 'Có người đang nghỉ nên bếp hoặc cửa sổ thiếu một tay.',
 };
 
-export const CHANNEL_NAME: Record<Channel, string> = { drive_thru: 'Xe qua cửa sổ', walk_up: 'Khách đi bộ', dine_in: 'Ăn tại sân' };
+export const RESOURCE_PLAIN_EN: Record<LimitingResourceId, string> = {
+  burner: 'Both claypot burners are busy, so new orders wait for a free burner.',
+  anh: 'Anh’s hands are full with another dish, so the next order has to wait.',
+  son: 'Son is still busy at the window, so finished food waits to be handed out.',
+  lane: 'The lane is full: new cars cannot get in, or drive away.',
+  seats: 'No free tables on the patio: guests who eat in wait or leave.',
+  portions: 'Ingredients ran out, so some dishes cannot be made.',
+  break: 'Someone is on a break, so the kitchen or the window is a pair of hands short.',
+};
 
+export const CHANNEL_NAME: Record<Channel, string> = { drive_thru: 'Xe qua cửa sổ', walk_up: 'Khách đi bộ', dine_in: 'Ăn tại sân' };
+export const CHANNEL_NAME_EN: Record<Channel, string> = { drive_thru: 'Drive-thru cars', walk_up: 'Walk-up guests', dine_in: 'Patio guests' };
+
+const STATION_NAME_EN: Record<StationId, string> = {
+  burner: 'Claypot burners',
+  grill: 'Grill',
+  banh_mi_board: 'Banh mi board',
+  rolls: 'Roll station',
+  drinks: 'Drinks bar',
+  pack: 'Packing table',
+  window: 'Window',
+};
 const STATION_NAME: Record<StationId, string> = {
   burner: 'Lò niêu',
   grill: 'Vỉ nướng',
@@ -35,13 +67,18 @@ const STATION_NAME: Record<StationId, string> = {
   window: 'Cửa sổ',
 };
 
-export const resourceName = (id: LimitingResourceId | 'none'): string => (id === 'none' ? 'Không có điểm nghẽn' : RESOURCE_NAME[id]);
+export const resourceName = (id: LimitingResourceId | 'none', lang: ReportLang = 'vi'): string =>
+  id === 'none' ? (lang === 'vi' ? 'Không có điểm nghẽn' : 'No bottleneck') : (lang === 'vi' ? RESOURCE_NAME : RESOURCE_NAME_EN)[id];
 
 /** "3 phút 20 giây" style duration. */
-export function formatDuration(sec: number): string {
+export function formatDuration(sec: number, lang: ReportLang = 'vi'): string {
   const s = Math.max(0, Math.round(sec));
   const m = Math.floor(s / 60);
   const r = s % 60;
+  if (lang === 'en') {
+    if (m === 0) return `${r} s`;
+    return r === 0 ? `${m} min` : `${m} min ${r} s`;
+  }
   if (m === 0) return `${r} giây`;
   return r === 0 ? `${m} phút` : `${m} phút ${r} giây`;
 }
@@ -54,14 +91,15 @@ export interface UtilizationRow {
   pct: number;
 }
 
-export function utilizationRows(report: SimReport): UtilizationRow[] {
+export function utilizationRows(report: SimReport, lang: ReportLang = 'vi'): UtilizationRow[] {
+  const names = lang === 'vi' ? STATION_NAME : STATION_NAME_EN;
   const rows: UtilizationRow[] = [
-    { id: 'anh', label: 'Tay Anh', pct: percent(report.staffUtilization.anh) },
+    { id: 'anh', label: lang === 'vi' ? 'Tay Anh' : 'Anh’s hands', pct: percent(report.staffUtilization.anh) },
     { id: 'son', label: 'Son', pct: percent(report.staffUtilization.son) },
   ];
   for (const [id, v] of Object.entries(report.stationUtilization) as [StationId, number][]) {
     if (v === undefined) continue;
-    rows.push({ id, label: STATION_NAME[id] ?? id, pct: percent(v) });
+    rows.push({ id, label: names[id] ?? id, pct: percent(v) });
   }
   return rows;
 }
@@ -75,15 +113,15 @@ export interface LimitingRow {
 }
 
 /** Time of day label for a game-second (minutes into the rehearsal, "phút thứ N"). */
-const atMinute = (sec: number): string => `phút thứ ${Math.floor(sec / 60)}`;
+const atMinute = (sec: number, lang: ReportLang): string => (lang === 'vi' ? `phút thứ ${Math.floor(sec / 60)}` : `minute ${Math.floor(sec / 60)}`);
 
-export function limitingRows(report: SimReport): LimitingRow[] {
+export function limitingRows(report: SimReport, lang: ReportLang = 'vi'): LimitingRow[] {
   return report.limiting.map((l) => ({
     resource: l.resource,
-    name: RESOURCE_NAME[l.resource],
-    plain: RESOURCE_PLAIN[l.resource],
-    firstAt: atMinute(l.firstAtSec),
-    blocked: formatDuration(l.blockedSec),
+    name: (lang === 'vi' ? RESOURCE_NAME : RESOURCE_NAME_EN)[l.resource],
+    plain: (lang === 'vi' ? RESOURCE_PLAIN : RESOURCE_PLAIN_EN)[l.resource],
+    firstAt: atMinute(l.firstAtSec, lang),
+    blocked: formatDuration(l.blockedSec, lang),
   }));
 }
 
@@ -97,12 +135,14 @@ export interface QueuePoint {
 export const queueSeries = (report: SimReport): QueuePoint[] => report.queueByMinute.map((q) => ({ ...q }));
 
 /** One-sentence accessible description of the queue chart. */
-export function queueSummary(report: SimReport): string {
+export function queueSummary(report: SimReport, lang: ReportLang = 'vi'): string {
   const q = report.queueByMinute;
-  if (q.length === 0) return 'Chưa có dữ liệu hàng đợi.';
+  if (q.length === 0) return lang === 'vi' ? 'Chưa có dữ liệu hàng đợi.' : 'No queue data yet.';
   let peak = q[0];
   for (const p of q) if (p.openTickets > peak.openTickets) peak = p;
-  return `Cao nhất ${peak.openTickets} phiếu đang làm ở phút thứ ${peak.minute}, ${peak.lane} xe trong làn.`;
+  return lang === 'vi'
+    ? `Cao nhất ${peak.openTickets} phiếu đang làm ở phút thứ ${peak.minute}, ${peak.lane} xe trong làn.`
+    : `Peak: ${peak.openTickets} open tickets at minute ${peak.minute}, ${peak.lane} cars in the lane.`;
 }
 
 /** Perfect rush: everything served, every ticket inside the quoted window, nobody lost. */
@@ -110,7 +150,8 @@ export function isPerfectRush(report: SimReport): boolean {
   return report.servedCount > 0 && report.ticketsWithinQuote === report.servedCount && report.balked === 0 && report.abandoned === 0 && report.stockedOut === 0;
 }
 
-export function headline(report: SimReport): string {
+export function headline(report: SimReport, lang: ReportLang = 'vi'): string {
+  if (lang === 'en') return headlineEn(report);
   if (report.guests === 0) return 'Chưa có khách nào trong buổi tập dượt này.';
   if (isPerfectRush(report)) return `Buổi tập hoàn hảo: ${report.servedCount} khách đều nhận món trong ${formatDuration(report.quotedWindowSec)}.`;
   const lost = report.balked + report.abandoned;
@@ -120,6 +161,19 @@ export function headline(report: SimReport): string {
   if (lost > 0) parts.push(`${lost} khách bỏ đi`);
   if (report.stockedOut > 0) parts.push(`${report.stockedOut} đơn hết nguyên liệu`);
   const first = report.firstLimitingResource === 'none' ? '' : ` Chỗ nghẽn đầu tiên: ${RESOURCE_NAME[report.firstLimitingResource]}.`;
+  return `${parts.join(', ')}.${first}`;
+}
+
+function headlineEn(report: SimReport): string {
+  if (report.guests === 0) return 'No guests came in this rehearsal.';
+  if (isPerfectRush(report)) return `A perfect rush: all ${report.servedCount} guests got their food within ${formatDuration(report.quotedWindowSec, 'en')}.`;
+  const lost = report.balked + report.abandoned;
+  const late = report.servedCount - report.ticketsWithinQuote;
+  const parts = [`${report.servedCount}/${report.guests} guests were served`];
+  if (late > 0) parts.push(`${late} waited longer than ${formatDuration(report.quotedWindowSec, 'en')}`);
+  if (lost > 0) parts.push(`${lost} guests left`);
+  if (report.stockedOut > 0) parts.push(`${report.stockedOut} orders ran out of ingredients`);
+  const first = report.firstLimitingResource === 'none' ? '' : ` First bottleneck: ${RESOURCE_NAME_EN[report.firstLimitingResource]}.`;
   return `${parts.join(', ')}.${first}`;
 }
 
@@ -137,25 +191,29 @@ export interface ReportView {
   longestWait: string;
 }
 
-export function formatReport(report: SimReport): ReportView {
+export function formatReport(report: SimReport, lang: ReportLang = 'vi'): ReportView {
+  const channelNames = lang === 'vi' ? CHANNEL_NAME : CHANNEL_NAME_EN;
   return {
-    headline: headline(report),
+    headline: headline(report, lang),
     perfect: isPerfectRush(report),
-    firstLimiting: resourceName(report.firstLimitingResource),
-    limiting: limitingRows(report),
-    utilization: utilizationRows(report),
+    firstLimiting: resourceName(report.firstLimitingResource, lang),
+    limiting: limitingRows(report, lang),
+    utilization: utilizationRows(report, lang),
     queue: queueSeries(report),
-    queueSummary: queueSummary(report),
+    queueSummary: queueSummary(report, lang),
     compliments: report.compliments,
-    complimentsText: report.compliments === 0 ? 'Chưa có lời khen nào.' : `${report.compliments} lời khen`,
+    complimentsText:
+      lang === 'vi'
+        ? report.compliments === 0 ? 'Chưa có lời khen nào.' : `${report.compliments} lời khen`
+        : report.compliments === 0 ? 'No compliments yet.' : `${report.compliments} compliment${report.compliments === 1 ? '' : 's'}`,
     channels: report.longestWaitByChannel.map((c) => ({
       channel: c.channel,
-      name: CHANNEL_NAME[c.channel],
+      name: channelNames[c.channel],
       count: c.count,
-      longest: formatDuration(c.longestWaitSec),
-      average: formatDuration(c.averageWaitSec),
+      longest: formatDuration(c.longestWaitSec, lang),
+      average: formatDuration(c.averageWaitSec, lang),
     })),
-    longestWait: formatDuration(report.longestWaitSec),
+    longestWait: formatDuration(report.longestWaitSec, lang),
   };
 }
 
@@ -174,36 +232,38 @@ export interface CompareRow {
 interface Metric {
   key: string;
   label: string;
+  labelEn: string;
   value: (r: SimReport) => number;
-  format: (n: number) => string;
+  format: (n: number, lang: ReportLang) => string;
   higherIsBetter: boolean;
 }
 
 const count = (n: number): string => String(n);
+const dur = (n: number, lang: ReportLang): string => formatDuration(n, lang);
 const METRICS: Metric[] = [
-  { key: 'served', label: 'Khách đã nhận món', value: (r) => r.servedCount, format: count, higherIsBetter: true },
-  { key: 'within', label: 'Trong thời gian hẹn', value: (r) => r.ticketsWithinQuote, format: count, higherIsBetter: true },
-  { key: 'balked', label: 'Khách không vào được', value: (r) => r.balked, format: count, higherIsBetter: false },
-  { key: 'abandoned', label: 'Khách bỏ đi giữa chừng', value: (r) => r.abandoned, format: count, higherIsBetter: false },
-  { key: 'stockedOut', label: 'Đơn hết nguyên liệu', value: (r) => r.stockedOut, format: count, higherIsBetter: false },
-  { key: 'longest', label: 'Chờ lâu nhất', value: (r) => r.longestWaitSec, format: formatDuration, higherIsBetter: false },
-  { key: 'handoff', label: 'Món xong chờ đưa ra', value: (r) => r.longestHandoffWaitSec, format: formatDuration, higherIsBetter: false },
-  { key: 'compliments', label: 'Lời khen', value: (r) => r.compliments, format: count, higherIsBetter: true },
-  { key: 'anh', label: 'Tay Anh bận', value: (r) => percent(r.staffUtilization.anh), format: (n) => `${n}%`, higherIsBetter: false },
-  { key: 'son', label: 'Son bận', value: (r) => percent(r.staffUtilization.son), format: (n) => `${n}%`, higherIsBetter: false },
+  { key: 'served', label: 'Khách đã nhận món', labelEn: 'Guests served', value: (r) => r.servedCount, format: count, higherIsBetter: true },
+  { key: 'within', label: 'Trong thời gian hẹn', labelEn: 'Within the quoted time', value: (r) => r.ticketsWithinQuote, format: count, higherIsBetter: true },
+  { key: 'balked', label: 'Khách không vào được', labelEn: 'Guests who could not get in', value: (r) => r.balked, format: count, higherIsBetter: false },
+  { key: 'abandoned', label: 'Khách bỏ đi giữa chừng', labelEn: 'Guests who gave up while waiting', value: (r) => r.abandoned, format: count, higherIsBetter: false },
+  { key: 'stockedOut', label: 'Đơn hết nguyên liệu', labelEn: 'Orders out of ingredients', value: (r) => r.stockedOut, format: count, higherIsBetter: false },
+  { key: 'longest', label: 'Chờ lâu nhất', labelEn: 'Longest wait', value: (r) => r.longestWaitSec, format: dur, higherIsBetter: false },
+  { key: 'handoff', label: 'Món xong chờ đưa ra', labelEn: 'Finished food waiting to be handed out', value: (r) => r.longestHandoffWaitSec, format: dur, higherIsBetter: false },
+  { key: 'compliments', label: 'Lời khen', labelEn: 'Compliments', value: (r) => r.compliments, format: count, higherIsBetter: true },
+  { key: 'anh', label: 'Tay Anh bận', labelEn: 'Anh’s hands busy', value: (r) => percent(r.staffUtilization.anh), format: (n) => `${n}%`, higherIsBetter: false },
+  { key: 'son', label: 'Son bận', labelEn: 'Son busy', value: (r) => percent(r.staffUtilization.son), format: (n) => `${n}%`, higherIsBetter: false },
 ];
 
-export function compareReports(a: SimReport, b: SimReport): CompareRow[] {
+export function compareReports(a: SimReport, b: SimReport, lang: ReportLang = 'vi'): CompareRow[] {
   const rows: CompareRow[] = METRICS.map((m) => {
     const va = m.value(a);
     const vb = m.value(b);
     const changed = va !== vb;
     const better = m.higherIsBetter ? vb > va : vb < va;
-    return { key: m.key, label: m.label, a: m.format(va), b: m.format(vb), changed, verdict: !changed ? 'same' : better ? 'better' : 'worse' };
+    return { key: m.key, label: lang === 'vi' ? m.label : m.labelEn, a: m.format(va, lang), b: m.format(vb, lang), changed, verdict: !changed ? 'same' : better ? 'better' : 'worse' };
   });
-  const fa = resourceName(a.firstLimitingResource);
-  const fb = resourceName(b.firstLimitingResource);
-  rows.push({ key: 'first', label: 'Chỗ nghẽn đầu tiên', a: fa, b: fb, changed: fa !== fb, verdict: fa === fb ? 'same' : b.firstLimitingResource === 'none' ? 'better' : a.firstLimitingResource === 'none' ? 'worse' : 'same' });
+  const fa = resourceName(a.firstLimitingResource, lang);
+  const fb = resourceName(b.firstLimitingResource, lang);
+  rows.push({ key: 'first', label: lang === 'vi' ? 'Chỗ nghẽn đầu tiên' : 'First bottleneck', a: fa, b: fb, changed: fa !== fb, verdict: fa === fb ? 'same' : b.firstLimitingResource === 'none' ? 'better' : a.firstLimitingResource === 'none' ? 'worse' : 'same' });
   return rows;
 }
 
