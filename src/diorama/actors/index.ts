@@ -343,8 +343,10 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
   };
 
   // ---- snapshot application (logical state changes at most 10 times a second)
+  let deferred = false;
   const applySnapshot = (snap: SimSnapshot) => {
     dirty = true;
+    deferred = false;
     const index = indexSnapshot(snap);
     // staff
     for (const id of ['anh', 'son'] as const) {
@@ -377,7 +379,10 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
       seen.add(key);
       let a = guests.get(key);
       if (!a) {
-        if (countCharacters() >= walkerBudget() + (mate ? 0 : 2)) return; // over the quality cap: this guest is not drawn
+        if (countCharacters() >= walkerBudget() + (mate ? 0 : 2)) {
+          deferred = true; // over the quality cap for now: try again on the next update (leavers free their slot)
+          return;
+        }
         const at = spawnPlacement(key);
         const ch = kit.spawn(lookFor(g.archetype, key, variant), key, rng);
         root.add(ch.group);
@@ -602,7 +607,7 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
           applied = null;
         }
       }
-      if (latest && latest !== applied) {
+      if (latest && (latest !== applied || deferred)) {
         applied = latest;
         applySnapshot(latest);
       }

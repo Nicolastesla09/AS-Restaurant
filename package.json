@@ -11,7 +11,8 @@
     "test:coverage": "node --test --experimental-strip-types --experimental-test-coverage --test-coverage-include=src/sim/scheduler.ts --test-coverage-include=src/sim/lane.ts --test-coverage-lines=90 \"tests/**/*.test.ts\"",
     "preview": "vite preview",
     "assets:build": "python3 -I tools/blender/export_all.py && bash tools/gltf/optimize.sh && node tools/gltf/report.mjs",
-    "assets:validate": "python3 -I tools/blender/validate_names.py"
+    "assets:validate": "python3 -I tools/blender/validate_names.py",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "@recast-navigation/three": "^0.44.0",

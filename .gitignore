@@ -31,3 +31,10 @@ src/story/private/
 assets/build/
 __pycache__/
 *.pyc
+
+# private gift bundle material (see docs/gift-build.md)
+/private/
+
+# Playwright output
+test-results/
+playwright-report/
