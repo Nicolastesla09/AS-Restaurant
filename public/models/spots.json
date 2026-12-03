@@ -3,221 +3,421 @@
  "unit": "m",
  "axes": "glTF +Y up; rotY = yaw so that local +Z faces `facing` [x, z]",
  "spots": {
-  "SEAT_T1_1": {
+  "SEAT_T10_1": {
    "pos": [
-    -19.0,
-    0.08,
-    -3.0
+    -9.6,
+    0.12,
+    -4.9
    ],
    "rotY": 0.0,
    "facing": [
     0.0,
     1.0
-   ]
+   ],
+   "area": "indoor"
+  },
+  "SEAT_T10_2": {
+   "pos": [
+    -8.6,
+    0.12,
+    -3.9
+   ],
+   "rotY": -1.5708,
+   "facing": [
+    -1.0,
+    -0.0
+   ],
+   "area": "indoor"
+  },
+  "SEAT_T10_3": {
+   "pos": [
+    -9.6,
+    0.12,
+    -2.9
+   ],
+   "rotY": 3.14159,
+   "facing": [
+    0.0,
+    -1.0
+   ],
+   "area": "indoor"
+  },
+  "SEAT_T10_4": {
+   "pos": [
+    -10.6,
+    0.12,
+    -3.9
+   ],
+   "rotY": 1.5708,
+   "facing": [
+    1.0,
+    -0.0
+   ],
+   "area": "indoor"
+  },
+  "SEAT_T11_1": {
+   "pos": [
+    -6.46,
+    0.12,
+    -3.9
+   ],
+   "rotY": 1.5708,
+   "facing": [
+    1.0,
+    -0.0
+   ],
+   "area": "indoor"
+  },
+  "SEAT_T11_2": {
+   "pos": [
+    -4.74,
+    0.12,
+    -3.9
+   ],
+   "rotY": -1.5708,
+   "facing": [
+    -1.0,
+    -0.0
+   ],
+   "area": "indoor"
+  },
+  "SEAT_T1_1": {
+   "pos": [
+    -19.0,
+    0.08,
+    3.5
+   ],
+   "rotY": 0.0,
+   "facing": [
+    0.0,
+    1.0
+   ],
+   "area": "patio"
   },
   "SEAT_T1_2": {
    "pos": [
     -19.0,
     0.08,
-    -0.0
+    6.5
    ],
    "rotY": 3.14159,
    "facing": [
     0.0,
     -1.0
-   ]
+   ],
+   "area": "patio"
   },
   "SEAT_T2_1": {
    "pos": [
     -10.9393,
     0.08,
-    -2.5607
+    3.9393
    ],
    "rotY": -0.7854,
    "facing": [
     -0.70711,
     0.70711
-   ]
+   ],
+   "area": "patio"
   },
   "SEAT_T2_2": {
    "pos": [
     -13.0607,
     0.08,
-    -2.5607
+    3.9393
    ],
    "rotY": 0.7854,
    "facing": [
     0.70711,
     0.70711
-   ]
+   ],
+   "area": "patio"
   },
   "SEAT_T2_3": {
    "pos": [
     -13.0607,
     0.08,
-    -0.4393
+    6.0607
    ],
    "rotY": 2.35619,
    "facing": [
     0.70711,
     -0.70711
-   ]
+   ],
+   "area": "patio"
   },
   "SEAT_T2_4": {
    "pos": [
     -10.9393,
     0.08,
-    -0.4393
+    6.0607
    ],
    "rotY": -2.35619,
    "facing": [
     -0.70711,
     -0.70711
-   ]
+   ],
+   "area": "patio"
   },
   "SEAT_T3_1": {
    "pos": [
     -5.0,
     0.08,
-    -3.0
+    3.5
    ],
    "rotY": 0.0,
    "facing": [
     0.0,
     1.0
-   ]
+   ],
+   "area": "patio"
   },
   "SEAT_T3_2": {
    "pos": [
     -5.0,
     0.08,
-    -0.0
+    6.5
    ],
    "rotY": 3.14159,
    "facing": [
     0.0,
     -1.0
-   ]
+   ],
+   "area": "patio"
   },
   "SEAT_T4_1": {
    "pos": [
     -17.9393,
     0.08,
-    4.4393
+    10.9393
    ],
    "rotY": -0.7854,
    "facing": [
     -0.70711,
     0.70711
-   ]
+   ],
+   "area": "patio"
   },
   "SEAT_T4_2": {
    "pos": [
     -20.0607,
     0.08,
-    4.4393
+    10.9393
    ],
    "rotY": 0.7854,
    "facing": [
     0.70711,
     0.70711
-   ]
+   ],
+   "area": "patio"
   },
   "SEAT_T4_3": {
    "pos": [
     -20.0607,
     0.08,
-    6.5607
+    13.0607
    ],
    "rotY": 2.35619,
    "facing": [
     0.70711,
     -0.70711
-   ]
+   ],
+   "area": "patio"
   },
   "SEAT_T4_4": {
    "pos": [
     -17.9393,
     0.08,
-    6.5607
+    13.0607
    ],
    "rotY": -2.35619,
    "facing": [
     -0.70711,
     -0.70711
-   ]
+   ],
+   "area": "patio"
   },
   "SEAT_T5_1": {
    "pos": [
     -12.0,
     0.08,
-    4.0
+    10.5
    ],
    "rotY": 0.0,
    "facing": [
     0.0,
     1.0
-   ]
+   ],
+   "area": "patio"
   },
   "SEAT_T5_2": {
    "pos": [
     -12.0,
     0.08,
-    7.0
+    13.5
    ],
    "rotY": 3.14159,
    "facing": [
     0.0,
     -1.0
-   ]
+   ],
+   "area": "patio"
   },
   "SEAT_T6_1": {
    "pos": [
     -3.9393,
     0.08,
-    4.4393
+    10.9393
    ],
    "rotY": -0.7854,
    "facing": [
     -0.70711,
     0.70711
-   ]
+   ],
+   "area": "patio"
   },
   "SEAT_T6_2": {
    "pos": [
     -6.0607,
     0.08,
-    4.4393
+    10.9393
    ],
    "rotY": 0.7854,
    "facing": [
     0.70711,
     0.70711
-   ]
+   ],
+   "area": "patio"
   },
   "SEAT_T6_3": {
    "pos": [
     -6.0607,
     0.08,
-    6.5607
+    13.0607
    ],
    "rotY": 2.35619,
    "facing": [
     0.70711,
     -0.70711
-   ]
+   ],
+   "area": "patio"
   },
   "SEAT_T6_4": {
    "pos": [
     -3.9393,
     0.08,
-    6.5607
+    13.0607
    ],
    "rotY": -2.35619,
    "facing": [
     -0.70711,
     -0.70711
-   ]
+   ],
+   "area": "patio"
+  },
+  "SEAT_T7_1": {
+   "pos": [
+    -9.6,
+    0.12,
+    -9.0
+   ],
+   "rotY": 0.0,
+   "facing": [
+    0.0,
+    1.0
+   ],
+   "area": "indoor"
+  },
+  "SEAT_T7_2": {
+   "pos": [
+    -8.6,
+    0.12,
+    -8.0
+   ],
+   "rotY": -1.5708,
+   "facing": [
+    -1.0,
+    -0.0
+   ],
+   "area": "indoor"
+  },
+  "SEAT_T7_3": {
+   "pos": [
+    -9.6,
+    0.12,
+    -7.0
+   ],
+   "rotY": 3.14159,
+   "facing": [
+    0.0,
+    -1.0
+   ],
+   "area": "indoor"
+  },
+  "SEAT_T7_4": {
+   "pos": [
+    -10.6,
+    0.12,
+    -8.0
+   ],
+   "rotY": 1.5708,
+   "facing": [
+    1.0,
+    -0.0
+   ],
+   "area": "indoor"
+  },
+  "SEAT_T8_1": {
+   "pos": [
+    -6.46,
+    0.12,
+    -8.0
+   ],
+   "rotY": 1.5708,
+   "facing": [
+    1.0,
+    -0.0
+   ],
+   "area": "indoor"
+  },
+  "SEAT_T8_2": {
+   "pos": [
+    -4.74,
+    0.12,
+    -8.0
+   ],
+   "rotY": -1.5708,
+   "facing": [
+    -1.0,
+    -0.0
+   ],
+   "area": "indoor"
+  },
+  "SEAT_T9_1": {
+   "pos": [
+    -2.76,
+    0.12,
+    -7.9
+   ],
+   "rotY": 1.5708,
+   "facing": [
+    1.0,
+    -0.0
+   ],
+   "area": "indoor"
+  },
+  "SEAT_T9_2": {
+   "pos": [
+    -1.04,
+    0.12,
+    -7.9
+   ],
+   "rotY": -1.5708,
+   "facing": [
+    -1.0,
+    -0.0
+   ],
+   "area": "indoor"
   },
   "SPOT_altar": {
    "pos": [
@@ -245,15 +445,16 @@
   },
   "SPOT_bell": {
    "pos": [
-    6.65,
-    1.23,
-    -7.2
+    6.35,
+    1.35,
+    -6.25
    ],
    "rotY": -0.0,
    "facing": [
     -0.0,
     1.0
-   ]
+   ],
+   "hint": "service bell on the cashier counter"
   },
   "SPOT_bench": {
    "pos": [
@@ -329,11 +530,102 @@
     -1.0
    ]
   },
+  "SPOT_cam_floor": {
+   "pos": [
+    -4.0,
+    7.0,
+    3.5
+   ],
+   "rotY": -3.14159,
+   "facing": [
+    -0.0,
+    -1.0
+   ],
+   "hint": "zone camera: dining floor",
+   "pitch": 36.0,
+   "fov": 42.0
+  },
+  "SPOT_cam_front": {
+   "pos": [
+    4.5,
+    5.2,
+    1.0
+   ],
+   "rotY": -3.14159,
+   "facing": [
+    -0.0,
+    -1.0
+   ],
+   "hint": "zone camera: cashier and door",
+   "pitch": 32.0,
+   "fov": 42.0
+  },
+  "SPOT_cam_kitchen": {
+   "pos": [
+    -2.5,
+    6.2,
+    -4.0
+   ],
+   "rotY": -3.14159,
+   "facing": [
+    -0.0,
+    -1.0
+   ],
+   "hint": "zone camera: kitchen line",
+   "pitch": 38.0,
+   "fov": 42.0
+  },
+  "SPOT_cam_lane": {
+   "pos": [
+    1.0,
+    4.6,
+    -2.0
+   ],
+   "rotY": 1.5708,
+   "facing": [
+    1.0,
+    0.0
+   ],
+   "hint": "zone camera: drive-thru lane, looks east",
+   "pitch": 24.0,
+   "fov": 42.0
+  },
+  "SPOT_cam_patio": {
+   "pos": [
+    -8.0,
+    8.0,
+    23.0
+   ],
+   "rotY": -3.14159,
+   "facing": [
+    -0.0,
+    -1.0
+   ],
+   "hint": "zone camera: patio",
+   "pitch": 32.0,
+   "fov": 42.0
+  },
+  "SPOT_cam_room": {
+   "pos": [
+    -2.2,
+    11.6247,
+    9.1517
+   ],
+   "rotY": -3.14159,
+   "facing": [
+    -0.0,
+    -1.0
+   ],
+   "hint": "interior view camera anchor",
+   "pitch": 34.0,
+   "fov": 42.0,
+   "pivot": "SPOT_room_centre"
+  },
   "SPOT_carnation": {
    "pos": [
     4.25,
     0.0,
-    18.9
+    21.4
    ],
    "rotY": -3.14159,
    "facing": [
@@ -357,7 +649,7 @@
   "SPOT_counter": {
    "pos": [
     5.2,
-    0.0,
+    0.12,
     -5.3
    ],
    "rotY": -3.14159,
@@ -365,26 +657,39 @@
     -0.0,
     -1.0
    ],
-   "hint": "guest queue point at the walk-up counter"
+   "hint": "guest side of the cashier counter, queue head"
   },
   "SPOT_counter_staff": {
    "pos": [
     5.2,
     0.12,
-    -9.65
+    -7.35
    ],
    "rotY": -0.0,
    "facing": [
     -0.0,
     1.0
    ],
-   "hint": "staff side of the walk-up counter"
+   "hint": "staff side of the indoor cashier counter; front post home slot"
+  },
+  "SPOT_dining": {
+   "pos": [
+    -5.0,
+    0.12,
+    -6.0
+   ],
+   "rotY": -3.14159,
+   "facing": [
+    -0.0,
+    -1.0
+   ],
+   "hint": "dining room centre for abstract slots"
   },
   "SPOT_door": {
    "pos": [
     0.5,
     0.0,
-    -7.4
+    -0.9
    ],
    "rotY": -3.14159,
    "facing": [
@@ -415,6 +720,32 @@
     -0.0,
     -1.0
    ]
+  },
+  "SPOT_handoff": {
+   "pos": [
+    1.8,
+    0.12,
+    -11.6
+   ],
+   "rotY": -3.14159,
+   "facing": [
+    -0.0,
+    -1.0
+   ],
+   "hint": "rotation meeting point by the kitchen gate"
+  },
+  "SPOT_host": {
+   "pos": [
+    -1.7,
+    0.12,
+    -3.7
+   ],
+   "rotY": -0.0,
+   "facing": [
+    -0.0,
+    1.0
+   ],
+   "hint": "host stand, the owner greets here"
   },
   "SPOT_hydrant": {
    "pos": [
@@ -456,7 +787,7 @@
    "pos": [
     3.4,
     0.0,
-    19.3
+    21.8
    ],
    "rotY": -3.14159,
    "facing": [
@@ -464,6 +795,19 @@
     -1.0
    ],
    "hint": "wooden mailbox; letter is loaded only in the private gift build"
+  },
+  "SPOT_menu_indoor": {
+   "pos": [
+    5.15,
+    2.55,
+    -10.25
+   ],
+   "rotY": -0.0,
+   "facing": [
+    -0.0,
+    1.0
+   ],
+   "hint": "indoor menu board, opens the Th\u1ef1c \u0111\u01a1n panel"
   },
   "SPOT_menuboard": {
    "pos": [
@@ -482,7 +826,7 @@
    "pos": [
     -19.0,
     2.66,
-    10.2
+    16.7
    ],
    "rotY": -3.14159,
    "facing": [
@@ -495,7 +839,7 @@
    "pos": [
     -8.0,
     2.66,
-    10.2
+    16.7
    ],
    "rotY": -3.14159,
    "facing": [
@@ -508,7 +852,7 @@
    "pos": [
     3.0,
     2.66,
-    10.2
+    16.7
    ],
    "rotY": -3.14159,
    "facing": [
@@ -651,11 +995,24 @@
     -1.0
    ]
   },
+  "SPOT_pass": {
+   "pos": [
+    0.2,
+    0.12,
+    -10.95
+   ],
+   "rotY": -0.0,
+   "facing": [
+    -0.0,
+    1.0
+   ],
+   "hint": "plates wait on the pass shelf; staff pick up from the kitchen side"
+  },
   "SPOT_patio": {
    "pos": [
     -8.0,
     0.08,
-    2.75
+    9.25
    ],
    "rotY": -3.14159,
    "facing": [
@@ -677,6 +1034,19 @@
    ],
    "hint": "private photo frame, texture loaded only in the gift build"
   },
+  "SPOT_pickup_wait": {
+   "pos": [
+    6.2,
+    0.12,
+    -3.0
+   ],
+   "rotY": -3.14159,
+   "facing": [
+    -0.0,
+    -1.0
+   ],
+   "hint": "take-away guests wait here for their bag"
+  },
   "SPOT_rolls": {
    "pos": [
     1.9,
@@ -693,7 +1063,7 @@
    "pos": [
     -2.0,
     3.4,
-    -12.5
+    -9.25
    ],
    "rotY": -3.14159,
    "facing": [
@@ -702,11 +1072,37 @@
    ],
    "hint": "camera/cutaway reference"
   },
+  "SPOT_room_centre": {
+   "pos": [
+    -2.2,
+    1.0,
+    -6.6
+   ],
+   "rotY": -3.14159,
+   "facing": [
+    -0.0,
+    -1.0
+   ],
+   "hint": "orbit pivot of the interior camera"
+  },
+  "SPOT_room_light": {
+   "pos": [
+    -2.2,
+    3.0,
+    -6.1
+   ],
+   "rotY": -3.14159,
+   "facing": [
+    -0.0,
+    -1.0
+   ],
+   "hint": "anchor of the single interior point light"
+  },
   "SPOT_sign": {
    "pos": [
     -1.5,
     0.0,
-    -5.8
+    0.7
    ],
    "rotY": -3.14159,
    "facing": [
@@ -782,79 +1178,150 @@
    "pos": [
     -19.0,
     0.08,
-    -1.5
+    5.0
    ],
    "rotY": -3.14159,
    "facing": [
     -0.0,
     -1.0
-   ]
+   ],
+   "area": "patio"
+  },
+  "SPOT_table_10": {
+   "pos": [
+    -9.6,
+    0.12,
+    -3.9
+   ],
+   "rotY": -3.14159,
+   "facing": [
+    -0.0,
+    -1.0
+   ],
+   "area": "indoor"
+  },
+  "SPOT_table_11": {
+   "pos": [
+    -5.6,
+    0.12,
+    -3.9
+   ],
+   "rotY": -3.14159,
+   "facing": [
+    -0.0,
+    -1.0
+   ],
+   "area": "indoor"
   },
   "SPOT_table_2": {
    "pos": [
     -12.0,
     0.08,
-    -1.5
+    5.0
    ],
    "rotY": -3.14159,
    "facing": [
     -0.0,
     -1.0
-   ]
+   ],
+   "area": "patio"
   },
   "SPOT_table_3": {
    "pos": [
     -5.0,
     0.08,
-    -1.5
+    5.0
    ],
    "rotY": -3.14159,
    "facing": [
     -0.0,
     -1.0
-   ]
+   ],
+   "area": "patio"
   },
   "SPOT_table_4": {
    "pos": [
     -19.0,
     0.08,
-    5.5
+    12.0
    ],
    "rotY": -3.14159,
    "facing": [
     -0.0,
     -1.0
-   ]
+   ],
+   "area": "patio"
   },
   "SPOT_table_5": {
    "pos": [
     -12.0,
     0.08,
-    5.5
+    12.0
    ],
    "rotY": -3.14159,
    "facing": [
     -0.0,
     -1.0
-   ]
+   ],
+   "area": "patio"
   },
   "SPOT_table_6": {
    "pos": [
     -5.0,
     0.08,
-    5.5
+    12.0
    ],
    "rotY": -3.14159,
    "facing": [
     -0.0,
     -1.0
-   ]
+   ],
+   "area": "patio"
+  },
+  "SPOT_table_7": {
+   "pos": [
+    -9.6,
+    0.12,
+    -8.0
+   ],
+   "rotY": -3.14159,
+   "facing": [
+    -0.0,
+    -1.0
+   ],
+   "area": "indoor"
+  },
+  "SPOT_table_8": {
+   "pos": [
+    -5.6,
+    0.12,
+    -8.0
+   ],
+   "rotY": -3.14159,
+   "facing": [
+    -0.0,
+    -1.0
+   ],
+   "area": "indoor"
+  },
+  "SPOT_table_9": {
+   "pos": [
+    -1.9,
+    0.12,
+    -7.9
+   ],
+   "rotY": -3.14159,
+   "facing": [
+    -0.0,
+    -1.0
+   ],
+   "area": "indoor"
   },
   "SPOT_ticket_001": {
    "pos": [
-    3.3,
-    1.07,
-    -7.5
+    3.7,
+    1.19,
+    -6.3
    ],
    "rotY": -0.0,
    "facing": [
@@ -862,6 +1329,173 @@
     1.0
    ],
    "hint": "first ticket rests on the counter by the rail"
+  },
+  "SPOT_wait_inside": {
+   "pos": [
+    -0.6,
+    0.12,
+    -5.0
+   ],
+   "rotY": -0.0,
+   "facing": [
+    -0.0,
+    1.0
+   ],
+   "hint": "dine-in guests wait here to be seated (ring placement)"
+  },
+  "SPOT_way_back": {
+   "pos": [
+    -9.0,
+    0.12,
+    -15.9
+   ],
+   "rotY": -3.14159,
+   "facing": [
+    -0.0,
+    -1.0
+   ],
+   "hint": "walking waypoint, see links",
+   "links": "SPOT_way_kitchen_w"
+  },
+  "SPOT_way_cashier": {
+   "pos": [
+    5.2,
+    0.12,
+    -8.6
+   ],
+   "rotY": -3.14159,
+   "facing": [
+    -0.0,
+    -1.0
+   ],
+   "hint": "walking waypoint, see links",
+   "links": "SPOT_way_kitchen_e"
+  },
+  "SPOT_way_door_in": {
+   "pos": [
+    0.5,
+    0.12,
+    -2.6
+   ],
+   "rotY": -3.14159,
+   "facing": [
+    -0.0,
+    -1.0
+   ],
+   "hint": "walking waypoint, see links",
+   "links": "SPOT_way_door_out,SPOT_way_floor_c,SPOT_way_floor_n"
+  },
+  "SPOT_way_door_out": {
+   "pos": [
+    0.5,
+    0.09,
+    -0.4
+   ],
+   "rotY": -3.14159,
+   "facing": [
+    -0.0,
+    -1.0
+   ],
+   "hint": "walking waypoint, see links",
+   "links": "SPOT_way_door_in"
+  },
+  "SPOT_way_floor_c": {
+   "pos": [
+    -3.8,
+    0.12,
+    -6.0
+   ],
+   "rotY": -3.14159,
+   "facing": [
+    -0.0,
+    -1.0
+   ],
+   "hint": "walking waypoint, see links",
+   "links": "SPOT_way_door_in,SPOT_way_floor_n,SPOT_way_floor_w"
+  },
+  "SPOT_way_floor_n": {
+   "pos": [
+    1.8,
+    0.12,
+    -8.6
+   ],
+   "rotY": -3.14159,
+   "facing": [
+    -0.0,
+    -1.0
+   ],
+   "hint": "walking waypoint, see links",
+   "links": "SPOT_way_door_in,SPOT_way_floor_c,SPOT_way_gate"
+  },
+  "SPOT_way_floor_w": {
+   "pos": [
+    -7.6,
+    0.12,
+    -6.0
+   ],
+   "rotY": -3.14159,
+   "facing": [
+    -0.0,
+    -1.0
+   ],
+   "hint": "walking waypoint, see links",
+   "links": "SPOT_way_floor_c"
+  },
+  "SPOT_way_gate": {
+   "pos": [
+    1.8,
+    0.12,
+    -11.2
+   ],
+   "rotY": -3.14159,
+   "facing": [
+    -0.0,
+    -1.0
+   ],
+   "hint": "walking waypoint, see links",
+   "links": "SPOT_way_floor_n,SPOT_way_handoff,SPOT_way_kitchen_e"
+  },
+  "SPOT_way_handoff": {
+   "pos": [
+    1.8,
+    0.12,
+    -11.6
+   ],
+   "rotY": -3.14159,
+   "facing": [
+    -0.0,
+    -1.0
+   ],
+   "hint": "walking waypoint, see links",
+   "links": "SPOT_way_gate"
+  },
+  "SPOT_way_kitchen_e": {
+   "pos": [
+    4.6,
+    0.12,
+    -13.4
+   ],
+   "rotY": -3.14159,
+   "facing": [
+    -0.0,
+    -1.0
+   ],
+   "hint": "walking waypoint, see links",
+   "links": "SPOT_way_cashier,SPOT_way_gate,SPOT_way_kitchen_w"
+  },
+  "SPOT_way_kitchen_w": {
+   "pos": [
+    -8.0,
+    0.12,
+    -13.4
+   ],
+   "rotY": -3.14159,
+   "facing": [
+    -0.0,
+    -1.0
+   ],
+   "hint": "walking waypoint, see links",
+   "links": "SPOT_way_back,SPOT_way_kitchen_e"
   },
   "SPOT_window": {
    "pos": [

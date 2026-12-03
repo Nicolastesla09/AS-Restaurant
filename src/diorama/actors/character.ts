@@ -64,7 +64,7 @@ export interface CharacterKit {
 
 interface PropProto {
   mesh: Mesh;
-  attach: Record<'R' | 'L', { socket: string; pos: [number, number, number]; quat: [number, number, number, number]; scale: number }>;
+  attach: Partial<Record<'R' | 'L' | 'H', { socket: string; pos: [number, number, number]; quat: [number, number, number, number]; scale: number }>>;
 }
 
 const triCount = (g: BufferGeometry) => (g.index ? g.index.count : (g.attributes.position?.count ?? 0)) / 3;
@@ -224,6 +224,8 @@ export class Character {
   private readonly props: ReadonlyMap<string, PropProto>;
   private readonly rng: VisualRng;
   private readonly geometry: BufferGeometry;
+  private hatKind: string | null = null;
+  private hatNode: Mesh | null = null;
 
   constructor(parts: CharacterParts) {
     this.id = parts.id;
@@ -298,6 +300,7 @@ export class Character {
       const proto = this.props.get(prop);
       if (!proto) continue;
       const a = proto.attach[hand];
+      if (!a) continue;
       const socket = this.rootBone.getObjectByName(a.socket);
       if (!socket) continue;
       const m = new Mesh(proto.mesh.geometry, proto.mesh.material);
@@ -309,6 +312,31 @@ export class Character {
       socket.add(m);
       this.held.set(key, m);
     }
+  }
+
+  /** Post hat on the head socket: `hat_cook`, `scarf_cook`, `cap_front` or none. */
+  setHat(kind: string | null): void {
+    if (kind === this.hatKind) return;
+    this.hatKind = kind;
+    this.hatNode?.removeFromParent();
+    this.hatNode = null;
+    if (!kind) return;
+    const proto = this.props.get(kind);
+    const a = proto?.attach.H;
+    const socket = a ? this.rootBone.getObjectByName(a.socket) : null;
+    if (!proto || !a || !socket) return;
+    const m = new Mesh(proto.mesh.geometry, proto.mesh.material);
+    m.name = `hat:${kind}`;
+    m.position.set(...a.pos);
+    m.quaternion.set(...a.quat);
+    m.scale.setScalar(a.scale);
+    m.castShadow = true;
+    socket.add(m);
+    this.hatNode = m;
+  }
+
+  get hat(): string | null {
+    return this.hatKind;
   }
 
   /** Face state; `forSec` > 0 returns to the base state afterwards. */

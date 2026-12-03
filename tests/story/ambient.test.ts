@@ -13,7 +13,7 @@ test('ambient.json tables follow the SEAT_T markers of the patio (seat counts pe
   const seats = new Map<number, number>();
   for (const name of Object.keys(spots)) {
     const m = /^SEAT_T(\d+)_(\d+)$/.exec(name);
-    if (m) seats.set(Number(m[1]), Math.max(seats.get(Number(m[1])) ?? 0, Number(m[2])));
+    if (m && Number(m[1]) <= 6) seats.set(Number(m[1]), Math.max(seats.get(Number(m[1])) ?? 0, Number(m[2])));
   }
   const fromMarkers = [...seats.entries()].sort((a, b) => a[0] - b[0]).map(([, n]) => n);
   assert.deepEqual(ambientContent.tables, fromMarkers);

@@ -149,6 +149,13 @@ def build_parts(mat, arm):
         CH.prop_part(mb, nm)
         ob = make_object(mb, f'SM_prop_{nm}', mat, col, hull=False)
         attach = {}
+        if nm in CH.HAT_NAMES:  # authored in armature space: the head socket maps it back, scale 1 (the group carries ACTOR_SCALE)
+            rel = arm.data.bones['socket_head'].matrix_local.inverted()
+            t, q, _ = rel.decompose()
+            ob['attach'] = json.dumps({'H': {'socket': 'socket_head', 'pos': [round(x, 5) for x in t], 'quat': [round(q.x, 5), round(q.y, 5), round(q.z, 5), round(q.w, 5)], 'scale': 1.0}})
+            ob['propScale'] = 1.0
+            objs[f'SM_prop_{nm}'] = ob
+            continue
         for s in 'RL':
             sx = -1 if s == 'R' else 1
             wr = V((CH.WRIST.x * sx, 0, CH.WRIST.z))

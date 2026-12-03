@@ -207,5 +207,213 @@
     0.744140625
    ]
   }
+ },
+ "rig": {
+  "sitHipsDrop": 0.155,
+  "heightM": 1.2,
+  "headM": 0.48,
+  "fps": 30,
+  "hairStyles": [
+   "crop",
+   "sidepart",
+   "buzz",
+   "bob",
+   "long",
+   "ponytail",
+   "bun",
+   "curly",
+   "topknot_short",
+   "bald_gray"
+  ],
+  "tops": [
+   "tshirt",
+   "longsleeve",
+   "hoodie",
+   "polo",
+   "tank",
+   "scrubs",
+   "jacket",
+   "blouse",
+   "rolled"
+  ],
+  "bottoms": [
+   "pants",
+   "shorts",
+   "skirt",
+   "cargo",
+   "overalls"
+  ],
+  "accessories": [
+   "sunhat",
+   "cap",
+   "hardhat",
+   "helmet",
+   "glasses",
+   "backpack",
+   "hivis",
+   "headscarf",
+   "lanyard",
+   "towel"
+  ],
+  "props": [
+   "tray",
+   "bag",
+   "cup",
+   "bowl",
+   "chopsticks",
+   "phone",
+   "spatula",
+   "rag",
+   "selfiestick",
+   "baguette",
+   "bell",
+   "hat_cook",
+   "scarf_cook",
+   "cap_front"
+  ],
+  "aprons": [
+   "anh",
+   "son"
+  ],
+  "sockets": [
+   "socket_hand_R",
+   "socket_hand_L",
+   "socket_head",
+   "socket_back"
+  ]
+ },
+ "clips": {
+  "walk": {
+   "frames": 28,
+   "loop": true
+  },
+  "walk_carry_tray": {
+   "frames": 28,
+   "loop": true
+  },
+  "leave_happy": {
+   "frames": 28,
+   "loop": true
+  },
+  "leave_annoyed": {
+   "frames": 28,
+   "loop": true
+  },
+  "idle": {
+   "frames": 90,
+   "loop": true
+  },
+  "idle_breathe_blink": {
+   "frames": 120,
+   "loop": true
+  },
+  "idle_wait": {
+   "frames": 90,
+   "loop": true
+  },
+  "check_phone": {
+   "frames": 90,
+   "loop": true
+  },
+  "stir": {
+   "frames": 48,
+   "loop": true
+  },
+  "flip_grill": {
+   "frames": 36,
+   "loop": true
+  },
+  "chop": {
+   "frames": 24,
+   "loop": true
+  },
+  "roll_spring_roll": {
+   "frames": 60,
+   "loop": true
+  },
+  "assemble_banh_mi": {
+   "frames": 60,
+   "loop": true
+  },
+  "pack_bag": {
+   "frames": 48,
+   "loop": true
+  },
+  "lift_lid": {
+   "frames": 60,
+   "loop": false
+  },
+  "hand_off": {
+   "frames": 54,
+   "loop": false
+  },
+  "ring_bell": {
+   "frames": 40,
+   "loop": false
+  },
+  "take_payment": {
+   "frames": 48,
+   "loop": false
+  },
+  "pour_coffee": {
+   "frames": 60,
+   "loop": false
+  },
+  "wave": {
+   "frames": 40,
+   "loop": true
+  },
+  "bow": {
+   "frames": 48,
+   "loop": false
+  },
+  "nod": {
+   "frames": 24,
+   "loop": false
+  },
+  "cheer": {
+   "frames": 36,
+   "loop": true
+  },
+  "wipe_table": {
+   "frames": 40,
+   "loop": true
+  },
+  "wipe_brow": {
+   "frames": 60,
+   "loop": false
+  },
+  "high_five": {
+   "frames": 40,
+   "loop": false
+  },
+  "talk": {
+   "frames": 48,
+   "loop": true
+  },
+  "laugh": {
+   "frames": 36,
+   "loop": true
+  },
+  "sit": {
+   "frames": 90,
+   "loop": true
+  },
+  "eat_chopsticks": {
+   "frames": 48,
+   "loop": true
+  },
+  "eat_hand": {
+   "frames": 48,
+   "loop": true
+  },
+  "drink": {
+   "frames": 60,
+   "loop": true
+  },
+  "drive_idle": {
+   "frames": 60,
+   "loop": true
+  }
  }
 }

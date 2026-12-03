@@ -187,6 +187,11 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
     staff.set(id, w);
   }
 
+  /** The post hat: Loan Anh a red scarf and Son a cream toque in the kitchen, either a jade cap at the front. */
+  const hatFor = (id: StaffId, post: PostId): string => (post === 'front' ? 'cap_front' : id === 'anh' ? 'scarf_cook' : 'hat_cook');
+  const otherPost = (post: PostId): PostId => (post === 'kitchen' ? 'front' : 'kitchen');
+  for (const id of ['anh', 'son'] as const) staff.get(id)!.char.setHat(hatFor(id, id === 'anh' ? 'kitchen' : 'front'));
+
   /** Who holds a post in the latest snapshot (the opening layout before the first one). */
   const holderOf = (post: PostId): StaffId => {
     const st = snapshot?.staff;
@@ -389,6 +394,9 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
       const slot = snap.staffAt[id];
       const swapping = slot === HANDOFF_SLOT;
       const place = swapping ? handoffPlacement(st.post) : staffPlacement(spots, slot);
+      // the hat changes hands at the middle of the swap (when they meet; at once with reduced motion), otherwise follows the post
+      if (!swapping) w.char.setHat(hatFor(id, st.post));
+      else if (reduced) w.char.setHat(hatFor(id, otherPost(st.post)));
       const key = `${place.x.toFixed(2)},${place.z.toFixed(2)}`;
       if (w.slotKey !== key) {
         w.slotKey = key;
@@ -397,6 +405,7 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
           // both nod to each other when they meet (the reduced-motion snap arrives at once, so the nod is skipped)
           w.onArrive = () => {
             w.onArrive = null;
+            w.char.setHat(hatFor(id, otherPost(st.post)));
             w.char.play('nod');
           };
         }

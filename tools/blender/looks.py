@@ -37,9 +37,9 @@ def look(skin, hair, color, t, b, shoes=('ink:4', 'cream:5'), accs=(), scale=1.0
 HEROES = {
     'anh': {
         **look('skin_light', 'bun', 'hair_black', top('tshirt', 'cream:4', 'red:3', 'cream:2'), bottom('pants', 'ink:5'),
-               accs=[acc('headscarf', 'jade:3', 'jade:1')], scale=1.0),
+               accs=[], scale=1.0),
         'apron': {'kind': 'anh', 'main': 'red:3', 'trim': 'red:5', 'ties': 'red:1'},
-        'altHeadscarf': 'red:5', 'note': 'Stand-in for Anh: Saigon-red bib apron to the knees, hair in a high bun, headscarf optional. Not a likeness.',
+        'note': 'Stand-in for Anh: Saigon-red bib apron to the knees, hair in a high bun, headscarf is a post hat (SM_prop_scarf_cook). Not a likeness.',
     },
     'son': {
         **look('skin_tan', 'sidepart', 'hair_black', top('rolled', 'cream:6', 'cream:3', 'cream:4'), bottom('pants', 'ink:4'),

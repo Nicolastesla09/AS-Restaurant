@@ -621,9 +621,22 @@ def prop_part(mb, name):
         mb.cyl(0.05, 0.04, 'lantern:3', seg=8, at=(0, 0, 0.0), r2=0.025, bevel=0.01)
     elif name == 'leash':
         mb.rod((0, 0, 0.0), (0.0, -0.1, -0.12), 0.006, 'ink:4', 4)
+    elif name == 'hat_cook':  # Son: cream low toque (head-space, origin at the armature origin)
+        tube(mb, (0, 0, 1.08), (0, 0, 1.18), [(0, 0.25, 0.23), (1, 0.245, 0.225)], SEG_B, 'cream:5', True, None, (False, False))
+        blob(mb, (0, 0.0, 1.235), 0.19, 0.18, 0.09, 'cream:6', 8, 4)
+    elif name == 'scarf_cook':  # Loan Anh: Saigon-red headscarf, tied at the back
+        tube(mb, (0, 0, 1.02), (0, 0, 1.115), [(0, 0.268, 0.242), (0.5, 0.275, 0.248), (1, 0.262, 0.236)], SEG_B, 'red:5', True, None, (False, False))
+        blob(mb, (0, 0.235, 1.07), 0.05, 0.04, 0.045, 'red:5', 6, 3)
+        for sx in (-1, 1):
+            mb.bbox(sx * 0.035 - 0.018, 0.23, 0.97, sx * 0.035 + 0.018, 0.262, 1.06, 'red:3', bevel=0.0)
+    elif name == 'cap_front':  # front of house: jade cap with a cream brim
+        build_head(mb, 'jade:5', 0.018, skip=lambda c: c.z < 1.03, zmin=0.98, caps=(False, True))
+        mb.bbox(-0.15, -0.37, 1.06, 0.15, -0.2, 1.09, 'cream:5', bevel=0.0)
+        blob(mb, (0, 0.0, 1.21), 0.03, 0.03, 0.02, 'cream:5', 5, 2)
     else:
         raise KeyError(name)
     return mb
 
 
-PROP_NAMES = ['tray', 'bag', 'cup', 'bowl', 'chopsticks', 'phone', 'spatula', 'rag', 'selfiestick', 'baguette', 'bell']
+PROP_NAMES = ['tray', 'bag', 'cup', 'bowl', 'chopsticks', 'phone', 'spatula', 'rag', 'selfiestick', 'baguette', 'bell', 'hat_cook', 'scarf_cook', 'cap_front']
+HAT_NAMES = ('hat_cook', 'scarf_cook', 'cap_front')

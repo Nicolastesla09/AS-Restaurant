@@ -50,7 +50,7 @@ Copy the file to `src/story/giftLetter.local.json` before running `npm run build
 
 ## 2. Character and photo files
 
-1. Make `chars_base.glb` and `anims.glb` with the same node, bone and material names as the public ones (`npm run assets:validate` checks the names; see `spec/tasks/M7.md`). The public stand-ins are in `public/models/`.
+1. Make `chars_base.glb` and `anims.glb` with the same node, bone and material names as the public ones (`npm run assets:validate` checks the names; see `spec/tasks/M7.md`). A private `chars_base.glb` must also carry the post hats `SM_prop_hat_cook`, `SM_prop_scarf_cook` and `SM_prop_cap_front` (attach extras with an `H` entry on `socket_head`, built by `tools/blender/build_characters.py`), and Anh's look must not bake a headscarf in. The public stand-ins are in `public/models/`.
 2. Optimise them the way the public models are (`tools/gltf/optimize.sh`). The script writes a compressed file and an uncompressed twin in `plain/`. The twin is what loads when a strict Content-Security-Policy blocks WebAssembly, so ship both.
 3. Put the files in `private/models/` (and the twins in `private/models/plain/`).
 
