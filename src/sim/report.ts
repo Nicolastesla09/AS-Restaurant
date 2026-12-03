@@ -9,6 +9,7 @@ import type {
   SimEvent,
   SimReport,
   StaffId,
+  TableArea,
   StationId,
   TicketReport,
 } from './types.ts';
@@ -26,6 +27,9 @@ export interface TickSample {
   stationBusy: Partial<Record<StationId, number>>;
   lane: number;
   counter: number;
+  /** Seats with a guest and seats in total, per area. */
+  seatsTaken: Record<TableArea, number>;
+  seatsTotal: Record<TableArea, number>;
   openTickets: number;
 }
 
@@ -94,6 +98,9 @@ export function createReportCollector(opts: {
   const rotation = { count: 0, skipped: 0, deferred: 0, handoffSec: 0, crispLostNearRotation: 0 };
   const stationBusySec: Partial<Record<StationId, number>> = {};
   const queueByMinute: SimReport['queueByMinute'] = [];
+  const seated: Record<TableArea, number> = { indoor: 0, patio: 0 };
+  const occupancy: Record<TableArea, { taken: number; total: number }> = { indoor: { taken: 0, total: 0 }, patio: { taken: 0, total: 0 } };
+  let tableChecks = 0;
 
   const ticketFor = (id: string): TicketInfo | undefined => tickets.get(id);
 
@@ -173,6 +180,12 @@ export function createReportCollector(opts: {
         case 'guest_abandoned':
           abandoned += 1;
           break;
+        case 'guest_seated':
+          seated[e.area] += 1;
+          break;
+        case 'table_checked':
+          tableChecks += 1;
+          break;
         case 'staff_rotated':
           rotation.count += 1;
           break;
@@ -195,6 +208,10 @@ export function createReportCollector(opts: {
         if (post) staffPostSec[id][post] += 1;
       }
       for (const post of ['kitchen', 'front'] as const) if (s.postBusy[post]) postBusySec[post] += 1;
+      for (const area of ['indoor', 'patio'] as const) {
+        occupancy[area].taken += s.seatsTaken[area];
+        occupancy[area].total += s.seatsTotal[area];
+      }
       for (const [station, n] of Object.entries(s.stationBusy) as [StationId, number][]) {
         stationBusySec[station] = (stationBusySec[station] ?? 0) + n;
       }
@@ -300,6 +317,11 @@ export function createReportCollector(opts: {
           son: { ...staffPostSec.son },
         },
         rotation: { ...rotation },
+        seatsByArea: {
+          indoor: { seated: seated.indoor, avgOccupancy: occupancy.indoor.total ? Math.round((occupancy.indoor.taken / occupancy.indoor.total) * 1000) / 1000 : 0 },
+          patio: { seated: seated.patio, avgOccupancy: occupancy.patio.total ? Math.round((occupancy.patio.taken / occupancy.patio.total) * 1000) / 1000 : 0 },
+        },
+        tableChecks,
         stationUtilization,
         queueByMinute: [...queueByMinute],
         tickets: ticketReports,

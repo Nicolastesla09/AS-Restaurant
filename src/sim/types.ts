@@ -22,7 +22,8 @@ export type StationId =
   | 'rolls'
   | 'drinks'
   | 'pack'
-  | 'window';
+  | 'window'
+  | 'counter';
 
 // ---------- Content (src/content/*.json) ----------
 
@@ -34,6 +35,8 @@ export interface RecipeStep {
   handsSec: number;
   /** Resource (station) busy time in game-seconds. */
   stationSec: number;
+  /** Short text for the cook HUD and the log (content only, ignored by the engine). */
+  label?: { vi: string; en: string };
 }
 
 export interface DishRecipe {
@@ -46,12 +49,20 @@ export interface RecipesContent {
   /** Keyed by dish ID from src/data/menuData.ts. */
   dishes: Record<string, DishRecipe>;
   service: {
-    /** Customer-facing order taking (drive-thru speaker, counter or table). */
+    /** Player-only greeting at the counter or the window (the AI acknowledges a guest when it starts take_order). */
+    greet: RecipeStep[];
+    /** Customer-facing order taking (drive-thru speaker or cashier counter). */
     takeOrder: RecipeStep[];
-    /** Drive-thru and walk-up pack and hand-off. */
+    /** Showing a dine-in guest to a table. */
+    seat: RecipeStep[];
+    /** Drive-thru pack and hand-off at the window. */
     handoff: RecipeStep[];
-    /** Carrying food to a patio seat. */
+    /** Take-away pack and hand-off at the cashier counter. */
+    counterHandoff: RecipeStep[];
+    /** Carrying food to a table, indoor or patio. */
     patioRun: RecipeStep[];
+    /** Asking a table how everything is, once. */
+    checkTable: RecipeStep[];
     /** Clearing a table after guests leave. */
     bus: RecipeStep[];
   };
@@ -277,7 +288,9 @@ export interface StaffProfile {
 }
 
 /** What `set_inputs` and `mergeInputs` accept: nested policy and profiles may be partial. */
-export type SimInputsPatch = Omit<Partial<SimInputs>, 'rotation' | 'staffProfiles'> & {
+export type SimInputsPatch = Omit<Partial<SimInputs>, 'rotation' | 'staffProfiles' | 'tables'> & {
+  /** Old seat-count lists are accepted and become patio tables. */
+  tables?: ReadonlyArray<number | TableSpec>;
   rotation?: Partial<RotationPolicy>;
   staffProfiles?: { [K in StaffId]?: { owner?: boolean; skill?: Partial<Record<PostId, number>> } };
 };
@@ -303,8 +316,14 @@ export interface SimInputs {
   /** When set, guests come from this list instead of the arrival process. */
   scheduledArrivals: ScheduledArrival[] | null;
   quotedWindowSec: number;
-  /** Seats per table. */
-  tables: number[];
+  /** Tables in order: T1..Tn, each with seats and an area. */
+  tables: TableSpec[];
+  /** Share of dine-in guests who prefer an indoor table. */
+  indoorShare: number;
+  /** A table is checked once, this long after the food arrived. */
+  checkTableAfterSec: number;
+  /** Satisfaction points a table check adds (cap 100). */
+  checkTableBonus: number;
   eatSec: { base: number; spread: number };
   inventory: Inventory;
   patienceEnabled: boolean;
@@ -361,7 +380,9 @@ export type SimEvent =
   | (EventBase & { type: 'lid_lifted'; ticketId: string })
   | (EventBase & { type: 'ticket_ready'; ticketId: string; guestId: string })
   | (EventBase & { type: 'handed_off'; ticketId: string; guestId: string; staff: StaffId | null })
-  | (EventBase & { type: 'guest_seated'; guestId: string; seatIds: string[] })
+  | (EventBase & { type: 'guest_greeted'; guestId: string; staff: StaffId })
+  | (EventBase & { type: 'guest_seated'; guestId: string; seatIds: string[]; tableId: string; area: TableArea })
+  | (EventBase & { type: 'table_checked'; tableId: string; guestId: string; staff: StaffId | null })
   | (EventBase & { type: 'table_bussed'; tableId: string })
   | (EventBase & { type: 'guest_finished'; guestId: string; satisfaction: number; waitSec: number })
   | (EventBase & { type: 'compliment'; guestId: string; lineId: string; lang: Lang })
@@ -415,6 +436,19 @@ export interface SnapshotGuest {
   vehicleId: string | null;
   seatId: string | null;
   partySize: number;
+  /** Area of the table the guest sits at (null until seated). */
+  area: TableArea | null;
+  tableId: string | null;
+  ticketId: string | null;
+}
+
+export interface SnapshotTable {
+  id: string;
+  area: TableArea;
+  seats: string[];
+  guestId: string | null;
+  dirty: boolean;
+  checked: boolean;
 }
 
 export interface SnapshotStaff {
@@ -448,8 +482,15 @@ export interface SimSnapshot {
   /** Abstract slots, never world coordinates. */
   lane: string[];
   cars: SnapshotCar[];
-  /** Guests waiting at the counter to order or collect. */
+  /** Alias of `cashierQueue` (kept for one milestone). */
   counter: string[];
+  /** On-foot guests waiting to order or ordering, front first. */
+  cashierQueue: string[];
+  /** Take-away guests waiting for their order. */
+  pickupWait: string[];
+  /** Dine-in guests who have ordered and wait for a table. */
+  waitingSeat: string[];
+  tables: SnapshotTable[];
   /** Every guest still in the shop (not yet finished or abandoned). */
   guests: SnapshotGuest[];
   /** Seat ID to guest ID (null when free). */
@@ -530,6 +571,10 @@ export interface SimReport {
   /** Seconds each person held each post while present (sampled every game-second). */
   staffPostSec: Record<StaffId, Record<PostId, number>>;
   rotation: RotationReport;
+  /** Dine-in parties seated per area and the average share of seats taken. */
+  seatsByArea: Record<TableArea, { seated: number; avgOccupancy: number }>;
+  /** Table checks done. */
+  tableChecks: number;
   stationUtilization: Partial<Record<StationId, number>>;
   /** One entry per game-minute. */
   queueByMinute: { minute: number; lane: number; counter: number; openTickets: number }[];

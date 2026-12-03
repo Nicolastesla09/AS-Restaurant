@@ -28,7 +28,8 @@ export interface TicketStepPlan {
 export function stepsForDish(book: RecipeBook, dishId: string, channel: Channel): TicketStepPlan[] {
   const recipe = book.dishes[dishId];
   if (!recipe) throw new Error(`recipes: no recipe for dish "${dishId}"`);
-  const service = channel === 'dine_in' ? book.service.patioRun : book.service.handoff;
+  // cars are handed their bag at the window, take-away guests at the cashier counter, dine-in food is brought to the table
+  const service = channel === 'dine_in' ? book.service.patioRun : channel === 'walk_up' ? book.service.counterHandoff : book.service.handoff;
   return [
     ...recipe.steps.map((step) => ({ step, phase: 'cook' as const })),
     ...service.map((step) => ({ step, phase: 'service' as const })),

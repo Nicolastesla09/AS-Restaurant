@@ -69,6 +69,6 @@ test('a shift sounds like Phoenix: Vietnamese and mixed speech make up a large s
 });
 
 test('the rehearsal default is untouched by the ambient shop', () => {
-  assert.deepEqual(DEFAULT_SIM_INPUTS.tables, [2, 2, 4, 4]);
+  assert.deepEqual(DEFAULT_SIM_INPUTS.tables, [2, 2, 4, 4].map((seats) => ({ seats, area: 'patio' })));
   assert.equal(DEFAULT_SIM_INPUTS.channelSplit?.drive_thru, 0.5);
 });

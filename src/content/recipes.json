@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "note": "Illustrative, editable. Times in game-seconds. hands = staff busy time, station = resource busy time (plan 6.5). service.takeOrder and service.bus are assumptions added in M2.",
+  "note": "Illustrative, editable. Times in game-seconds. hands = staff busy time, station = resource busy time (plan 6.5). service.takeOrder and service.bus are assumptions added in M2; greet, seat, counterHandoff and checkTable come with the dining room (M13). label is shown in the cook HUD and the log.",
   "dishes": {
     "cn-thit-kho": {
       "steps": [
@@ -9,28 +9,44 @@
           "role": "cook",
           "station": "banh_mi_board",
           "handsSec": 60,
-          "stationSec": 0
+          "stationSec": 0,
+          "label": {
+            "vi": "Cho gạo + thịt kho vào niêu",
+            "en": "Add rice and braised pork"
+          }
         },
         {
           "name": "cook",
           "role": "cook",
           "station": "burner",
           "handsSec": 30,
-          "stationSec": 720
+          "stationSec": 720,
+          "label": {
+            "vi": "Bắc niêu lên bếp",
+            "en": "Put the pot on the fire"
+          }
         },
         {
           "name": "crisp",
           "role": "cook",
           "station": "burner",
           "handsSec": 30,
-          "stationSec": 180
+          "stationSec": 180,
+          "label": {
+            "vi": "Nhấc nắp · cháy giòn",
+            "en": "Lift the lid · crisp the crust"
+          }
         },
         {
           "name": "plate",
           "role": "cook",
           "station": "banh_mi_board",
           "handsSec": 60,
-          "stationSec": 0
+          "stationSec": 0,
+          "label": {
+            "vi": "Ra niêu",
+            "en": "Plate it"
+          }
         }
       ]
     },
@@ -41,14 +57,22 @@
           "role": "cook",
           "station": "grill",
           "handsSec": 60,
-          "stationSec": 240
+          "stationSec": 240,
+          "label": {
+            "vi": "Nướng thịt",
+            "en": "Grill the pork"
+          }
         },
         {
           "name": "assemble",
           "role": "cook",
           "station": "banh_mi_board",
           "handsSec": 90,
-          "stationSec": 0
+          "stationSec": 0,
+          "label": {
+            "vi": "Kẹp bánh mì",
+            "en": "Fill the bánh mì"
+          }
         }
       ]
     },
@@ -59,7 +83,11 @@
           "role": "cook",
           "station": "rolls",
           "handsSec": 180,
-          "stationSec": 0
+          "stationSec": 0,
+          "label": {
+            "vi": "Cuốn gỏi",
+            "en": "Roll the rolls"
+          }
         }
       ]
     },
@@ -70,26 +98,64 @@
           "role": "any",
           "station": "drinks",
           "handsSec": 30,
-          "stationSec": 240
+          "stationSec": 240,
+          "label": {
+            "vi": "Pha phin",
+            "en": "Brew the phin"
+          }
         },
         {
           "name": "finish",
           "role": "any",
           "station": "drinks",
           "handsSec": 30,
-          "stationSec": 0
+          "stationSec": 0,
+          "label": {
+            "vi": "Thêm đá, sữa",
+            "en": "Add milk and ice"
+          }
         }
       ]
     }
   },
   "service": {
+    "greet": [
+      {
+        "name": "greet",
+        "role": "window",
+        "station": null,
+        "handsSec": 5,
+        "stationSec": 0,
+        "label": {
+          "vi": "Chào khách",
+          "en": "Greet the guest"
+        }
+      }
+    ],
     "takeOrder": [
       {
         "name": "take_order",
         "role": "window",
         "station": null,
         "handsSec": 40,
-        "stationSec": 0
+        "stationSec": 0,
+        "label": {
+          "vi": "Nhận đơn",
+          "en": "Take the order"
+        }
+      }
+    ],
+    "seat": [
+      {
+        "name": "seat",
+        "role": "window",
+        "station": null,
+        "handsSec": 15,
+        "stationSec": 0,
+        "label": {
+          "vi": "Xếp bàn",
+          "en": "Seat the guest"
+        }
       }
     ],
     "handoff": [
@@ -98,14 +164,46 @@
         "role": "window",
         "station": "pack",
         "handsSec": 30,
-        "stationSec": 0
+        "stationSec": 0,
+        "label": {
+          "vi": "Đóng túi",
+          "en": "Pack the bag"
+        }
       },
       {
         "name": "hand_off",
         "role": "window",
         "station": "window",
         "handsSec": 30,
-        "stationSec": 0
+        "stationSec": 0,
+        "label": {
+          "vi": "Giao món",
+          "en": "Hand it over"
+        }
+      }
+    ],
+    "counterHandoff": [
+      {
+        "name": "pack",
+        "role": "window",
+        "station": "pack",
+        "handsSec": 30,
+        "stationSec": 0,
+        "label": {
+          "vi": "Đóng túi",
+          "en": "Pack the bag"
+        }
+      },
+      {
+        "name": "hand_off",
+        "role": "window",
+        "station": "counter",
+        "handsSec": 30,
+        "stationSec": 0,
+        "label": {
+          "vi": "Giao món",
+          "en": "Hand it over"
+        }
       }
     ],
     "patioRun": [
@@ -114,7 +212,24 @@
         "role": "window",
         "station": null,
         "handsSec": 60,
-        "stationSec": 0
+        "stationSec": 0,
+        "label": {
+          "vi": "Bưng món",
+          "en": "Bring the food"
+        }
+      }
+    ],
+    "checkTable": [
+      {
+        "name": "check_table",
+        "role": "window",
+        "station": null,
+        "handsSec": 10,
+        "stationSec": 0,
+        "label": {
+          "vi": "Hỏi thăm",
+          "en": "Check on the table"
+        }
       }
     ],
     "bus": [
@@ -123,7 +238,11 @@
         "role": "any",
         "station": null,
         "handsSec": 30,
-        "stationSec": 0
+        "stationSec": 0,
+        "label": {
+          "vi": "Dọn bàn",
+          "en": "Clear the table"
+        }
       }
     ]
   }

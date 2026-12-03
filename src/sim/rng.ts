@@ -3,8 +3,8 @@
 // any other stream has been consumed. That keeps arrivals, orders and patience
 // independent of how the simulation reacts to staffing changes.
 
-export type StreamName = 'arrivals' | 'orders' | 'patience' | 'dialogue';
-export const STREAM_NAMES: readonly StreamName[] = ['arrivals', 'orders', 'patience', 'dialogue'];
+export type StreamName = 'arrivals' | 'orders' | 'patience' | 'dialogue' | 'seating';
+export const STREAM_NAMES: readonly StreamName[] = ['arrivals', 'orders', 'patience', 'dialogue', 'seating'];
 
 export interface Rng {
   readonly seed: number;
@@ -90,5 +90,6 @@ export function createStreams(masterSeed: number): Streams {
     orders: master.fork('orders'),
     patience: master.fork('patience'),
     dialogue: master.fork('dialogue'),
+    seating: master.fork('seating'),
   };
 }

@@ -33,7 +33,7 @@ export const RESOURCE_PLAIN: Record<LimitingResourceId, string> = {
   cook: 'Tay đầu bếp không rảnh: người ở bếp còn đang làm món khác nên đơn kế tiếp phải chờ.',
   front: 'Quầy trước còn bận nên món đã xong phải chờ mới được đưa ra.',
   lane: 'Làn xe đã đầy, xe mới không vào được hoặc bỏ đi.',
-  seats: 'Hết bàn ở sân, khách ăn tại chỗ phải chờ hoặc bỏ về.',
+  seats: 'Hết bàn trong nhà và ngoài hiên, khách ăn tại chỗ phải chờ hoặc bỏ về.',
   portions: 'Hết nguyên liệu nên có món không làm được.',
   break: 'Có người đang nghỉ nên bếp hoặc cửa sổ thiếu một tay.',
   rotation: 'Hai người đang đi đổi ca và bàn giao nên đơn kế tiếp phải chờ.',
@@ -44,14 +44,14 @@ export const RESOURCE_PLAIN_EN: Record<LimitingResourceId, string> = {
   cook: 'The cook’s hands are full with another dish, so the next order has to wait.',
   front: 'The front is still busy, so finished food waits to be handed out.',
   lane: 'The lane is full: new cars cannot get in, or drive away.',
-  seats: 'No free tables on the patio: guests who eat in wait or leave.',
+  seats: 'No free tables indoors or on the patio: guests who eat in wait or leave.',
   portions: 'Ingredients ran out, so some dishes cannot be made.',
   break: 'Someone is on a break, so the kitchen or the window is a pair of hands short.',
   rotation: 'Both people are walking over and handing the posts over, so the next order waits.',
 };
 
-export const CHANNEL_NAME: Record<Channel, string> = { drive_thru: 'Xe qua cửa sổ', walk_up: 'Khách đi bộ', dine_in: 'Ăn tại sân' };
-export const CHANNEL_NAME_EN: Record<Channel, string> = { drive_thru: 'Drive-thru cars', walk_up: 'Walk-up guests', dine_in: 'Patio guests' };
+export const CHANNEL_NAME: Record<Channel, string> = { drive_thru: 'Xe qua cửa sổ', walk_up: 'Mang đi', dine_in: 'Ăn tại quán' };
+export const CHANNEL_NAME_EN: Record<Channel, string> = { drive_thru: 'Drive-thru', walk_up: 'Take-away', dine_in: 'Eat in' };
 
 const STATION_NAME_EN: Record<StationId, string> = {
   burner: 'Claypot burners',
@@ -61,6 +61,7 @@ const STATION_NAME_EN: Record<StationId, string> = {
   drinks: 'Drinks bar',
   pack: 'Packing table',
   window: 'Window',
+  counter: 'Cashier counter',
 };
 const STATION_NAME: Record<StationId, string> = {
   burner: 'Lò niêu',
@@ -70,6 +71,7 @@ const STATION_NAME: Record<StationId, string> = {
   drinks: 'Quầy nước',
   pack: 'Bàn gói',
   window: 'Cửa sổ',
+  counter: 'Quầy thu ngân',
 };
 
 export const resourceName = (id: LimitingResourceId | 'none', lang: ReportLang = 'vi'): string =>
@@ -227,6 +229,9 @@ export interface ReportView {
   channels: { channel: Channel; name: string; count: number; longest: string; average: string }[];
   longestWait: string;
   rotation: RotationBlock;
+  /** "Trong nhà 5 · Ngoài hiên 3" and the table-check count, plain text for the report. */
+  seatsText: string;
+  checksText: string;
 }
 
 export function formatReport(report: SimReport, lang: ReportLang = 'vi'): ReportView {
@@ -253,6 +258,11 @@ export function formatReport(report: SimReport, lang: ReportLang = 'vi'): Report
     })),
     longestWait: formatDuration(report.longestWaitSec, lang),
     rotation: rotationBlock(report, lang),
+    seatsText:
+      lang === 'vi'
+        ? `Trong nhà ${report.seatsByArea.indoor.seated} · Ngoài hiên ${report.seatsByArea.patio.seated}`
+        : `Indoors ${report.seatsByArea.indoor.seated} · Patio ${report.seatsByArea.patio.seated}`,
+    checksText: lang === 'vi' ? `Hỏi thăm bàn: ${report.tableChecks}` : `Table checks: ${report.tableChecks}`,
   };
 }
 
@@ -290,6 +300,8 @@ const METRICS: Metric[] = [
   { key: 'compliments', label: 'Lời khen', labelEn: 'Compliments', value: (r) => r.compliments, format: count, higherIsBetter: true },
   { key: 'anh', label: `${staffName('anh')} bận`, labelEn: `${staffName('anh')} busy`, value: (r) => percent(r.staffUtilization.anh), format: (n) => `${n}%`, higherIsBetter: false },
   { key: 'son', label: `${staffName('son')} bận`, labelEn: `${staffName('son')} busy`, value: (r) => percent(r.staffUtilization.son), format: (n) => `${n}%`, higherIsBetter: false },
+  { key: 'indoor', label: 'Khách ngồi trong nhà', labelEn: 'Parties seated indoors', value: (r) => r.seatsByArea.indoor.seated, format: count, higherIsBetter: true },
+  { key: 'checks', label: 'Lần hỏi thăm bàn', labelEn: 'Table checks', value: (r) => r.tableChecks, format: count, higherIsBetter: true },
   { key: 'swaps', label: 'Số lần đổi ca', labelEn: 'Shift swaps', value: (r) => r.rotation.count, format: count, higherIsBetter: false },
   { key: 'handover', label: 'Phút bàn giao', labelEn: 'Hand-over minutes', value: (r) => Math.round((r.rotation.handoffSec / 60) * 10) / 10, format: (n, lang) => (lang === 'vi' ? `${n} phút` : `${n} min`), higherIsBetter: false },
 ];

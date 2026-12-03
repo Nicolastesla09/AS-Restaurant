@@ -146,6 +146,10 @@ export const RehearsalReport: React.FC<RehearsalReportProps> = ({ lang, report, 
         ))}
       </ul>
 
+      <p className="mt-3 text-sm text-[#241916]" data-testid="dining-summary">
+        {v.seatsText} · {v.checksText}
+      </p>
+
       <section className="mt-3" aria-label={tr('Đổi ca', 'Shift swaps')} data-testid="rotation-block">
         <h4 className="text-sm font-bold text-[#241916]">{tr('Đổi ca', 'Shift swaps')}</h4>
         <p className="text-sm text-[#241916]" data-testid="rotation-summary">{v.rotation.summary}</p>

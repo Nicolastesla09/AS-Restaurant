@@ -1,4 +1,5 @@
 // Default scenario (the "v3 default scenario": two people, two burners, six-car lane, lunch rush).
+import { normalizeTables } from './tables.ts';
 import type { Channel, RotationPolicy, SimInputs, SimInputsPatch, StaffProfile, StationId } from './types.ts';
 
 export const DEFAULT_STATION_CAPACITY: Record<StationId, number> = {
@@ -9,6 +10,7 @@ export const DEFAULT_STATION_CAPACITY: Record<StationId, number> = {
   drinks: 4,
   pack: 1,
   'window': 1,
+  counter: 1,
 };
 
 export const DEFAULT_CHANNEL_SPLIT: Record<Channel, number> = {
@@ -69,7 +71,10 @@ export const DEFAULT_SIM_INPUTS: SimInputs = {
   },
   scheduledArrivals: null,
   quotedWindowSec: 20 * 60,
-  tables: [2, 2, 4, 4],
+  tables: normalizeTables([2, 2, 4, 4]),
+  indoorShare: 0.6,
+  checkTableAfterSec: 90,
+  checkTableBonus: 5,
   eatSec: { base: 600, spread: 240 },
   inventory: { baguettes: 60, claypotPortions: 40, porkPortions: 80, drinkPortions: 60 },
   patienceEnabled: true,
@@ -89,6 +94,7 @@ export function mergeInputs(base: SimInputs, patch: SimInputsPatch): SimInputs {
   return {
     ...base,
     ...patch,
+    tables: normalizeTables(patch.tables ?? base.tables),
     stationCapacity: { ...base.stationCapacity, ...(patch.stationCapacity ?? {}) },
     inventory: { ...base.inventory, ...(patch.inventory ?? {}) },
     rotation: { ...base.rotation, ...(patch.rotation ?? {}) },

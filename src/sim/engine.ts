@@ -14,6 +14,7 @@ import { createLane, type LaneModel, type LaneNotice } from './lane.ts';
 import { buildRecipeBook, portionsFor, stepsForDish, type RecipeBook } from './recipes.ts';
 import { createReportCollector, type ReportCollector } from './report.ts';
 import { createStreams, type Streams } from './rng.ts';
+import { chooseTable, createTables, type TableRec } from './tables.ts';
 import { DEFAULT_STATION_CAPACITY, mergeInputs } from './scenario.ts';
 import { schedule, type Assignment, type Blocked, type SchedTask, type StationGate } from './scheduler.ts';
 import { createRotation, isReserved, noteOpened, requestCommand, updateRotation, type RotationState } from './rotation.ts';
@@ -42,6 +43,7 @@ import type {
   SimReport,
   SimSnapshot,
   SnapshotStaff,
+  SnapshotTable,
   StaffContent,
   StaffId,
   Station,
@@ -98,10 +100,12 @@ interface TicketRec {
 type Job =
   | { id: number; kind: 'step'; finishAt: number; staff: StaffId | null; ticket: TicketRec; stepIndex: number; unit: number | null }
   | { id: number; kind: 'take_order'; finishAt: number; staff: StaffId; guestId: string }
-  | { id: number; kind: 'bus'; finishAt: number; staff: StaffId; tableIndex: number };
+  | { id: number; kind: 'bus'; finishAt: number; staff: StaffId; tableIndex: number }
+  | { id: number; kind: 'seat'; finishAt: number; staff: StaffId; guestId: string; tableIndex: number }
+  | { id: number; kind: 'check'; finishAt: number; staff: StaffId; guestId: string; tableIndex: number };
 
 type EngineTask = SchedTask & {
-  kind: 'step' | 'take_order' | 'bus';
+  kind: 'step' | 'take_order' | 'bus' | 'seat' | 'check';
   waitingSince: number;
   ticket?: TicketRec;
   guestId?: string;
@@ -109,20 +113,6 @@ type EngineTask = SchedTask & {
   continuation?: boolean;
   step: RecipeStep;
 };
-
-interface SeatRec {
-  id: string;
-  tableIndex: number;
-  guestId: string | null;
-}
-
-interface TableRec {
-  id: string;
-  seats: SeatRec[];
-  needsBussing: boolean;
-  bussingBy: boolean;
-  dirtySince: number;
-}
 
 const SLOT_FOR_STATION: Record<StationId, string> = {
   burner: 'SPOT_burner',
@@ -132,6 +122,7 @@ const SLOT_FOR_STATION: Record<StationId, string> = {
   drinks: 'SPOT_drinks',
   pack: 'SPOT_pack',
   'window': 'SPOT_window',
+  counter: 'SPOT_counter_staff',
 };
 
 const pad = (n: number, width = 3) => String(n).padStart(width, '0');
@@ -141,6 +132,8 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
   const dishIds = Object.keys(book.dishes).sort();
   const takeOrderStep = book.service.takeOrder[0];
   const busStep = book.service.bus[0];
+  const seatStep = book.service.seat[0];
+  const checkStep = book.service.checkTable[0];
 
   let inputs: SimInputs = mergeInputs(initialInputs, {});
   const clock = createClock(inputs.startLocalSec);
@@ -175,13 +168,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
   }
 
   const lane: LaneModel = createLane({ capacity: inputs.laneCapacity });
-  const tables: TableRec[] = inputs.tables.map((n, ti) => ({
-    id: `T${ti + 1}`,
-    seats: Array.from({ length: n }, (_, si) => ({ id: `SEAT_T${ti + 1}_${si + 1}`, tableIndex: ti, guestId: null })),
-    needsBussing: false,
-    bussingBy: false,
-    dirtySince: 0,
-  }));
+  const tables: TableRec[] = createTables(inputs.tables);
 
   const guests = new Map<string, GuestRecord>();
   const tickets = new Map<string, TicketRec>();
@@ -236,11 +223,14 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
 
   function releaseSeats(g: GuestRecord, now: number, dirty: boolean) {
     for (const t of tables) {
-      const mine = t.seats.filter((s) => s.guestId === g.id);
-      if (mine.length === 0) continue;
-      for (const s of mine) s.guestId = null;
+      const mine = t.seats.filter((s2) => s2.guestId === g.id);
+      if (mine.length === 0 && t.guestId !== g.id) continue;
+      for (const s2 of mine) s2.guestId = null;
+      t.guestId = null;
+      t.servedAt = null;
+      t.checked = false;
       if (dirty) {
-        t.needsBussing = true;
+        t.dirty = true;
         t.dirtySince = now;
       }
     }
@@ -306,28 +296,10 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     if (g.channel === 'drive_thru') {
       const car = lane.spawn(`C${pad(nextCar++)}`, id, now);
       g.vehicleId = car.id;
-    } else if (g.channel === 'walk_up') {
-      g.phase = 'waiting_order';
-      g.readyToOrderAt = now;
     } else {
-      g.phase = 'waiting_seat';
-    }
-  }
-
-  function seatWaitingGuests(now: number) {
-    const waiting = [...guests.values()].filter((g) => g.phase === 'waiting_seat').sort((a, b) => a.arrivedAt - b.arrivedAt);
-    for (const g of waiting) {
-      const candidates = tables
-        .filter((t) => !t.needsBussing && t.seats.every((s) => s.guestId === null) && t.seats.length >= g.partySize)
-        .sort((a, b) => a.seats.length - b.seats.length);
-      const table = candidates[0];
-      if (!table) continue;
-      const taken = table.seats.slice(0, g.partySize);
-      for (const s of taken) s.guestId = g.id;
-      g.seatId = taken[0].id;
+      // on foot (take-away or eat in): everyone joins the cashier line and orders before any seat is offered
       g.phase = 'waiting_order';
       g.readyToOrderAt = now;
-      emit({ t: now, type: 'guest_seated', guestId: g.id, seatIds: taken.map((s) => s.id) });
     }
   }
 
@@ -354,6 +326,8 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       const ts = t.steps[t.cursor];
       if (ts.state !== 'pending') continue;
       const g = guests.get(t.guestId)!;
+      // food is carried out only to a guest who has a table
+      if (g.channel === 'dine_in' && ts.phase === 'service' && ts.step.name === 'run' && g.seatId === null) continue;
       if (g.channel === 'drive_thru' && ts.phase === 'service' && ts.step.station === 'window') {
         const car = carOf(g);
         if (!car || car.state !== 'window') continue;
@@ -389,8 +363,53 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
         step: takeOrderStep,
       });
     }
+    // seat: the longest-waiting dine-in guests first, each with the table the AI would choose (never the same one twice)
+    const claimedTables = new Set<string>();
+    for (const g of [...guests.values()].filter((x) => x.phase === 'waiting_seat').sort((a, b) => a.arrivedAt - b.arrivedAt || (a.id < b.id ? -1 : 1))) {
+      const table = chooseTable(
+        tables.filter((t) => !claimedTables.has(t.id)),
+        g.partySize,
+        g.prefersArea
+      );
+      if (!table) continue;
+      claimedTables.add(table.id);
+      out.push({
+        key: `seat:${g.id}`,
+        kind: 'seat',
+        priority: 2,
+        since: g.readyToOrderAt ?? g.arrivedAt,
+        waitingSince: g.arrivedAt,
+        role: seatStep.role,
+        handsSec: seatStep.handsSec,
+        station: null,
+        guestId: g.id,
+        tableIndex: tables.indexOf(table),
+        step: seatStep,
+      });
+    }
+    // check_table: once per party, a while after the food arrived
     tables.forEach((tb, ti) => {
-      if (!tb.needsBussing || tb.bussingBy) return;
+      if (tb.guestId === null || tb.servedAt === null || tb.checked) return;
+      const g = guests.get(tb.guestId);
+      if (!g || g.phase !== 'eating') return;
+      const dueAt = tb.servedAt + inputs.checkTableAfterSec;
+      if (clock.now < dueAt) return;
+      out.push({
+        key: `check:${tb.id}`,
+        kind: 'check',
+        priority: 4,
+        since: dueAt,
+        waitingSince: dueAt,
+        role: checkStep.role,
+        handsSec: checkStep.handsSec,
+        station: null,
+        guestId: g.id,
+        tableIndex: ti,
+        step: checkStep,
+      });
+    });
+    tables.forEach((tb, ti) => {
+      if (!tb.dirty || tb.bussingBy) return;
       out.push({
         key: `bus:${tb.id}`,
         kind: 'bus',
@@ -420,7 +439,12 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       // cars are served at the window, everyone on foot at the cashier counter (dine-in guests order inside from M12)
       return g.channel === 'drive_thru' ? 'SPOT_window' : 'SPOT_counter_staff';
     }
-    return 'SPOT_patio';
+    if (task.kind === 'seat') return 'SPOT_host';
+    if (task.kind === 'check' || task.kind === 'bus') return `SPOT_table_${task.tableIndex! + 1}`;
+    // carrying food out: to the table the guest sits at
+    const seated = task.ticket ? guests.get(task.ticket.guestId)?.seatId : null;
+    const m = seated ? /^SEAT_T(\d+)_/.exec(seated) : null;
+    return m ? `SPOT_table_${m[1]}` : 'SPOT_dining';
   }
 
   function startAssignment(a: Assignment<EngineTask>, unitChosen: number | null, now: number) {
@@ -441,6 +465,25 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       emit({ t: now, type: 'guest_acknowledged', guestId: g.id, withinWindow: within });
       emit({ t: now, type: 'step_started', ticketId: null, guestId: g.id, step: task.step.name, staff: a.staff, station: null, unit: null, handsSec: a.handsSec, penalized: a.penalized });
       jobs.push({ id: nextJob++, kind: 'take_order', finishAt: now + a.handsSec, staff: a.staff, guestId: g.id });
+      return;
+    }
+    if (task.kind === 'seat') {
+      const g = guests.get(task.guestId!)!;
+      const tb = tables[task.tableIndex!];
+      // the table is reserved from now on; the guest is seated (and the event fires) when the job ends
+      tb.guestId = g.id;
+      for (const st of tb.seats.slice(0, g.partySize)) st.guestId = g.id;
+      g.phase = 'seating';
+      emit({ t: now, type: 'step_started', ticketId: null, guestId: g.id, step: task.step.name, staff: a.staff, station: null, unit: null, handsSec: a.handsSec, penalized: a.penalized });
+      jobs.push({ id: nextJob++, kind: 'seat', finishAt: now + a.handsSec, staff: a.staff, guestId: g.id, tableIndex: task.tableIndex! });
+      return;
+    }
+    if (task.kind === 'check') {
+      const g = guests.get(task.guestId!)!;
+      const tb = tables[task.tableIndex!];
+      tb.checked = true;
+      emit({ t: now, type: 'step_started', ticketId: null, guestId: g.id, step: task.step.name, staff: a.staff, station: null, unit: null, handsSec: a.handsSec, penalized: a.penalized });
+      jobs.push({ id: nextJob++, kind: 'check', finishAt: now + a.handsSec, staff: a.staff, guestId: g.id, tableIndex: task.tableIndex! });
       return;
     }
     if (task.kind === 'bus') {
@@ -539,15 +582,34 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       };
       tickets.set(ticket.id, ticket);
       g.ticketId = ticket.id;
-      g.phase = 'waiting_food';
+      // dine-in guests now wait for a table (the kitchen already has the ticket); everyone else waits for food
+      g.phase = g.channel === 'dine_in' ? 'waiting_seat' : 'waiting_food';
       emit({ t: now, type: 'order_placed', ticketId: ticket.id, guestId: g.id, dishId: g.dishId });
       const car = carOf(g);
       if (car) lane.markOrdered(car.id);
       return;
     }
+    if (job.kind === 'seat') {
+      const g = guests.get(job.guestId)!;
+      const tb = tables[job.tableIndex];
+      if (g.phase !== 'seating') return; // the guest left while being shown the way
+      g.seatId = tb.seats[0].id;
+      g.phase = 'waiting_food';
+      emit({ t: now, type: 'step_finished', ticketId: null, guestId: g.id, step: seatStep.name });
+      emit({ t: now, type: 'guest_seated', guestId: g.id, seatIds: tb.seats.slice(0, g.partySize).map((x) => x.id), tableId: tb.id, area: tb.area });
+      return;
+    }
+    if (job.kind === 'check') {
+      const g = guests.get(job.guestId)!;
+      const tb = tables[job.tableIndex];
+      emit({ t: now, type: 'step_finished', ticketId: null, guestId: g.id, step: checkStep.name });
+      if (g.phase === 'eating' && g.satisfaction !== null) g.satisfaction = Math.min(100, g.satisfaction + inputs.checkTableBonus);
+      emit({ t: now, type: 'table_checked', tableId: tb.id, guestId: g.id, staff: job.staff });
+      return;
+    }
     if (job.kind === 'bus') {
       const tb = tables[job.tableIndex];
-      tb.needsBussing = false;
+      tb.dirty = false;
       tb.bussingBy = false;
       emit({ t: now, type: 'step_finished', ticketId: null, guestId: null, step: busStep.name });
       emit({ t: now, type: 'table_bussed', tableId: tb.id });
@@ -585,6 +647,8 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       if (g.channel === 'dine_in') {
         g.phase = 'eating';
         t.status = 'eating';
+        const tb = tables.find((x) => x.guestId === g.id);
+        if (tb) tb.servedAt = now;
       } else {
         t.status = 'closed';
         finishGuestVisit(g, now);
@@ -721,8 +785,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     // 4. Lane.
     applyLaneNotices(lane.tick(now), now);
 
-    // 5. Seating and patience.
-    seatWaitingGuests(now);
+    // 5. Patience.
     updatePatience(now);
 
     // 6. Scheduling. Work that takes no time (instant steps) can unlock more work in the same tick.
@@ -740,6 +803,12 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     const counter = [...guests.values()].filter(
       (g) => g.channel !== 'drive_thru' && g.phase !== 'done' && g.phase !== 'eating' && g.phase !== 'arriving'
     ).length;
+    const seatsTaken = { indoor: 0, patio: 0 };
+    const seatsTotal = { indoor: 0, patio: 0 };
+    for (const t of tables) {
+      seatsTotal[t.area] += t.seats.length;
+      seatsTaken[t.area] += t.seats.filter((x) => x.guestId !== null).length;
+    }
     collector.sample({
       now,
       staffBusy: { anh: staff.anh.busyUntil > now, son: staff.son.busyUntil > now },
@@ -751,6 +820,8 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       stationBusy,
       lane: lane.occupancy(),
       counter,
+      seatsTaken,
+      seatsTotal,
       openTickets: [...tickets.values()].filter((t) => !t.cancelled && t.status !== 'closed' && t.status !== 'eating').length,
     });
 
@@ -810,7 +881,15 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
         default:
           resource = task.role === 'cook' ? 'cook' : 'front';
       }
-      const what = task.ticket ? `${task.ticket.id} (${task.ticket.dishId}) step ${task.step.name}` : task.guestId ? `${task.guestId} ordering` : `table ${task.tableIndex! + 1} bussing`;
+      const what = task.ticket
+        ? `${task.ticket.id} (${task.ticket.dishId}) step ${task.step.name}`
+        : task.kind === 'seat'
+          ? `${task.guestId} being seated`
+          : task.kind === 'check'
+            ? `table ${task.tableIndex! + 1} check`
+            : task.guestId
+              ? `${task.guestId} ordering`
+              : `table ${task.tableIndex! + 1} bussing`;
       collector.blocked({
         resource,
         since: task.waitingSince,
@@ -820,8 +899,16 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       });
     }
     for (const g of guests.values()) {
-      if (g.phase === 'waiting_seat') {
-        collector.blocked({ resource: 'seats', since: g.arrivedAt, now, detail: () => `All tables were taken when ${g.id} arrived at ${formatGameTime(inputs.startLocalSec, g.arrivedAt)}.` });
+      // a waiting guest is limited by seats only when no table fits the party (a free one is offered as soon as the front is free)
+      if (g.phase === 'waiting_seat' && chooseTable(tables, g.partySize, g.prefersArea) === null) {
+        const sameArea = tables.filter((t) => t.area === g.prefersArea && t.seats.length >= g.partySize).length === 0;
+        const where = sameArea ? 'any table' : g.prefersArea === 'indoor' ? 'any indoor or patio table' : 'any patio or indoor table';
+        collector.blocked({
+          resource: 'seats',
+          since: g.readyToOrderAt ?? g.arrivedAt,
+          now,
+          detail: () => `Hết bàn: no free ${g.prefersArea === 'indoor' ? 'indoor' : 'patio'} table (and none elsewhere) for ${g.id}, a party of ${g.partySize} (${where}), at ${formatGameTime(inputs.startLocalSec, now)}.`,
+        });
       }
     }
   }
@@ -938,6 +1025,11 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     const seats: Record<string, string | null> = {};
     for (const t of tables) for (const s of t.seats) seats[s.id] = s.guestId;
     const burner = stations.get('burner')!;
+    // on-foot guests waiting to order or ordering, front first
+    const cashierQueue = [...guests.values()]
+      .filter((g) => g.channel !== 'drive_thru' && (g.phase === 'waiting_order' || g.phase === 'ordering'))
+      .sort((a, b) => (a.readyToOrderAt ?? a.arrivedAt) - (b.readyToOrderAt ?? b.arrivedAt) || (a.id < b.id ? -1 : 1))
+      .map((g) => g.id);
     return {
       now,
       localTime: formatGameTime(inputs.startLocalSec, now),
@@ -946,9 +1038,13 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       cars: lane.cars
         .filter((c) => c.state !== 'despawned' && c.state !== 'approach' && c.state !== 'exit' && c.seq >= 0)
         .map((c) => ({ id: c.id, guestId: c.guestId, state: c.state as Exclude<typeof c.state, 'despawned'> })),
-      counter: [...guests.values()]
-        .filter((g) => g.channel === 'walk_up' && g.phase !== 'done' && g.phase !== 'arriving')
-        .map((g) => g.id),
+      counter: cashierQueue,
+      cashierQueue,
+      pickupWait: [...guests.values()].filter((g) => g.channel === 'walk_up' && g.phase === 'waiting_food').map((g) => g.id),
+      waitingSeat: [...guests.values()].filter((g) => g.channel === 'dine_in' && (g.phase === 'waiting_seat' || g.phase === 'seating')).map((g) => g.id),
+      tables: tables.map(
+        (t): SnapshotTable => ({ id: t.id, area: t.area, seats: t.seats.map((x) => x.id), guestId: t.guestId, dirty: t.dirty, checked: t.checked })
+      ),
       guests: [...guests.values()]
         .filter((g) => g.phase !== 'done')
         .map((g) => ({
@@ -961,6 +1057,9 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
           vehicleId: g.vehicleId,
           seatId: g.seatId,
           partySize: g.partySize,
+          area: tables.find((t) => t.guestId === g.id)?.area ?? null,
+          tableId: tables.find((t) => t.guestId === g.id)?.id ?? null,
+          ticketId: g.ticketId,
         })),
       seats,
       staffAt: { anh: staff.anh.at, son: staff.son.at },
@@ -1006,7 +1105,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
         jobs.length === 0 &&
         ![...guests.values()].some((g) => g.phase !== 'done') &&
         lane.cars.length === 0 &&
-        !tables.some((t) => t.needsBussing) &&
+        !tables.some((t) => t.dirty) &&
         rotation.phase !== 'swapping'
       );
     },

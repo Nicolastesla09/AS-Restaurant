@@ -31,6 +31,7 @@ const STATIONS: readonly StationId[] = [
   'drinks',
   'pack',
   'window',
+  'counter',
 ];
 
 function fail(path: string, msg: string): never {
@@ -76,6 +77,11 @@ function weights<K extends string>(v: unknown, keys: readonly K[], path: string)
   return out;
 }
 
+function parseLabel(v: unknown, path: string): { vi: string; en: string } {
+  const o = obj(v, path);
+  return { vi: str(o.vi, `${path}.vi`), en: str(o.en, `${path}.en`) };
+}
+
 function parseStep(v: unknown, path: string): RecipeStep {
   const o = obj(v, path);
   return {
@@ -84,6 +90,7 @@ function parseStep(v: unknown, path: string): RecipeStep {
     station: o.station === null ? null : oneOf(o.station, STATIONS, `${path}.station`),
     handsSec: num(o.handsSec, `${path}.handsSec`),
     stationSec: num(o.stationSec, `${path}.stationSec`),
+    ...(o.label === undefined ? {} : { label: parseLabel(o.label, `${path}.label`) }),
   };
 }
 
@@ -106,8 +113,12 @@ export function parseRecipes(raw: unknown): RecipesContent {
     note: typeof o.note === 'string' ? o.note : undefined,
     dishes,
     service: {
+      greet: parseSteps(svc.greet, 'recipes.service.greet'),
       takeOrder: parseSteps(svc.takeOrder, 'recipes.service.takeOrder'),
+      seat: parseSteps(svc.seat, 'recipes.service.seat'),
       handoff: parseSteps(svc.handoff, 'recipes.service.handoff'),
+      counterHandoff: parseSteps(svc.counterHandoff, 'recipes.service.counterHandoff'),
+      checkTable: parseSteps(svc.checkTable, 'recipes.service.checkTable'),
       patioRun: parseSteps(svc.patioRun, 'recipes.service.patioRun'),
       bus: parseSteps(svc.bus, 'recipes.service.bus'),
     },

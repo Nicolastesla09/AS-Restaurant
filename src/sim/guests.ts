@@ -9,6 +9,7 @@ import type {
   GuestsContent,
   Lang,
   ScheduledArrival,
+  TableArea,
   SimInputs,
 } from './types.ts';
 
@@ -18,6 +19,7 @@ export const LANGS: readonly Lang[] = ['vi', 'en', 'mix'];
 export type GuestPhase =
   | 'arriving'
   | 'waiting_seat'
+  | 'seating'
   | 'waiting_order'
   | 'ordering'
   | 'waiting_food'
@@ -33,6 +35,8 @@ export interface GuestRecord extends Guest {
   eatSec: number;
   /** Pre-drawn from the dialogue stream so later choices never depend on service order. */
   rolls: { compliment: number; line: number };
+  /** Area a dine-in guest would rather sit in, drawn once from the seating stream. */
+  prefersArea: TableArea;
   /** Seconds of patience the guest started with. */
   patienceStart: number;
   satisfaction: number | null;
@@ -94,7 +98,7 @@ export function createGuest(
   now: number,
   scheduled?: ScheduledArrival
 ): GuestRecord {
-  const { orders, patience, dialogue } = ctx.streams;
+  const { orders, patience, dialogue, seating } = ctx.streams;
   const archetypes = ctx.guests.archetypes;
 
   let archetype: GuestArchetypeDef;
@@ -116,6 +120,8 @@ export function createGuest(
     Math.round(archetype.patienceSec.base + patience.range(-1, 1) * archetype.patienceSec.spread)
   );
   const rolls = { compliment: dialogue.next(), line: dialogue.next() };
+  // one draw per guest, whatever the channel, so the other streams never shift
+  const prefersArea: TableArea = seating.next() < ctx.inputs.indoorShare ? 'indoor' : 'patio';
 
   if (scheduled) {
     if (scheduled.archetype) {
@@ -142,6 +148,7 @@ export function createGuest(
     ticketId: null,
     eatSec,
     rolls,
+    prefersArea,
     patienceStart,
     satisfaction: null,
     waitSec: null,
