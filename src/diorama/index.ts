@@ -27,6 +27,7 @@ import { createCutaway, cutawayOpacityForZoom, type Cutaway } from './cutaway.ts
 import { loadScene, type LoadedScene } from './loaders.ts';
 import { MarkerError } from './markers.ts';
 import { PALETTE } from './materials/toon.ts';
+import { createPicker, type Picker } from './pick.ts';
 import { createShopFx, hitTest, type HotspotId, type ShopFx } from './shopFx.ts';
 import { createVisualRng } from './visualRng.ts';
 import { addDays, createSky, goldenHourStartSec, phoenixToday, type PhoenixDate, type Sky, type SunState } from './sky.ts';
@@ -143,6 +144,8 @@ export interface MiniPhoenix {
   };
   dispose(): void;
 }
+
+const nextFrame = (): Promise<void> => new Promise((resolve) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(() => resolve()) : resolve()));
 
 export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOptions = {}): MiniPhoenix {
   const renderer = new WebGLRenderer({ antialias: true }); // throws when WebGL is unavailable; callers show a message
@@ -335,13 +338,18 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     if (e.isPrimary) tapStart = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId };
     else tapStart = null;
   };
+  let picker: Picker | null = null;
   const onPointerUp = (e: PointerEvent) => {
     const start = tapStart;
     tapStart = null;
     if (!start || start.id !== e.pointerId || !fx) return;
     if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > TAP_SLOP_PX || performance.now() - start.t > 600) return;
     const rect = canvas.getBoundingClientRect();
-    const hit = hitTest(fx.hotspots(), project, e.clientX - rect.left, e.clientY - rect.top, TAP_RADIUS_PX);
+    const px = e.clientX - rect.left;
+    const py = e.clientY - rect.top;
+    picker ??= createPicker(fx.pickTargets());
+    const direct = rig && rect.width > 0 ? picker.pick((px / rect.width) * 2 - 1, -(py / rect.height) * 2 + 1, rig.camera) : null;
+    const hit = direct ?? hitTest(fx.hotspots(), project, px, py, TAP_RADIUS_PX);
     if (hit) options.onHotspot?.(hit);
   };
 
@@ -465,7 +473,11 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       detachControls = attachControls(canvas, rig);
       canvas.addEventListener('pointerdown', onPointerDown);
       canvas.addEventListener('pointerup', onPointerUp);
-      if (simulate) return startSimulation(scene3d).then(() => status({ phase: 'ready' }));
+      if (simulate) {
+        // The static diorama is on screen first; guests, cars and the navmesh load after its first frame.
+        requestRender();
+        return nextFrame().then(() => (disposed ? undefined : startSimulation(scene3d))).then(() => status({ phase: 'ready' }));
+      }
       status({ phase: 'ready' });
     })
     .catch((e: unknown) => {
@@ -617,6 +629,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       post?.dispose();
       reducedQuery?.removeEventListener?.('change', onReducedChange);
       actors?.dispose();
+      picker?.dispose();
       fx?.dispose();
       feedback?.dispose();
       sky?.dispose();

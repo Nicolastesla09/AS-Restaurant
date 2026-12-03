@@ -1,6 +1,7 @@
 // Loads the Mini Phoenix glTF scenes (GLTFLoader + Meshopt), paths.json and spots.json, restyles materials with the
 // shared toon factory and indexes the marker nodes (plan 8.3, 8.4; spec/tasks/M1.md step 5).
 import { Box3, Group, Material, Mesh, type BufferGeometry, type Object3D, type Texture } from 'three';
+import { mergeStaticMeshes } from './merge.ts';
 import { createGlbLoader } from './meshopt.ts';
 import { indexMarkers, MarkerError, REQUIRED_NAMES, type MarkerIndex, type RequiredNames } from './markers.ts';
 import { createToonFactory, type ToonFactory } from './materials/toon.ts';
@@ -133,6 +134,8 @@ export async function loadScene(opts: LoadOptions = {}): Promise<LoadedScene> {
     }
     toonify(root, factory);
     for (const h of markers.helpers) h.visible = false;
+    const merged = mergeStaticMeshes(root);
+    if (merged.before > 0) console.debug(`Mini Phoenix: merged ${merged.before} static meshes into ${merged.after}`);
     if (factory.unknown.size > 0) console.warn(`Mini Phoenix: unrecognised glTF materials ${[...factory.unknown].join(', ')}; using plain toon fallback`);
     root.updateMatrixWorld(true);
     const ground = markers.get('SM_ground');

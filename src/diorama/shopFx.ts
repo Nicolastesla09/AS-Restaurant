@@ -1,7 +1,8 @@
 // Shop props and effects (spec/tasks/M6.md steps 4, 6, 8): the flip sign, awning and neon lights, the claypot lids, paper
 // ticket #001, steam / sizzle / mister emitters, and the tap hot spots. Every position comes from marker nodes in the glTF
 // (spots.json / SM_* nodes); nothing here knows a coordinate.
-import { BoxGeometry, CanvasTexture, Group, Mesh, MeshToonMaterial, SRGBColorSpace, type Material, type Object3D } from 'three';
+import { BoxGeometry, CanvasTexture, Group, Mesh, MeshToonMaterial, SRGBColorSpace, type Object3D } from 'three';
+import type { PickTarget } from './pick.ts';
 import type { LoadedScene } from './loaders.ts';
 import { PALETTE } from './materials/toon.ts';
 import { createParticles, type Particles } from './feedback/particles.ts';
@@ -43,6 +44,8 @@ export interface ShopFx {
   setActivity(a: { burners: number; grill: boolean; mist: boolean }): void;
   setReduced(reduced: boolean): void;
   hotspots(): Hotspot[];
+  /** Meshes a tap can hit directly (BVH picking). */
+  pickTargets(): PickTarget[];
   /** World point for a hint ring on a hot spot (the lid of the unit for pots). */
   hintPoint(id: HotspotId, unit?: number): WorldPoint | null;
   /** Point above the flip sign where the BRB sign hangs. */
@@ -140,7 +143,7 @@ export function createShopFx(scene3d: LoadedScene, parent: Object3D, rng: Visual
   if (tp) {
     ticketTex = ticketTexture();
     ticketMat = new MeshToonMaterial({ map: ticketTex, gradientMap: factory.gradientMap });
-    const paper = new Mesh(new BoxGeometry(0.75, 0.96, 0.03), [ticketMat, ticketMat, ticketMat, ticketMat, ticketMat, ticketMat] as unknown as Material[]);
+    const paper = new Mesh(new BoxGeometry(0.75, 0.96, 0.03), ticketMat);
     paper.rotation.x = -0.5; // leans back against the pass so the camera sees the print
     paper.castShadow = true;
     ticket.add(paper);
@@ -219,6 +222,13 @@ export function createShopFx(scene3d: LoadedScene, parent: Object3D, rng: Visual
         setSignAngle(isOpen ? Math.PI : 0, 0);
         applyLights(lightsTarget);
       }
+    },
+    pickTargets() {
+      const out: PickTarget[] = [];
+      if (sign) out.push({ id: 'sign', object: sign });
+      for (const l of lids) if (l) out.push({ id: 'pot', object: l });
+      out.push({ id: 'ticket', object: ticket });
+      return out;
     },
     hotspots() {
       const list: Hotspot[] = [];
