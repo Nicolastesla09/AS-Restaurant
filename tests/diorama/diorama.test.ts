@@ -83,9 +83,9 @@ test('presets frame marker bounds computed from the data', () => {
 test('cutaway fades to 15% when close and steps with reduced motion', () => {
   assert.equal(cutawayOpacityForZoom(ZOOM_MIN, false), 1);
   assert.ok(Math.abs(cutawayOpacityForZoom(ZOOM_MAX, false) - CUTAWAY_MIN_OPACITY) < 1e-9);
-  const mid = cutawayOpacityForZoom(1.55, false);
+  const mid = cutawayOpacityForZoom(1.15, false);
   assert.ok(mid < 1 && mid > CUTAWAY_MIN_OPACITY);
-  for (const z of [0.7, 1.2, 1.9, 2.5]) { const v = cutawayOpacityForZoom(z, true); assert.ok(v === 1 || Math.abs(v - CUTAWAY_MIN_OPACITY) < 1e-9); }
+  for (const z of [0.7, 1.15, 1.9, 2.5]) { const v = cutawayOpacityForZoom(z, true); assert.ok(v === 1 || Math.abs(v - CUTAWAY_MIN_OPACITY) < 1e-9); }
 });
 
 test('palette constants are hex colours', () => {

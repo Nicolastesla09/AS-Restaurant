@@ -119,6 +119,8 @@ export interface MiniPhoenix {
   endRehearsal(): void;
   /** Report of the active session so far (rehearsal report). */
   requestReport(): Promise<SimReport>;
+  /** Name tags ("Anh", "Son") above the two heroes; a Settings toggle. */
+  setNameTags(on: boolean): void;
   /** Quality override from the settings screen; 'auto' goes back to the frame-time measurement. */
   setQuality(tier: QualityTier | 'auto'): QualitySettings;
   readonly qualitySettings: QualitySettings;
@@ -133,6 +135,9 @@ export interface MiniPhoenix {
     /** Overrides the sky with a Phoenix local second of the day (null goes back to the game clock). */
     setSkyTime(localSec: number | null): void;
     fx: ShopFx | null;
+    /** Runs the actors forward by `sec` real seconds without drawing (screenshots in a slow headless browser). */
+    advanceActors(sec: number): void;
+    snapToWalkable(x: number, z: number): { x: number; z: number } | null;
   };
   dispose(): void;
 }
@@ -255,6 +260,8 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     }
   };
 
+  let nameTagsOn = true;
+  const applyNameTags = () => feedback?.setNameTags(nameTagsOn ? [{ id: 'anh', label: 'Anh' }, { id: 'son', label: 'Son' }] : []);
   let needsDraw = true;
   let tapStart: { x: number; y: number; t: number; id: number } | null = null;
   const draw = (ts?: number) => {
@@ -362,6 +369,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       reduced: () => reduced,
       lang: () => (document.documentElement.lang === 'en' ? 'en' : 'vi'),
     });
+    applyNameTags();
     director = createDirector({
       feedback,
       fx,
@@ -537,6 +545,11 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       const b = bridgeOf();
       return b ? b.requestReport() : Promise.reject(new Error('no session'));
     },
+    setNameTags(on) {
+      nameTagsOn = on;
+      applyNameTags();
+      requestRender();
+    },
     setQuality(tier) {
       const s = quality.override(tier);
       applyQuality(s);
@@ -563,6 +576,12 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
           requestRender();
         },
         fx,
+        snapToWalkable: (x: number, z: number) => actors?.snapToWalkable(x, z) ?? null,
+        advanceActors: (sec: number) => {
+          for (let i = 0; i < Math.round(sec * 10); i++) actors?.update(100, performance.now());
+          needsDraw = true;
+          requestRender();
+        },
       };
     },
     dispose() {

@@ -2,8 +2,9 @@
 // All positions come from spots.json / paths.json. Visual randomness is the visual RNG only; nothing here writes to the sim.
 import { Group, Mesh, MeshBasicMaterial, RingGeometry, Vector3, Color, type Object3D } from 'three';
 import looksJson from '../../content/guestLooks.json' with { type: 'json' };
-import type { SimEvent, SimSnapshot, StaffId } from '../../sim/types.ts';
+import type { SimEvent, SimSnapshot, SnapshotGuest, StaffId } from '../../sim/types.ts';
 import type { SimBridge } from '../bridge.ts';
+import { presetBounds } from '../camera.ts';
 import type { LoadedScene } from '../loaders.ts';
 import { PALETTE } from '../materials/toon.ts';
 import type { QualitySettings } from '../quality.ts';
@@ -12,7 +13,7 @@ import { createArcPath, DEFAULT_CAR, joinPoints, laneTargets, stepCar, subPath, 
 import { ACTOR_SCALE, loadCharacterKit, type CharacterKit } from './character.ts';
 import { createNav, createStraightNav, type Nav } from './crowd.ts';
 import type { CharacterLook } from './palette.ts';
-import { counterQueuePlacement, guestClip, guestFace, guestTarget, indexSnapshot, spotPlacement, staffPlacement, type Placement } from './slots.ts';
+import { counterQueuePlacement, guestClip, guestFace, guestTarget, indexSnapshot, seatedPlacement, spotPlacement, staffPlacement, type GuestMode, type Placement } from './slots.ts';
 import { createTraffic, type Traffic } from './traffic.ts';
 import { loadFleet, type Fleet, type VehicleInstance } from './vehicle.ts';
 import { Walker } from './walker.ts';
@@ -68,6 +69,8 @@ export interface ActorSystem {
   /** Ground position of a guest, car or staff id, or null. */
   locate(id: string): { x: number; z: number } | null;
   highlight(id: string | null): void;
+  /** Nearest walkable ground point (the straight-line fallback returns the input). */
+  snapToWalkable(x: number, z: number): { x: number; z: number };
   /** World point just above the head of a guest, driver or staff member (for bubbles and emotes), or null. */
   headOf(id: string): { x: number; y: number; z: number } | null;
   /** Plays a clip on Anh or Son (the story uses it for the lid lift); `face` is shown for a few seconds. */
@@ -98,6 +101,8 @@ interface GuestActor {
   mood: 'happy' | 'annoyed';
   leaving: boolean;
   goalKey: string;
+  /** The sim guest this actor belongs to (companions share it). */
+  mainId: string;
 }
 
 interface LaneCarActor {
@@ -210,14 +215,23 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
 
   // ---- helpers
   const walkerBudget = () => quality.maxGuests;
-  const spawnPlacement = (id: string): Placement => {
-    const west = hashId(id) % 2 === 0;
-    return spotPlacement(spots, west ? 'SPOT_spawn_walk_W' : 'SPOT_spawn_walk_E')!;
+  // Walkers enter just outside the playable lot (the "wide" marker bounds plus a margin) rather than at the far spawn marker, so a
+  // guest the sim has already seated is not still a minute of walking away from the table.
+  const wide = presetBounds('wide', spots, paths);
+  const SPAWN_MARGIN_M = 6;
+  const spawnAt = (name: string): Placement => {
+    const p = spotPlacement(spots, name)!;
+    if (!wide) return p;
+    // the clamped point can fall on a road crossing, so move it to the nearest walkable ground
+    const x = Math.min(wide.maxX + SPAWN_MARGIN_M, Math.max(wide.minX - SPAWN_MARGIN_M, p.x));
+    const walk = guestNav.snap(x, p.z);
+    return { ...p, x: walk.x, z: walk.z };
   };
-  const lookFor = (archetype: string, id: string): CharacterLook => {
+  const spawnPlacement = (id: string): Placement => spawnAt(hashId(id) % 2 === 0 ? 'SPOT_spawn_walk_W' : 'SPOT_spawn_walk_E');
+  const lookFor = (archetype: string, id: string, variant = 0): CharacterLook => {
     const variants = LOOKS.archetypes[archetype];
-    if (variants && variants.length > 0) return variants[hashId(id) % variants.length];
-    return LOOKS.passers[hashId(id) % LOOKS.passers.length];
+    if (variants && variants.length > 0) return variants[(hashId(id) + variant) % variants.length];
+    return LOOKS.passers[(hashId(id) + variant) % LOOKS.passers.length];
   };
   const countCharacters = () => staff.size + guests.size + passers.length + [...cars.values()].filter((c) => c.driver).length;
 
@@ -355,39 +369,50 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
       }
     }
     for (const [id, car] of cars) if (!byId.has(id) && car.route === 'lane') car.exiting = true;
-    // guests
+    // guests (and the rest of a seated party, drawn as companions at the other seats of the table)
     const seen = new Set<string>();
-    for (const g of snap.guests) {
-      if (g.vehicleId) continue;
-      seen.add(g.id);
-      let a = guests.get(g.id);
+    const ensure = (key: string, g: SnapshotGuest, variant: number, place: Placement | null, mode: GuestMode, mate: boolean) => {
+      seen.add(key);
+      let a = guests.get(key);
       if (!a) {
-        if (countCharacters() >= walkerBudget() + 2) continue; // over the quality cap: this guest is not drawn
-        const at = spawnPlacement(g.id);
-        const ch = kit.spawn(lookFor(g.archetype, g.id), g.id, rng);
+        if (countCharacters() >= walkerBudget() + (mate ? 0 : 2)) return; // over the quality cap: this guest is not drawn
+        const at = spawnPlacement(key);
+        const ch = kit.spawn(lookFor(g.archetype, key, variant), key, rng);
         root.add(ch.group);
         const w = new Walker(ch, guestNav, at, { speed: 2.1 });
-        a = { id: g.id, walker: w, mood: 'happy', leaving: false, goalKey: '' };
-        guests.set(g.id, a);
+        a = { id: key, walker: w, mood: 'happy', leaving: false, goalKey: '', mainId: g.id };
+        guests.set(key, a);
         ch.play('idle');
       }
-      const t = guestTarget(g, spots, index);
-      const place = t.placement;
-      if (!place) continue;
-      const clip = guestClip(g, t.mode);
-      const key = `${t.mode}:${place.x.toFixed(2)},${place.z.toFixed(2)}`;
-      if (a.goalKey !== key) {
-        a.goalKey = key;
+      if (!place) return;
+      const clip = guestClip(g, mode);
+      const goalKey = `${mode}:${place.x.toFixed(2)},${place.z.toFixed(2)}`;
+      if (a.goalKey !== goalKey) {
+        a.goalKey = goalKey;
         a.walker.setGoal(place, clip, reduced);
       } else if (a.walker.idleClip !== clip) {
         a.walker.setIdleClip(clip);
       }
       a.walker.char.setFace(guestFace(g));
+    };
+    for (const g of snap.guests) {
+      if (g.vehicleId) continue;
+      const t = guestTarget(g, spots, index);
+      ensure(g.id, g, 0, t.placement, t.mode, false);
+      if (t.mode === 'seat' && g.seatId && g.partySize > 1) {
+        const m = /^(SEAT_T\d+_)(\d+)$/.exec(g.seatId);
+        if (m) {
+          for (let k = 2; k <= g.partySize; k++) {
+            const mate = seatedPlacement(spotPlacement(spots, `${m[1]}${k}`));
+            if (mate) ensure(`${g.id}~${k}`, g, k, mate, 'seat', true);
+          }
+        }
+      }
     }
     for (const a of guests.values()) {
       if (!seen.has(a.id) && !a.leaving) {
         a.leaving = true;
-        const m = mood.get(a.id) ?? 'happy';
+        const m = mood.get(a.mainId) ?? 'happy';
         a.mood = m;
         a.walker.walkClip = m === 'happy' ? 'leave_happy' : 'leave_annoyed';
         a.walker.char.setFace(m === 'happy' ? 'smile' : 'tired');
@@ -409,8 +434,8 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
   const spawnPasser = () => {
     if (passers.length >= quality.maxPassers || countCharacters() >= walkerBudget() + 2) return;
     const west = rng.next() < 0.5;
-    const from = spotPlacement(spots, west ? 'SPOT_spawn_walk_W' : 'SPOT_spawn_walk_E')!;
-    const to = spotPlacement(spots, west ? 'SPOT_spawn_walk_E' : 'SPOT_spawn_walk_W')!;
+    const from = spawnAt(west ? 'SPOT_spawn_walk_W' : 'SPOT_spawn_walk_E');
+    const to = spawnAt(west ? 'SPOT_spawn_walk_E' : 'SPOT_spawn_walk_W');
     const look = rng.pick(LOOKS.passers);
     const id = `passer:${Math.floor(rng.next() * 1e9)}`;
     const ch = kit.spawn(look, id, rng);
@@ -597,6 +622,7 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
       return changed;
     },
     locate,
+    snapToWalkable: (x, z) => guestNav.snap(x, z),
     headOf(id) {
       const g = guests.get(id);
       if (g) {

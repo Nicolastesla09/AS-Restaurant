@@ -313,8 +313,8 @@ export function navFromMesh(navMesh: NavMesh, cfg: NavConfig = DEFAULT_NAV): Nav
       for (const h of handles) h.refresh();
     },
     snap(x, z) {
-      const r = closest(x, 0, z);
-      return { x: r.x, z: r.z };
+      const r = query.findClosestPoint({ x, y: 0.1, z }, { halfExtents: { x: 3, y: 2, z: 3 } });
+      return r.success ? { x: r.point.x, z: r.point.z } : { x, z };
     },
     dispose() {
       handles.clear();

@@ -6,7 +6,7 @@ import type { PhoenixDate } from '../../diorama/sky.ts';
 import { applyRecipeEdits, defaultForm, formToInputs, newSeed, rehearsalPhase, sanitizeForm, type RecipeEdits, type RehearsalForm } from '../../rehearsal/form.ts';
 import { isPerfectRush, prepHandoff, type PrepHandoff } from '../../rehearsal/report.ts';
 import { runRehearsalReport } from '../../rehearsal/run.ts';
-import { DEFAULT_SIM_INPUTS } from '../../sim/scenario.ts';
+import { ambientInputs } from '../../story/ambient.ts';
 import type { SimEvent, SimReport, SimSnapshot, StaffId } from '../../sim/types.ts';
 import { createStoryController, type StoryController } from '../../story/controller.ts';
 import { readFirstVisit } from '../../story/firstVisit.ts';
@@ -30,6 +30,8 @@ type ButtonKey = keyof (typeof HUD_TEXT)['vi']['buttons'];
 const ORDER: ButtonKey[] = ['zoomIn', 'zoomOut', 'center', 'kitchen', 'lane'];
 const PRESETS: Record<'center' | 'kitchen' | 'lane', PresetName> = { center: 'center', kitchen: 'kitchen', lane: 'lane' };
 const MAX_LOG = 14;
+/** The ambient shop of the gift scene (busier than the rehearsal default; see src/content/ambient.json). */
+const STORY_BASE = ambientInputs();
 /** A BRB lasts five game minutes unless Anh or Son comes back earlier. */
 const BRB_SEC = 5 * 60;
 
@@ -78,7 +80,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
       config,
       dialogue: dialogueContent,
       mode,
-      startLocalSec: mode === 'opening' ? openingSessionInputs(DEFAULT_SIM_INPUTS, config).startLocalSec : DEFAULT_SIM_INPUTS.startLocalSec,
+      startLocalSec: mode === 'opening' ? openingSessionInputs(STORY_BASE, config).startLocalSec : STORY_BASE.startLocalSec,
     });
   });
   const [opening, setOpening] = useState<OpeningState>(story.state);
@@ -174,8 +176,8 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
         date: dateFromQuery(window.location.search),
         session:
           mode === 'opening'
-            ? { inputs: openingSessionInputs(DEFAULT_SIM_INPUTS, config), open: false, speed: 0 }
-            : { inputs: DEFAULT_SIM_INPUTS, open: true, speed: 15 },
+            ? { inputs: openingSessionInputs(STORY_BASE, config), open: false, speed: 0 }
+            : { inputs: STORY_BASE, open: true, speed: 15 },
         onSnapshot: (snap, kind) => {
           if (kind !== sessionRef.current) return;
           snapshotRef.current = snap;

@@ -4,8 +4,9 @@ import type { ToonFactory } from './materials/toon.ts';
 
 export const CUTAWAY_MIN_OPACITY = 0.15;
 /** Zoom at which the fade starts and at which it is complete. */
-export const CUTAWAY_ZOOM_START = 1.3;
-export const CUTAWAY_ZOOM_END = 1.8;
+// The default framing (about 1.2x on a desktop, 1.6x on a phone) already shows the kitchen, so Anh and Son read without zooming.
+export const CUTAWAY_ZOOM_START = 1.0;
+export const CUTAWAY_ZOOM_END = 1.3;
 
 /** Opacity for a camera zoom. With reduced motion the change is a single step instead of a gradual fade. */
 export function cutawayOpacityForZoom(zoom: number, reducedMotion: boolean): number {

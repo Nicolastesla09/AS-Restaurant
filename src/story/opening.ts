@@ -2,6 +2,7 @@
 // and answers with effects (commands, speed, pause) that the host applies. It never touches the sim directly.
 import type { RecipesContent, SimCommand, SimEvent, SimInputs, SimSnapshot } from '../sim/types.ts';
 import { DEFAULT_SIM_INPUTS } from '../sim/scenario.ts';
+import { ambientPatch } from './ambient.ts';
 
 export type OpeningPhase = 'closed' | 'ordering' | 'cooking' | 'lid_ready' | 'serving' | 'complimenting' | 'done';
 
@@ -99,7 +100,8 @@ export function afterOpeningInputs(nowSec: number): Partial<SimInputs> {
     complimentThreshold: d.complimentThreshold,
     patienceEnabled: d.patienceEnabled,
     breaks: d.breaks.map((b) => ({ ...b, startSec: nowSec + b.startSec })),
-    arrivalRates: d.arrivalRates.map((r) => ({ ...r, fromSec: nowSec + r.fromSec, toSec: nowSec + r.toSec })),
+    // the busier ambient shop (src/content/ambient.json); tables come with the session inputs, they cannot change mid-session
+    ...ambientPatch(nowSec),
   };
 }
 

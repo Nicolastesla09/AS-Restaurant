@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "note": "Weights need not sum to 1; they are normalised. channels: drive_thru / walk_up / dine_in (patio). patienceSec is how long a guest waits (game-seconds) before giving up; tuned in M2 so a claypot order made to the plan 6.5 timings is not abandoned while on schedule.",
+  "note": "Weights need not sum to 1; they are normalised. channels: drive_thru / walk_up / dine_in (patio). patienceSec is how long a guest waits (game-seconds) before giving up; tuned in M2 so a claypot order made to the plan 6.5 timings is not abandoned while on schedule. Language weights lean toward Vietnamese and mixed speech so a normal shift sounds like Phoenix's Vietnamese community, not only English (M8 phase D).",
   "archetypes": [
     {
       "id": "ASU Student",
@@ -12,9 +12,9 @@
         "dine_in": 0.4
       },
       "langWeights": {
-        "vi": 0.1,
-        "en": 0.7,
-        "mix": 0.2
+        "vi": 0.2,
+        "en": 0.4,
+        "mix": 0.4
       },
       "patienceSec": {
         "base": 1500,
@@ -35,9 +35,9 @@
         "dine_in": 0.2
       },
       "langWeights": {
-        "vi": 0,
-        "en": 0.9,
-        "mix": 0.1
+        "vi": 0.05,
+        "en": 0.65,
+        "mix": 0.3
       },
       "patienceSec": {
         "base": 1200,
@@ -58,9 +58,9 @@
         "dine_in": 0.4
       },
       "langWeights": {
-        "vi": 0,
-        "en": 0.9,
-        "mix": 0.1
+        "vi": 0.05,
+        "en": 0.6,
+        "mix": 0.35
       },
       "patienceSec": {
         "base": 1800,
@@ -82,8 +82,8 @@
       },
       "langWeights": {
         "vi": 0,
-        "en": 1,
-        "mix": 0
+        "en": 0.8,
+        "mix": 0.2
       },
       "patienceSec": {
         "base": 2100,
@@ -173,9 +173,9 @@
         "dine_in": 0
       },
       "langWeights": {
-        "vi": 0,
-        "en": 1,
-        "mix": 0
+        "vi": 0.1,
+        "en": 0.6,
+        "mix": 0.3
       },
       "patienceSec": {
         "base": 1200,
@@ -196,9 +196,9 @@
         "dine_in": 0
       },
       "langWeights": {
-        "vi": 0,
-        "en": 1,
-        "mix": 0
+        "vi": 0.05,
+        "en": 0.65,
+        "mix": 0.3
       },
       "patienceSec": {
         "base": 1200,
@@ -219,9 +219,9 @@
         "dine_in": 0.9
       },
       "langWeights": {
-        "vi": 0,
-        "en": 0.6,
-        "mix": 0.4
+        "vi": 0.1,
+        "en": 0.4,
+        "mix": 0.5
       },
       "patienceSec": {
         "base": 1800,
@@ -242,9 +242,9 @@
         "dine_in": 0
       },
       "langWeights": {
-        "vi": 0,
-        "en": 1,
-        "mix": 0
+        "vi": 0.05,
+        "en": 0.65,
+        "mix": 0.3
       },
       "patienceSec": {
         "base": 1200,
@@ -266,8 +266,8 @@
       },
       "langWeights": {
         "vi": 0,
-        "en": 1,
-        "mix": 0
+        "en": 0.85,
+        "mix": 0.15
       },
       "patienceSec": {
         "base": 2100,
@@ -288,9 +288,9 @@
         "dine_in": 0
       },
       "langWeights": {
-        "vi": 0,
-        "en": 1,
-        "mix": 0
+        "vi": 0.1,
+        "en": 0.6,
+        "mix": 0.3
       },
       "patienceSec": {
         "base": 900,
@@ -311,9 +311,9 @@
         "dine_in": 0
       },
       "langWeights": {
-        "vi": 0,
-        "en": 1,
-        "mix": 0
+        "vi": 0.05,
+        "en": 0.7,
+        "mix": 0.25
       },
       "patienceSec": {
         "base": 1500,
@@ -334,9 +334,9 @@
         "dine_in": 0.9
       },
       "langWeights": {
-        "vi": 0,
-        "en": 1,
-        "mix": 0
+        "vi": 0.15,
+        "en": 0.6,
+        "mix": 0.25
       },
       "patienceSec": {
         "base": 2100,

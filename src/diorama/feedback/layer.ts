@@ -25,6 +25,12 @@ export interface FeedbackLayerOptions {
   lang(): 'vi' | 'en';
 }
 
+export interface NameTag {
+  /** Actor id ('anh' or 'son'). */
+  id: string;
+  label: string;
+}
+
 export interface TapHint {
   id: string;
   world: WorldPoint;
@@ -41,6 +47,8 @@ export interface FeedbackLayer {
   setHints(hints: readonly TapHint[]): void;
   /** Sign-like chip anchored to a world point, e.g. the BRB sign. Null removes it. */
   setSign(text: string | null, world: WorldPoint | null): void;
+  /** Small name tags above actors (the heroes). An empty list removes them. */
+  setNameTags(tags: readonly NameTag[]): void;
   update(nowMs: number): void;
   /** Removes every bubble, emote, hint and sign (session switch). */
   clear(): void;
@@ -66,6 +74,7 @@ export function createFeedbackLayer(opts: FeedbackLayerOptions): FeedbackLayer {
   const waitEls = new Map<string, { node: HTMLElement; kind: EmoteKind }>();
   const reactionEls = new Map<string, { node: HTMLElement; kind: EmoteKind; until: number }>();
   const hintEls = new Map<string, { node: HTMLElement; hint: TapHint }>();
+  const tagEls = new Map<string, HTMLElement>();
   let signEl: HTMLElement | null = null;
   let signWorld: WorldPoint | null = null;
 
@@ -139,6 +148,25 @@ export function createFeedbackLayer(opts: FeedbackLayerOptions): FeedbackLayer {
         hintEls.set(h.id, { node, hint: h });
       }
     },
+    setNameTags(tags) {
+      const keep = new Set(tags.map((t) => t.id));
+      for (const [id, n] of tagEls) {
+        if (!keep.has(id)) {
+          n.remove();
+          tagEls.delete(id);
+        }
+      }
+      for (const t of tags) {
+        let n = tagEls.get(t.id);
+        if (!n) {
+          n = el('div', 'mp-nametag');
+          n.dataset.actor = t.id;
+          root.appendChild(n);
+          tagEls.set(t.id, n);
+        }
+        n.textContent = t.label;
+      }
+    },
     setSign(text, world) {
       if (!text || !world) {
         signEl?.remove();
@@ -160,8 +188,9 @@ export function createFeedbackLayer(opts: FeedbackLayerOptions): FeedbackLayer {
         bubbleEls.get(id)?.remove();
         bubbleEls.delete(id);
       }
-      // bubbles: above the head, pushed up when they would overlap another one
-      const placed: Array<{ x: number; y: number }> = [];
+      // bubbles: above the head; a bubble that would overlap an earlier one is pushed up (and sideways when the stack gets tall)
+      const placed: Array<{ x: number; cy: number; w: number; h: number }> = [];
+      const width = root.clientWidth || Number.POSITIVE_INFINITY;
       for (const b of queue.all) {
         const node = bubbleEls.get(b.spec.id);
         if (!node) continue;
@@ -171,17 +200,29 @@ export function createFeedbackLayer(opts: FeedbackLayerOptions): FeedbackLayer {
           place(node, null);
           continue;
         }
+        const bw = node.offsetWidth || 160;
+        const bh = node.offsetHeight || 30;
+        const half = bw / 2 + 4;
+        const x = width > half * 2 ? Math.min(width - half, Math.max(half, p.x)) : p.x;
         let y = p.y - 34;
-        for (const q of placed) if (Math.abs(q.x - p.x) < 150 && Math.abs(q.y - y) < 36) y = q.y - 38;
-        placed.push({ x: p.x, y });
-        const half = (node.offsetWidth || 160) / 2 + 4;
-        const width = root.clientWidth || Number.POSITIVE_INFINITY;
-        place(node, { x: width > half * 2 ? Math.min(width - half, Math.max(half, p.x)) : p.x, y: Math.max(y, (node.offsetHeight || 30) + 4) }, 0, 0);
+        for (let pass = 0; pass < 6; pass++) {
+          const cy = y - bh / 2;
+          const hit = placed.find((q) => Math.abs(q.x - x) < (q.w + bw) / 2 + 4 && Math.abs(q.cy - cy) < (q.h + bh) / 2 + 2);
+          if (!hit) break;
+          y = hit.cy - hit.h / 2 - 4; // stack just above the top of the bubble it would cover
+        }
+        y = Math.max(y, bh + 4);
+        placed.push({ x, cy: y - bh / 2, w: bw, h: bh });
+        place(node, { x, y }, 0, 0);
         if (b.spec.aimAt) {
           const t = opts.anchorOf(b.spec.aimAt);
           const tp = t ? opts.project(t) : null;
           node.dataset.tail = tp ? (tp.x < p.x - 20 ? 'left' : tp.x > p.x + 20 ? 'right' : 'center') : 'center';
         }
+      }
+      for (const [id, n] of tagEls) {
+        const a = opts.anchorOf(id);
+        place(n, a ? opts.project(a) : null, 0, -2);
       }
       for (const [id, w] of waitEls) {
         const a = opts.anchorOf(id);
@@ -217,6 +258,7 @@ export function createFeedbackLayer(opts: FeedbackLayerOptions): FeedbackLayer {
       return queue.visible.length;
     },
     dispose() {
+      tagEls.clear();
       root.remove();
       bubbleEls.clear();
       waitEls.clear();
