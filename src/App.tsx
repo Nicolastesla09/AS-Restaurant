@@ -356,7 +356,7 @@ export function App() {
         }}
       />
 
-      <main className="flex-1 w-full max-w-6xl mx-auto px-4 pt-4 pb-6">
+      <main className="flex-1 w-full max-w-6xl mx-auto px-4 pt-4 pb-24 sm:pb-6">
         {activeTab === 'sim' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             <div
