@@ -9,6 +9,11 @@ export type StepRole = 'cook' | 'window' | 'any';
 export type PostId = 'kitchen' | 'front';
 /** Derived, never stored: kitchen -> cook; front -> owner (if the person is the owner) or cashier. */
 export type StaffRole = 'cook' | 'cashier' | 'owner';
+export type TableArea = 'indoor' | 'patio';
+export interface TableSpec {
+  seats: number;
+  area: TableArea;
+}
 export type RotationReason = 'interval' | 'queue' | 'command';
 export type StationId =
   | 'burner'
