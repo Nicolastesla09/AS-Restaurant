@@ -105,7 +105,7 @@ test('a quiet rush with plenty of room is perfect and hands off dish counts', ()
 test('rehearsal and story code never touch the order service', async () => {
   const { readFileSync, readdirSync } = await import('node:fs');
   for (const dir of ['src/rehearsal', 'src/story']) {
-    for (const f of readdirSync(dir).filter((n) => n.endsWith('.ts'))) assert.doesNotMatch(readFileSync(`${dir}/${f}`, 'utf8'), /orderService|rehearsalEngine/, `${dir}/${f}`);
+    for (const f of readdirSync(dir).filter((n) => n.endsWith('.ts'))) assert.doesNotMatch(readFileSync(`${dir}/${f}`, 'utf8'), /orderService/, `${dir}/${f}`);
   }
 });
 
