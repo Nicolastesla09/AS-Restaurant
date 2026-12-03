@@ -82,6 +82,8 @@ export interface ActorSystem {
   highFive(): void;
   /** Switches to another sim session (rehearsal or story): clears guests, cars and staff state, then follows the new bridge. */
   setBridge(bridge: SimBridge): void;
+  /** Interior view: passers-by and ambient traffic leave the picture (and are not spawned) until it ends. */
+  setInterior(on: boolean): void;
   setQuality(q: QualitySettings): void;
   setReduced(reduced: boolean): void;
   /** Night amount 0..1 (head and tail lamp glow). */
@@ -574,7 +576,9 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
   };
 
   let clockSec = 0;
+  let interior = false;
   const updateAmbient = (dt: number) => {
+    if (interior) return;
     if (reduced) {
       // discrete: no ambient motion at all
       return;
@@ -595,7 +599,7 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
   };
 
   const updatePassers = (dt: number) => {
-    if (reduced) return;
+    if (reduced || interior) return;
     untilPasser -= dt;
     if (untilPasser <= 0) {
       untilPasser = rng.range(5, 14);
@@ -722,6 +726,19 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
         a.char.setFace('big_smile', 3);
         s.char.setFace('big_smile', 3);
       };
+      dirty = true;
+    },
+    setInterior(on) {
+      if (on === interior) return;
+      interior = on;
+      for (const p of passers) p.w.char.group.visible = !on;
+      if (on) {
+        for (const a of ambient.values()) a.inst?.release();
+        ambient.clear();
+      } else {
+        // cars that kept their place in the traffic model come back on the road
+        if (!reduced) for (const c of traffic.cars) ambient.set(c.id, { inst: fleet.acquire(fleet.modelsOf(c.model)[0]?.id ?? fleet.models[0].id), heading: 0 });
+      }
       dirty = true;
     },
     setBridge(next) {

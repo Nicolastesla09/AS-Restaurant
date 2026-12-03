@@ -3,10 +3,16 @@
 // The story session (ambient shop) and a rehearsal session are two separate sim workers; only the active one is advanced
 // and drawn, and the other is left untouched (spec/tasks/M7.md step 2 and 6).
 import {
+  Box3,
+  type Camera,
+  type Mesh,
+  type Object3D,
   Color,
   DirectionalLight,
   HemisphereLight,
   PCFSoftShadowMap,
+  PointLight,
+  Plane,
   Scene,
   Vector3,
   WebGLRenderer,
@@ -23,7 +29,8 @@ import type { BubbleSpec } from './feedback/bubbles.ts';
 import { createFeedbackLayer, type FeedbackLayer, type ScreenPoint, type TapHint, type WorldPoint } from './feedback/layer.ts';
 import { createPost, type Post } from './post.ts';
 import { createQuality, type QualityController, type QualitySettings, type QualityTier } from './quality.ts';
-import { attachControls, CAMERA_PITCH_DEG, CAMERA_YAW_DEG, createCameraRig, presetBounds, type CameraRig, type PresetName } from './camera.ts';
+import { attachControls, CAMERA_PITCH_DEG, CAMERA_YAW_DEG, createCameraRig, presetBounds, type CameraRig, type ControlTarget, type PresetName } from './camera.ts';
+import { createViews, type Views, type ViewMode } from './views.ts';
 import { createCutaway, cutawayOpacityForZoom, type Cutaway } from './cutaway.ts';
 import { loadScene, type LoadedScene } from './loaders.ts';
 import { MarkerError } from './markers.ts';
@@ -34,7 +41,7 @@ import { createVisualRng } from './visualRng.ts';
 import { addDays, createSky, goldenHourStartSec, phoenixToday, type PhoenixDate, type Sky, type SunState } from './sky.ts';
 
 export { CAMERA_PITCH_DEG, CAMERA_YAW_DEG };
-export type { PresetName, ComplimentInfo, SessionKind, HotspotId, BubbleSpec, PhoenixDate, SunState };
+export type { PresetName, ComplimentInfo, SessionKind, HotspotId, BubbleSpec, PhoenixDate, SunState, ViewMode };
 
 /** Sky tint for the day view: Cream warmed toward Adobe (both plan 2.3 colours). */
 export const SKY_DAY = '#F6E3C2';
@@ -88,6 +95,8 @@ export interface MiniPhoenixOptions {
   onStatus?: (status: SceneStatus) => void;
   /** Fired after camera presets, zoom buttons and gestures. */
   onCamera?: (info: { zoom: number }) => void;
+  /** Fired when the view switches between the overview and the inside of the restaurant (also by the door hot spot). */
+  onView?: (view: ViewMode) => void;
   baseUrl?: string;
   ariaLabel?: string;
 }
@@ -99,6 +108,11 @@ export interface MiniPhoenix {
   zoomOut(): void;
   setPreset(name: PresetName): boolean;
   readonly zoom: number;
+  /** 'overview' (dollhouse) or 'interior' (Vào trong quán). Entering remembers the camera, leaving restores it. */
+  setView(view: ViewMode): boolean;
+  readonly view: ViewMode;
+  /** The camera the renderer draws with (orthographic in the overview, perspective inside). */
+  readonly activeCamera: Camera | null;
   /** Sim controls of the active session (no-ops without `simulate`). */
   command(command: SimCommand): void;
   setSpeed(speed: number): void;
@@ -127,12 +141,13 @@ export interface MiniPhoenix {
   /** Quality override from the settings screen; 'auto' goes back to the frame-time measurement. */
   setQuality(tier: QualityTier | 'auto'): QualitySettings;
   readonly qualitySettings: QualitySettings;
-  stats(): (ActorStats & { drawCalls: number; triangles: number; fps: number }) | null;
+  stats(): (ActorStats & { drawCalls: number; triangles: number; trianglesColour: number; fps: number; view: ViewMode }) | null;
   /** Dev/test hook: the three scene and the loaded markers (used by screenshot scripts, never by the app). */
   readonly debug: {
     scene: Scene;
     loaded: LoadedScene | null;
     rig: CameraRig | null;
+    views: Views | null;
     snapshot: SimSnapshot | null;
     locate(id: string): { x: number; z: number } | null;
     /** Overrides the sky with a Phoenix local second of the day (null goes back to the game clock). */
@@ -175,6 +190,20 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
   sun.shadow.normalBias = 0.06;
   sun.shadow.radius = 3;
   scene.add(sun, sun.target);
+  // Interior view light: created once (a light-count change recompiles every material), switched by intensity only.
+  const roomLight = new PointLight(new Color('#FFD9A0'), 0, 18, 2);
+  roomLight.castShadow = false;
+  scene.add(roomLight);
+  const WARM = new Color('#FFD27A');
+  // Inside, everything outside the footprint of the building (patio, lane, neighbours, the sign) is cut away by five global
+  // clipping planes that close in as the camera moves. They are always set so the shaders compile once; a plane keeps what
+  // is on the side its normal points to.
+  const FAR = 1e4;
+  const clipPlanes = [new Plane(new Vector3(0, 0, -1), FAR), new Plane(new Vector3(0, 0, 1), FAR), new Plane(new Vector3(1, 0, 0), FAR), new Plane(new Vector3(-1, 0, 0), FAR), new Plane(new Vector3(0, -1, 0), FAR)];
+  renderer.clippingPlanes = clipPlanes;
+  /** Plane constants that frame the building (south, north, west, east, ceiling), set once the scene is loaded. */
+  let clipNear: number[] = [FAR, FAR, FAR, FAR, FAR];
+  const hemiBase = hemi.color.clone();
 
   const reducedQuery = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
   let reduced = reducedQuery?.matches ?? false;
@@ -200,12 +229,19 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
   let nightAmount = 0;
   const applyPost = () => post?.apply(quality.settings, nightAmount, reduced);
   /** Draws a frame: through the post-processing chain on Medium/High, straight to the screen on Low. */
-  const frameInfo = { calls: 0, triangles: 0 };
+  const frameInfo = { calls: 0, triangles: 0, colour: 0 };
   renderer.info.autoReset = false; // one reset per frame, so the counters cover every pass of the chain
   const renderFrame = (dtMs: number) => {
     renderer.info.reset();
-    if (post?.enabled && rig) post.render(Math.max(0, dtMs) / 1000);
-    else if (rig) renderer.render(scene, rig.camera);
+    const cam = activeCam();
+    if (post?.enabled && cam) {
+      post.setCamera(cam);
+      post.render(Math.max(0, dtMs) / 1000);
+      frameInfo.colour = post.colourTriangles;
+    } else if (cam) {
+      renderer.render(scene, cam);
+      frameInfo.colour = renderer.info.render.triangles;
+    }
     frameInfo.calls = renderer.info.render.calls;
     frameInfo.triangles = renderer.info.render.triangles;
   };
@@ -232,6 +268,8 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
   reducedQuery?.addEventListener?.('change', onReducedChange);
   let loaded: LoadedScene | null = null;
   let rig: CameraRig | null = null;
+  let views: Views | null = null;
+  const activeCam = (): Camera | null => views?.activeCamera ?? rig?.camera ?? null;
   let cutaway: Cutaway | null = null;
   let disposed = false;
   let frame = 0;
@@ -241,8 +279,9 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
   // ---- projection of world points to container pixels (bubbles, emotes, hints, taps)
   const tmpV = new Vector3();
   const project = (p: WorldPoint): ScreenPoint | null => {
-    if (!rig) return null;
-    tmpV.set(p.x, p.y, p.z).project(rig.camera);
+    const cam = activeCam();
+    if (!cam) return null;
+    tmpV.set(p.x, p.y, p.z).project(cam);
     if (!Number.isFinite(tmpV.x) || tmpV.z > 1) return null;
     const w = container.clientWidth;
     const h = container.clientHeight;
@@ -265,6 +304,8 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     if (!force && Math.abs(sec - lastSkySec) < 20) return;
     lastSkySec = sec;
     const state = sky.setLocalSec(sec);
+    hemiBase.copy(hemi.color);
+    if ((views?.amount ?? 0) > 0) hemi.color.lerp(WARM, 0.3 * (views?.amount ?? 0));
     options.onSky?.(state, sec);
     needsDraw = true;
     // one slow camera ease to the wide shot at the start of each evening golden hour
@@ -317,20 +358,22 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       bridge.advance(dt);
       quality.frame(dt);
       const eased = rig.tick(Math.min(dt, 100));
+      const moving = views?.tick(Math.min(dt, 100)) ?? false;
       updateSky(false);
       const moved = actors.update(dt, now);
       const pxPerMetre = renderer.domElement.height / Math.max(0.001, rig.camera.top - rig.camera.bottom);
       const fxMoved = fx?.update(Math.min(dt, 100) / 1000, pxPerMetre) ?? false;
-      if (moved || fxMoved || eased || needsDraw) {
+      if (moved || fxMoved || eased || moving || needsDraw) {
         needsDraw = false;
-        cutaway?.setOpacity(cutawayOpacityForZoom(rig.zoom, reduced));
+        cutaway?.setOpacity(Math.min(cutawayOpacityForZoom(rig.zoom, reduced), 1 - (views?.amount ?? 0)));
         renderFrame(dt);
         feedback?.update(now);
       }
       frame = requestAnimationFrame(draw);
       return;
     }
-    cutaway?.setOpacity(cutawayOpacityForZoom(rig.zoom, reduced));
+    views?.tick(16);
+    cutaway?.setOpacity(Math.min(cutawayOpacityForZoom(rig.zoom, reduced), 1 - (views?.amount ?? 0)));
     renderFrame(16);
   };
   const requestRender = () => {
@@ -345,6 +388,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     renderer.setSize(width, height, false);
     post?.setSize(width, height);
     rig?.setViewport(width, height);
+    views?.setViewport(width, height);
     requestRender();
   };
   const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null;
@@ -369,8 +413,12 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     const px = e.clientX - rect.left;
     const py = e.clientY - rect.top;
     picker ??= createPicker(fx.pickTargets());
-    const direct = rig && rect.width > 0 ? picker.pick((px / rect.width) * 2 - 1, -(py / rect.height) * 2 + 1, rig.camera) : null;
-    const hit = direct ?? hitTest(fx.hotspots(), project, px, py, TAP_RADIUS_PX);
+    const cam = activeCam();
+    // inside, only the ticket and the pot answer a tap (the sign, mailbox and door are outside)
+    const allowed = (id: HotspotId | null): HotspotId | null => (id && views?.mode === 'interior' && id !== 'ticket' && id !== 'pot' ? null : id);
+    const direct = cam && rect.width > 0 ? allowed(picker.pick((px / rect.width) * 2 - 1, -(py / rect.height) * 2 + 1, cam)) : null;
+    const spots = views?.mode === 'interior' ? fx.hotspots().filter((h) => h.id === 'ticket' || h.id === 'pot') : fx.hotspots();
+    const hit = direct ?? hitTest(spots, project, px, py, TAP_RADIUS_PX);
     if (hit) options.onHotspot?.(hit);
   };
 
@@ -461,6 +509,85 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     requestRender();
   };
 
+  // ---- interior view: scene switches that follow the view amount (0 overview .. 1 inside)
+  const HIDE_INSIDE = /^(SM_flipsign|SM_neon_open|SM_glow_sign|SM_sign_main|SM_sign_frame|SM_window_flag)/;
+  let insideNodes: Object3D[] = [];
+  let farNodes: Object3D[] = [];
+  let outdoorsHidden = false;
+  const applyInterior = (mode: ViewMode, amount: number) => {
+    const inside = amount > 0.001 || mode === 'interior';
+    const full = amount >= 0.999;
+    for (const n of insideNodes) n.visible = !inside || !full;
+    for (const n of loaded?.markers.cutaway ?? []) n.visible = !full;
+    for (const n of farNodes) n.visible = !full;
+    const hideOutdoors = amount >= 0.5;
+    if (hideOutdoors !== outdoorsHidden) {
+      outdoorsHidden = hideOutdoors;
+      actors?.setInterior(hideOutdoors);
+    }
+    loaded?.factory.setInterior(amount);
+    clipPlanes.forEach((pl, i) => {
+      pl.constant = amount <= 0.001 ? FAR : FAR + (clipNear[i] - FAR) * amount;
+    });
+    const tier = quality.settings.tier;
+    const day = 1 - nightAmount;
+    roomLight.intensity = tier === 'low' ? 0 : (1.2 * day + 2.2 * nightAmount) * amount;
+    hemi.color.copy(hemiBase).lerp(WARM, 0.3 * amount);
+    needsDraw = true;
+    requestRender();
+  };
+  const setupInterior = (scene3d: LoadedScene) => {
+    const box = new Box3();
+    for (const n of scene3d.markers.get('SM_roof_cutaway') ? [scene3d.markers.get('SM_roof_cutaway')!] : []) box.expandByObject(n);
+    const wall = scene3d.markers.get('SM_frontwall_cutaway');
+    if (!box.isEmpty() && wall) {
+      const m = 0.15;
+      const w = new Box3().expandByObject(wall);
+      // the south plane cuts through the middle of the front wall and the north plane through the eave line, so the awning and the signs on the outer faces fall outside
+      clipNear = [w.min.z + 0.2, -(box.min.z + 0.3), -(box.min.x - m), box.max.x + m, box.min.y + 0.15];
+    }
+    const room = scene3d.spots.spots['SPOT_room_light'];
+    if (room) roomLight.position.set(room.pos[0], room.pos[1], room.pos[2]);
+    insideNodes = [];
+    scene3d.root.traverse((o) => {
+      if (HIDE_INSIDE.test(o.name)) insideNodes.push(o);
+    });
+    farNodes = scene3d.zones.far;
+    const lanterns = scene3d.markers.get('SM_glow_lanterns');
+    lanterns?.traverse((o) => {
+      const m = o as Mesh;
+      if (m.isMesh) m.material = scene3d.factory.lanternGlowMaterial();
+    });
+    views = createViews({
+      spots: scene3d.spots,
+      ortho: rig!.camera,
+      overviewTarget: () => rig!.target,
+      reduced: () => reduced,
+      onChange: () => requestRender(),
+      onMode: (mode, amount) => {
+        applyInterior(mode, amount);
+        if (mode !== lastViewMode) {
+          lastViewMode = mode;
+          options.onView?.(mode);
+        }
+      },
+    });
+  };
+  let lastViewMode: ViewMode = 'overview';
+  /** Pointer, wheel and keys drive the overview rig, or the orbit and dolly of the interior view. */
+  const controlTarget = (r: CameraRig): ControlTarget => ({
+    panByPixels: (dx, dy) => (views?.mode === 'interior' ? views.orbitBy(-dx * 0.25) : r.panByPixels(dx, dy)),
+    panByView: (fx, fy) => (views?.mode === 'interior' ? views.orbitBy(fx * 30) : r.panByView(fx, fy)),
+    zoomBy: (f) => (views?.mode === 'interior' ? views.dollyBy(f) : r.zoomBy(f)),
+    setPreset: (name) => {
+      if (views?.mode === 'interior') {
+        views.reset();
+        return true;
+      }
+      return r.setPreset(name);
+    },
+  });
+
   const ready = loadScene({ baseUrl: options.baseUrl, signal: abort.signal })
     .then((scene3d) => {
       if (disposed) {
@@ -475,6 +602,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
         requestRender();
       });
       cutaway = createCutaway(scene3d.markers.cutaway, scene3d.factory);
+      setupInterior(scene3d);
       // Light the playable area: sun and a tight shadow frustum come from the "wide" marker bounds.
       const center = presetBounds('wide', scene3d.spots, scene3d.paths);
       const cx = center ? (center.minX + center.maxX) / 2 : 0;
@@ -494,10 +622,11 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       sun.shadow.camera.far = 500;
       sun.shadow.camera.updateProjectionMatrix();
       post = createPost(renderer, scene, rig.camera, Math.max(1, container.clientWidth), Math.max(1, container.clientHeight));
+      views?.setViewport(Math.max(1, container.clientWidth), Math.max(1, container.clientHeight));
       applyPost();
       resize();
       rig.setPreset('center');
-      detachControls = attachControls(canvas, rig);
+      detachControls = attachControls(canvas, controlTarget(rig));
       canvas.addEventListener('pointerdown', onPointerDown);
       canvas.addEventListener('pointerup', onPointerUp);
       if (simulate) {
@@ -516,7 +645,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
   // The caller reads the error through onStatus; avoid an unhandled rejection when it only uses `ready` for timing.
   ready.catch(() => undefined);
 
-  const setPreset = (name: PresetName) => (rig ? rig.setPreset(name) : false);
+  const setPreset = (name: PresetName) => (views?.mode === 'interior' ? (views.reset(), true) : rig ? rig.setPreset(name) : false);
 
   /** Rebuilds what the director and the actors show after the active session changed. */
   const switchView = () => {
@@ -548,6 +677,18 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       rig?.zoomBy(1 / 1.25);
     },
     setPreset,
+    get view() {
+      return views?.mode ?? 'overview';
+    },
+    get activeCamera() {
+      return activeCam();
+    },
+    setView(view) {
+      if (!views || !views.available) return false;
+      const ok = views.setView(view);
+      requestRender();
+      return ok;
+    },
     command(command) {
       bridgeOf()?.command(command);
     },
@@ -626,13 +767,14 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     },
     stats() {
       if (!actors) return null;
-      return { ...actors.stats(), drawCalls: frameInfo.calls, triangles: frameInfo.triangles, fps: Math.round(fps) };
+      return { ...actors.stats(), drawCalls: frameInfo.calls, triangles: frameInfo.triangles, trianglesColour: frameInfo.colour, fps: Math.round(fps), view: views?.mode ?? 'overview' };
     },
     get debug() {
       return {
         scene,
         loaded,
         rig,
+        views,
         snapshot: bridgeOf()?.latest ?? null,
         locate: (id: string) => actors?.locate(id) ?? null,
         setSkyTime: (sec: number | null) => {

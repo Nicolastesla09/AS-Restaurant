@@ -91,3 +91,27 @@ test('cutaway fades to 15% when close and steps with reduced motion', () => {
 test('palette constants are hex colours', () => {
   for (const v of Object.values(PALETTE)) if (typeof v === 'number') assert.ok(v >= 0 && v <= 0xffffff);
 });
+
+test('the dining room markers are exported: indoor seats carry area, waypoints carry links, cameras carry pitch and fov', () => {
+  const s = spots.spots as Record<string, { area?: string; links?: string; pitch?: number; fov?: number; pivot?: string }>;
+  for (let t = 7; t <= 11; t++) {
+    assert.equal(s[`SEAT_T${t}_1`]?.area, 'indoor', `SEAT_T${t}_1`);
+    assert.ok(s[`SPOT_table_${t}`], `SPOT_table_${t}`);
+  }
+  for (let t = 1; t <= 6; t++) assert.equal(s[`SEAT_T${t}_1`]?.area, 'patio', `SEAT_T${t}_1`);
+  for (const n of Object.keys(s).filter((k) => k.startsWith('SPOT_way_'))) assert.ok(s[n].links, `${n} has links`);
+  assert.equal(s['SPOT_cam_room'].fov, 42);
+  assert.ok(typeof s['SPOT_cam_room'].pitch === 'number');
+  assert.equal(s['SPOT_cam_room'].pivot, 'SPOT_room_centre');
+  for (const n of ['SPOT_handoff', 'SPOT_pickup_wait', 'SPOT_wait_inside', 'SPOT_host', 'SPOT_bell', 'SPOT_room_light']) assert.ok(s[n], n);
+});
+
+test('zoneOf reads the zone extra from a node or its ancestors', async () => {
+  const { zoneOf } = await import('../../src/diorama/merge.ts');
+  const a = new Object3D();
+  const b = new Object3D();
+  a.userData.zone = 'far';
+  a.add(b);
+  assert.equal(zoneOf(b), 'far');
+  assert.equal(zoneOf(new Object3D()), null);
+});

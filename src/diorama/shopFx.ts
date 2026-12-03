@@ -9,7 +9,7 @@ import { createParticles, type Particles } from './feedback/particles.ts';
 import type { VisualRng } from './visualRng.ts';
 import type { WorldPoint, ScreenPoint } from './feedback/layer.ts';
 
-export type HotspotId = 'sign' | 'pot' | 'mailbox' | 'ticket';
+export type HotspotId = 'sign' | 'pot' | 'mailbox' | 'ticket' | 'door';
 
 export interface Hotspot {
   id: HotspotId;
@@ -236,6 +236,7 @@ export function createShopFx(scene3d: LoadedScene, parent: Object3D, rng: Visual
       list.push({ id: 'sign', points: pts([world('SPOT_sign', 1.2), sign ? { x: sign.position.x, y: sign.position.y, z: sign.position.z } : null]) });
       list.push({ id: 'pot', points: pts([burnerPoint(0), burnerPoint(1)]) });
       list.push({ id: 'mailbox', points: pts([world('SPOT_mailbox', 1.0), world('SPOT_carnation', 0.4)]) });
+      list.push({ id: 'door', points: pts([world('SPOT_door', 1.3)]) });
       if (ticket.visible) list.push({ id: 'ticket', points: pts([tp ? { x: tp.x, y: tp.y + 0.4, z: tp.z } : null]) });
       return list;
     },
@@ -247,6 +248,8 @@ export function createShopFx(scene3d: LoadedScene, parent: Object3D, rng: Visual
           return burnerPoint(unit) ?? burnerPoint(0);
         case 'mailbox':
           return world('SPOT_mailbox', 1.0);
+        case 'door':
+          return world('SPOT_door', 1.3);
         case 'ticket':
           return tp ? { x: tp.x, y: tp.y + 0.4, z: tp.z } : null;
       }

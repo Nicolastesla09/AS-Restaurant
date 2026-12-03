@@ -55,6 +55,10 @@ export interface ToonFactory {
   setShopLights(amount: number): void;
   /** Gives a mesh its own glow material that follows setShopLights (instead of the shared night glow). */
   shopGlowMaterial(): Material;
+  /** Own glow material for the dining-room lanterns: dim by day, lit at night and while the interior view is open. */
+  lanternGlowMaterial(): Material;
+  /** Interior view amount 0 (overview) to 1 (inside): lights the lanterns even by day. */
+  setInterior(amount: number): void;
   /** Independent copy with its own opacity, used by the cutaway nodes. */
   fadeCopy(material: Material): Material;
   /** Names of glTF materials that were not recognised (they fall back to a plain toon material). */
@@ -85,11 +89,14 @@ export function createToonFactory(): ToonFactory {
   const glowMaterials: MeshBasicMaterial[] = [];
   const neonMaterials: MeshBasicMaterial[] = [];
   const shopGlow = new Set<MeshBasicMaterial>();
+  const lanternGlow = new Set<MeshBasicMaterial>();
+  let interior = 0;
   let night = 0;
   let shop = 1;
   let lightsDriven = false;
   /** Glow follows the day/night and shop-light state once either has been set; before that the original lit look stays. */
   const applyGlow = () => {
+    for (const m of lanternGlow) m.color.copy(glowBase).multiplyScalar(0.28 + 2.6 * Math.max(night, 0.3 * interior));
     if (!lightsDriven) return;
     for (const m of glowMaterials) m.color.copy(glowBase).multiplyScalar(0.28 + 2.6 * night);
     for (const m of shopGlow) m.color.copy(glowBase).multiplyScalar(0.16 + (0.7 + 1.9 * night) * shop);
@@ -183,6 +190,17 @@ export function createToonFactory(): ToonFactory {
       lightsDriven = true;
       applyGlow();
     },
+    lanternGlowMaterial() {
+      const m = new MeshBasicMaterial({ color: glowBase.clone().multiplyScalar(0.85) });
+      lanternGlow.add(m);
+      owned.add(m);
+      applyGlow();
+      return m;
+    },
+    setInterior(amount) {
+      interior = Math.min(1, Math.max(0, amount));
+      applyGlow();
+    },
     shopGlowMaterial() {
       const m = new MeshBasicMaterial({ color: glowBase.clone().multiplyScalar(0.85) });
       shopGlow.add(m);
@@ -207,6 +225,7 @@ export function createToonFactory(): ToonFactory {
       glowMaterials.length = 0;
       neonMaterials.length = 0;
       shopGlow.clear();
+      lanternGlow.clear();
       gradientMap.dispose();
     },
   };

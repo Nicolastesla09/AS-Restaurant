@@ -5,7 +5,7 @@
 import { BufferAttribute, BufferGeometry, Mesh, type Material, type Object3D } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-const KEEP = /^(SM_ground|SM_lid_|SM_flipsign|SM_glow_|SM_.*cutaway|SM_neon|SM_photo|SM_shadesail|SM_frontwall_glass)/;
+const KEEP = /^(SM_ground(?!_far)|SM_lid_|SM_flipsign|SM_glow_|SM_.*cutaway|SM_neon|SM_photo|SM_shadesail|SM_frontwall_glass)/;
 const REQUIRED = ['position', 'normal'] as const;
 
 function underKept(o: Object3D, root: Object3D): boolean {
@@ -41,7 +41,7 @@ export interface MergeResult {
 
 export function mergeStaticMeshes(root: Object3D): MergeResult {
   root.updateMatrixWorld(true);
-  const groups = new Map<string, { zone: 'far' | 'other'; material: Material; cast: boolean; receive: boolean; order: number; meshes: Mesh[] }>();
+  const groups = new Map<string, { material: Material; cast: boolean; receive: boolean; order: number; meshes: Mesh[] }>();
   root.traverse((o) => {
     const m = o as Mesh;
     if (!m.isMesh || (m as unknown as { isSkinnedMesh?: boolean }).isSkinnedMesh || (m as unknown as { isBatchedMesh?: boolean }).isBatchedMesh) return;
@@ -49,11 +49,9 @@ export function mergeStaticMeshes(root: Object3D): MergeResult {
     const mat = m.material;
     if (mat.name !== 'M_atlas' && mat.name !== 'M_outline') return;
     if (!REQUIRED.every((a) => m.geometry.getAttribute(a))) return;
-    // far ground and planting merge apart from the lot so the interior view can hide them with one flag
-    const zone = zoneOf(m) === 'far' ? 'far' : 'other';
-    const key = `${mat.uuid}|${m.castShadow}|${m.receiveShadow}|${m.renderOrder}|${zone}`;
+    const key = `${mat.uuid}|${m.castShadow}|${m.receiveShadow}|${m.renderOrder}`;
     let g = groups.get(key);
-    if (!g) groups.set(key, (g = { zone, material: mat, cast: m.castShadow, receive: m.receiveShadow, order: m.renderOrder, meshes: [] }));
+    if (!g) groups.set(key, (g = { material: mat, cast: m.castShadow, receive: m.receiveShadow, order: m.renderOrder, meshes: [] }));
     g.meshes.push(m);
   });
 
@@ -78,8 +76,7 @@ export function mergeStaticMeshes(root: Object3D): MergeResult {
     merged.computeBoundingSphere();
     merged.computeBoundingBox();
     const mesh = new Mesh(merged, g.material);
-    mesh.name = `merged:${(g.material as Material).name}${g.cast ? ':shadow' : ''}${g.zone === 'far' ? ':far' : ''}`;
-    mesh.userData.zone = g.zone;
+    mesh.name = `merged:${(g.material as Material).name}${g.cast ? ':shadow' : ''}`;
     mesh.castShadow = g.cast;
     mesh.receiveShadow = g.receive;
     mesh.renderOrder = g.order;

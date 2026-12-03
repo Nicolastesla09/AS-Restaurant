@@ -34,7 +34,9 @@ export function buildWaypointGraph(spots: SpotsFile): WaypointGraph {
     la.push(b);
   };
   for (const n of names) {
-    for (const m of spots.spots[n].links ?? []) {
+    const raw = spots.spots[n].links;
+    const list = typeof raw === 'string' ? raw.split(',').map((x) => x.trim()).filter(Boolean) : (raw ?? []);
+    for (const m of list) {
       add(n, m);
       add(m, n); // links are undirected
     }

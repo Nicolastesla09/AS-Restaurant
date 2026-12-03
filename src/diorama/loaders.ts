@@ -27,8 +27,8 @@ export interface SpotEntry {
   hint?: string;
   /** Seat or table area ('patio' | 'indoor'). */
   area?: string;
-  /** Neighbouring waypoints (SPOT_way_* only). */
-  links?: string[];
+  /** Neighbouring waypoints (SPOT_way_* only): a comma-separated list of marker names as exported, or an array. */
+  links?: string | string[];
   /** Camera markers: pitch and vertical field of view in degrees, and the marker it looks at. */
   pitch?: number;
   fov?: number;
@@ -45,7 +45,7 @@ export interface LoadedScene {
   paths: PathsFile;
   spots: SpotsFile;
   factory: ToonFactory;
-  /** Static content by distance from the lot, for the interior view and the camera (merged meshes carry `userData.zone`). */
+  /** Meshes that stayed separate, by `zone` extra (the far road ground is hidden in the interior view; the rest is merged). */
   zones: { far: Object3D[]; other: Object3D[] };
   /** Bounding box of the ground slab (pan limits). */
   bounds: Box3;
@@ -144,14 +144,15 @@ export async function loadScene(opts: LoadOptions = {}): Promise<LoadedScene> {
     }
     toonify(root, factory);
     for (const h of markers.helpers) h.visible = false;
-    const merged = mergeStaticMeshes(root);
-    if (merged.before > 0) console.debug(`Mini Phoenix: merged ${merged.before} static meshes into ${merged.after}`);
-    if (factory.unknown.size > 0) console.warn(`Mini Phoenix: unrecognised glTF materials ${[...factory.unknown].join(', ')}; using plain toon fallback`);
     root.updateMatrixWorld(true);
     const bounds = new Box3();
     const grounds = ['SM_ground', 'SM_ground_far'].map((n) => markers.get(n)).filter((g): g is Object3D => !!g);
     if (grounds.length > 0) for (const g of grounds) bounds.expandByObject(g);
     else bounds.setFromObject(root);
+    const merged = mergeStaticMeshes(root);
+    if (merged.before > 0) console.debug(`Mini Phoenix: merged ${merged.before} static meshes into ${merged.after}`);
+    if (factory.unknown.size > 0) console.warn(`Mini Phoenix: unrecognised glTF materials ${[...factory.unknown].join(', ')}; using plain toon fallback`);
+    root.updateMatrixWorld(true);
     const zones: LoadedScene['zones'] = { far: [], other: [] };
     root.traverse((o) => {
       if (!(o as Mesh).isMesh) return;
