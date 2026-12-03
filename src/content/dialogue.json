@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "lines": [
+    { "id": "greet-vi-1", "lang": "vi", "text": "Chào anh/chị, dùng gì ạ?", "trigger": "greet_window" },
+    { "id": "greet-en-1", "lang": "en", "text": "Hi! What can I get you?", "trigger": "greet_window" },
+    { "id": "greet-mix-1", "lang": "mix", "text": "Hi anh/chị! Order gì ạ?", "trigger": "greet_window" },
+    { "id": "compliment-vi-1", "lang": "vi", "text": "Ngon quá!", "trigger": "compliment" },
+    { "id": "compliment-vi-2", "lang": "vi", "text": "Cơm niêu cháy giòn, đúng vị luôn!", "trigger": "compliment" },
+    { "id": "compliment-en-1", "lang": "en", "text": "This is so good!", "trigger": "compliment" },
+    { "id": "compliment-en-2", "lang": "en", "text": "That crispy rice crust is perfect.", "trigger": "compliment" },
+    { "id": "compliment-mix-1", "lang": "mix", "text": "Ngon quá, I'll be back!", "trigger": "compliment" },
+    { "id": "wait-vi-1", "lang": "vi", "text": "Chờ thêm chút nữa nhé!", "trigger": "wait_long" },
+    { "id": "wait-en-1", "lang": "en", "text": "Almost ready, thanks for waiting!", "trigger": "wait_long" },
+    { "id": "farewell-vi-1", "lang": "vi", "text": "Cảm ơn anh/chị, hẹn gặp lại!", "trigger": "farewell" },
+    { "id": "farewell-en-1", "lang": "en", "text": "Thank you, see you again!", "trigger": "farewell" },
+    { "id": "first-ticket-vi-1", "lang": "vi", "text": "Đơn đầu tiên", "trigger": "first_ticket" }
+  ]
+}

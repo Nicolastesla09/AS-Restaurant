@@ -1,0 +1,397 @@
+{
+  "version": 1,
+  "note": "Weights need not sum to 1; they are normalised. channels: drive_thru / walk_up / dine_in (patio).",
+  "archetypes": [
+    {
+      "id": "ASU Student",
+      "label": "ASU Student",
+      "kind": "existing",
+      "channelWeights": {
+        "drive_thru": 0.2,
+        "walk_up": 0.4,
+        "dine_in": 0.4
+      },
+      "langWeights": {
+        "vi": 0.1,
+        "en": 0.7,
+        "mix": 0.2
+      },
+      "patienceSec": {
+        "base": 540,
+        "spread": 120
+      },
+      "partySize": {
+        "min": 1,
+        "max": 2
+      }
+    },
+    {
+      "id": "Downtown Tech Worker",
+      "label": "Downtown Tech Worker",
+      "kind": "existing",
+      "channelWeights": {
+        "drive_thru": 0.4,
+        "walk_up": 0.4,
+        "dine_in": 0.2
+      },
+      "langWeights": {
+        "vi": 0,
+        "en": 0.9,
+        "mix": 0.1
+      },
+      "patienceSec": {
+        "base": 480,
+        "spread": 120
+      },
+      "partySize": {
+        "min": 1,
+        "max": 1
+      }
+    },
+    {
+      "id": "AZ Spice Lover",
+      "label": "AZ Spice Lover",
+      "kind": "existing",
+      "channelWeights": {
+        "drive_thru": 0.3,
+        "walk_up": 0.3,
+        "dine_in": 0.4
+      },
+      "langWeights": {
+        "vi": 0,
+        "en": 0.9,
+        "mix": 0.1
+      },
+      "patienceSec": {
+        "base": 600,
+        "spread": 150
+      },
+      "partySize": {
+        "min": 1,
+        "max": 2
+      }
+    },
+    {
+      "id": "Snowbird",
+      "label": "Snowbird",
+      "kind": "existing",
+      "channelWeights": {
+        "drive_thru": 0.3,
+        "walk_up": 0.2,
+        "dine_in": 0.5
+      },
+      "langWeights": {
+        "vi": 0,
+        "en": 1,
+        "mix": 0
+      },
+      "patienceSec": {
+        "base": 720,
+        "spread": 180
+      },
+      "partySize": {
+        "min": 1,
+        "max": 2
+      }
+    },
+    {
+      "id": "Vietnamese Expat",
+      "label": "Vietnamese Expat",
+      "kind": "existing",
+      "channelWeights": {
+        "drive_thru": 0.2,
+        "walk_up": 0.4,
+        "dine_in": 0.4
+      },
+      "langWeights": {
+        "vi": 0.6,
+        "en": 0.1,
+        "mix": 0.3
+      },
+      "patienceSec": {
+        "base": 600,
+        "spread": 150
+      },
+      "partySize": {
+        "min": 1,
+        "max": 3
+      }
+    },
+    {
+      "id": "vn-american-family",
+      "label": "Vietnamese-American family",
+      "kind": "v4",
+      "channelWeights": {
+        "drive_thru": 0,
+        "walk_up": 0.1,
+        "dine_in": 0.9
+      },
+      "langWeights": {
+        "vi": 0.4,
+        "en": 0.1,
+        "mix": 0.5
+      },
+      "patienceSec": {
+        "base": 780,
+        "spread": 180
+      },
+      "partySize": {
+        "min": 3,
+        "max": 4
+      }
+    },
+    {
+      "id": "grandparents",
+      "label": "Grandparents",
+      "kind": "v4",
+      "channelWeights": {
+        "drive_thru": 0,
+        "walk_up": 0.1,
+        "dine_in": 0.9
+      },
+      "langWeights": {
+        "vi": 1,
+        "en": 0,
+        "mix": 0
+      },
+      "patienceSec": {
+        "base": 840,
+        "spread": 180
+      },
+      "partySize": {
+        "min": 2,
+        "max": 2
+      }
+    },
+    {
+      "id": "nurse-scrubs",
+      "label": "Nurse in scrubs after a shift",
+      "kind": "v4",
+      "channelWeights": {
+        "drive_thru": 0.1,
+        "walk_up": 0.9,
+        "dine_in": 0
+      },
+      "langWeights": {
+        "vi": 0,
+        "en": 1,
+        "mix": 0
+      },
+      "patienceSec": {
+        "base": 420,
+        "spread": 90
+      },
+      "partySize": {
+        "min": 1,
+        "max": 1
+      }
+    },
+    {
+      "id": "construction-worker",
+      "label": "Construction worker in hi-vis",
+      "kind": "v4",
+      "channelWeights": {
+        "drive_thru": 1,
+        "walk_up": 0,
+        "dine_in": 0
+      },
+      "langWeights": {
+        "vi": 0,
+        "en": 1,
+        "mix": 0
+      },
+      "patienceSec": {
+        "base": 420,
+        "spread": 90
+      },
+      "partySize": {
+        "min": 1,
+        "max": 1
+      }
+    },
+    {
+      "id": "two-students",
+      "label": "Two college students",
+      "kind": "v4",
+      "channelWeights": {
+        "drive_thru": 0,
+        "walk_up": 0.1,
+        "dine_in": 0.9
+      },
+      "langWeights": {
+        "vi": 0,
+        "en": 0.6,
+        "mix": 0.4
+      },
+      "patienceSec": {
+        "base": 660,
+        "spread": 150
+      },
+      "partySize": {
+        "min": 2,
+        "max": 2
+      }
+    },
+    {
+      "id": "office-worker",
+      "label": "Office worker on lunch break",
+      "kind": "v4",
+      "channelWeights": {
+        "drive_thru": 1,
+        "walk_up": 0,
+        "dine_in": 0
+      },
+      "langWeights": {
+        "vi": 0,
+        "en": 1,
+        "mix": 0
+      },
+      "patienceSec": {
+        "base": 450,
+        "spread": 90
+      },
+      "partySize": {
+        "min": 1,
+        "max": 1
+      }
+    },
+    {
+      "id": "tourist-couple",
+      "label": "Tourist couple with sun hats",
+      "kind": "v4",
+      "channelWeights": {
+        "drive_thru": 0,
+        "walk_up": 0.1,
+        "dine_in": 0.9
+      },
+      "langWeights": {
+        "vi": 0,
+        "en": 1,
+        "mix": 0
+      },
+      "patienceSec": {
+        "base": 780,
+        "spread": 180
+      },
+      "partySize": {
+        "min": 2,
+        "max": 2
+      }
+    },
+    {
+      "id": "delivery-driver",
+      "label": "Delivery driver",
+      "kind": "v4",
+      "channelWeights": {
+        "drive_thru": 0,
+        "walk_up": 1,
+        "dine_in": 0
+      },
+      "langWeights": {
+        "vi": 0,
+        "en": 1,
+        "mix": 0
+      },
+      "patienceSec": {
+        "base": 360,
+        "spread": 60
+      },
+      "partySize": {
+        "min": 1,
+        "max": 1
+      }
+    },
+    {
+      "id": "cyclist",
+      "label": "Cyclist",
+      "kind": "v4",
+      "channelWeights": {
+        "drive_thru": 0,
+        "walk_up": 1,
+        "dine_in": 0
+      },
+      "langWeights": {
+        "vi": 0,
+        "en": 1,
+        "mix": 0
+      },
+      "patienceSec": {
+        "base": 540,
+        "spread": 120
+      },
+      "partySize": {
+        "min": 1,
+        "max": 1
+      }
+    },
+    {
+      "id": "retired-neighbor",
+      "label": "Retired neighbor with a small dog",
+      "kind": "v4",
+      "channelWeights": {
+        "drive_thru": 0,
+        "walk_up": 0.1,
+        "dine_in": 0.9
+      },
+      "langWeights": {
+        "vi": 0,
+        "en": 1,
+        "mix": 0
+      },
+      "patienceSec": {
+        "base": 780,
+        "spread": 180
+      },
+      "partySize": {
+        "min": 1,
+        "max": 1
+      }
+    },
+    {
+      "id": "vn-student-abroad",
+      "label": "Vietnamese student studying abroad",
+      "kind": "v4",
+      "channelWeights": {
+        "drive_thru": 0,
+        "walk_up": 0.9,
+        "dine_in": 0.1
+      },
+      "langWeights": {
+        "vi": 1,
+        "en": 0,
+        "mix": 0
+      },
+      "patienceSec": {
+        "base": 600,
+        "spread": 120
+      },
+      "partySize": {
+        "min": 1,
+        "max": 1
+      }
+    },
+    {
+      "id": "food-vlogger",
+      "label": "Food vlogger with a phone on a stick",
+      "kind": "v4",
+      "channelWeights": {
+        "drive_thru": 0,
+        "walk_up": 0.1,
+        "dine_in": 0.9
+      },
+      "langWeights": {
+        "vi": 0,
+        "en": 0.2,
+        "mix": 0.8
+      },
+      "patienceSec": {
+        "base": 900,
+        "spread": 180
+      },
+      "partySize": {
+        "min": 1,
+        "max": 1
+      }
+    }
+  ]
+}
