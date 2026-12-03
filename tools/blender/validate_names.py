@@ -51,6 +51,18 @@ def validate():
             if n != f'SEAT_T{t}_{i}':
                 errors.append(f'seat numbering gap at table {t}: {seats}')
                 break
+    indoor = set(REQ.get('indoorTables', []))
+    for o in objs:
+        m = re.fullmatch(r'SEAT_T(\d+)_\d+', o.name)
+        if m:
+            want = 'indoor' if int(m.group(1)) in indoor else 'patio'
+            if o.get('area') != want:
+                errors.append(f'{o.name} must carry area "{want}" (found {o.get("area")!r})')
+    for o in objs:
+        if o.name.startswith('SPOT_way_') and not o.get('links'):
+            errors.append(f'{o.name} has no links')
+        if o.name.startswith('SPOT_cam_') and (o.get('pitch') is None or o.get('fov') is None):
+            errors.append(f'{o.name} needs pitch and fov')
     for p in REQ['lightPrefixes']:
         if not any(n.startswith(p) for n in names):
             errors.append(f'no node with prefix {p}')

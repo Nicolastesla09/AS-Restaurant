@@ -64,6 +64,11 @@ def write_json_data():
         hint = ob.get('hint')
         if hint:
             entry['hint'] = hint
+        # extras the app reads (v5 6.3): table area, waypoint links, camera pitch / fov / pivot
+        for key in ('area', 'links', 'pitch', 'fov', 'pivot'):
+            v = ob.get(key)
+            if v is not None:
+                entry[key] = v if isinstance(v, str) else round(float(v), 3)
         spots[ob.name] = entry
     OUT_PUBLIC.mkdir(parents=True, exist_ok=True)
     (OUT_PUBLIC / 'paths.json').write_text(json.dumps({'version': 1, 'unit': 'm', 'step': STEP, 'axes': 'glTF +Y up', 'paths': paths}, separators=(',', ':')) + '\n')

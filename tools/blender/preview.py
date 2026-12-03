@@ -106,6 +106,32 @@ def make_camera(fit, aspect, zoom=1.0, at=None, top=False):
     return ob
 
 
+def make_room_camera(spots, aspect, dolly=1.0, yaw_deg=0.0):
+    """The interior view camera of the app (views.ts): SPOT_cam_room looking at SPOT_room_centre, 42 degree vertical FOV on wide
+    screens, widened on portrait screens so the horizontal FOV stays near 60 degrees (capped at 75)."""
+    cam_s, piv_s = spots['SPOT_cam_room'], spots['SPOT_room_centre']
+    cp, pp = cam_s['pos'], piv_s['pos']
+    to_b = lambda p: Vector((p[0], -p[2], p[1]))  # noqa: E731  three (x, y, z) -> Blender (x, -z, y)
+    piv = to_b(pp)
+    off = (to_b(cp) - piv) * dolly
+    if yaw_deg:
+        off.rotate(__import__('mathutils').Euler((0, 0, math.radians(yaw_deg))))
+    base = float(cam_s.get('fov', 42))
+    vfov = min(75.0, max(base, math.degrees(2 * math.atan(math.tan(math.radians(30)) / aspect)))) if aspect < 1 else base
+    cam = bpy.data.cameras.new('cam')
+    cam.type = 'PERSP'
+    cam.sensor_fit = 'VERTICAL'
+    cam.angle_y = math.radians(vfov)
+    cam.clip_start, cam.clip_end = 0.3, 900.0
+    ob = bpy.data.objects.new('cam', cam)
+    bpy.context.scene.collection.objects.link(ob)
+    ob.location = piv + off
+    d = (piv - ob.location).normalized()
+    ob.rotation_euler = d.to_track_quat('-Z', 'Y').to_euler()
+    bpy.context.scene.camera = ob
+    return ob
+
+
 def preview_materials():
     """Swap export materials for look-dev ones: vertex AO multiplied in, outline hull hidden when back-facing."""
     for m in bpy.data.materials:
@@ -204,16 +230,24 @@ def render(out_dir, presets, times, samples, size, zoom=1.0, at=None):
             setup_world(time, sc)
             top = preset == 'top'
             base = 'center' if top else preset
-            fit = fit_bounds(preset_bounds(base, spots, paths), w / h)
-            make_camera(fit, w / h, zoom, spots[at]['pos'] if at else None, top)
+            room = preset == 'room'
+            if room:
+                make_room_camera(spots, w / h, 1.0 / zoom)
+            else:
+                fit = fit_bounds(preset_bounds('center' if base == 'room' else base, spots, paths), w / h)
+                make_camera(fit, w / h, zoom, spots[at]['pos'] if at else None, top)
             # hide non-render helpers
             for ob in bpy.data.objects:
                 if ob.get('hidden'):
                     ob.hide_render = True
-            if preset == 'kitchen':
-                for name in ('SM_roof_cutaway', 'SM_frontwall_cutaway', 'SM_frontwall_glass', 'SM_awning', 'SM_glow_awning'):
+            if preset in ('kitchen', 'room'):
+                for name in ('SM_roof_cutaway', 'SM_frontwall_cutaway', 'SM_frontwall_glass', 'SM_awning', 'SM_glow_awning', 'SM_sign_main', 'SM_sign_frame', 'SM_glow_sign'):
                     if name in bpy.data.objects:
                         bpy.data.objects[name].hide_render = True
+            if room:  # the interior view hides the far zone (v5 6.5)
+                for ob in bpy.data.objects:
+                    if ob.get('zone') == 'far':
+                        ob.hide_render = True
             tag = f'{preset}_{time}' + (f'_{at}' if at else '') + (f'_x{zoom:g}' if zoom != 1.0 else '')
             sc.render.filepath = str(Path(out_dir) / f'{tag}.png')
             bpy.ops.render.render(write_still=True)
