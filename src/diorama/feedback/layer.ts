@@ -70,7 +70,7 @@ const el = (tag: string, cls: string, html = ''): HTMLElement => {
 
 /** Owner mark (placeholder until Son decides): a small key. */
 const KEY_SVG =
-  '<svg class="mp-nametag-key" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/></svg>';
+  '<svg class="mp-nametag-key" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="12" r="3.5"/><path d="M10.5 12H21M17.5 12v3.5M21 12v2.5"/></svg>';
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
@@ -234,9 +234,25 @@ export function createFeedbackLayer(opts: FeedbackLayerOptions): FeedbackLayer {
           node.dataset.tail = tp ? (tp.x < p.x - 20 ? 'left' : tp.x > p.x + 20 ? 'right' : 'center') : 'center';
         }
       }
+      const tagBoxes: Array<{ x: number; y: number; w: number; h: number }> = [];
       for (const [id, n] of tagEls) {
         const a = opts.anchorOf(id);
-        place(n, a ? opts.project(a) : null, 0, -2);
+        const p = a ? opts.project(a) : null;
+        // keep the whole label on screen (the label is centred on its anchor, so clamp by half its width)
+        const bw = n.offsetWidth || 0;
+        const bh = n.offsetHeight || 18;
+        const half = bw / 2 + 2;
+        const w = root.clientWidth;
+        const x = p && w > half * 2 ? Math.min(w - half, Math.max(half, p.x)) : (p?.x ?? 0);
+        let y = (p?.y ?? 0) - 2;
+        // two labels that would cover each other (the staff meeting to swap) stack instead
+        for (let pass = 0; p && pass < 3; pass++) {
+          const hit = tagBoxes.find((q) => Math.abs(q.x - x) < (q.w + bw) / 2 && Math.abs(q.y - y) < (q.h + bh) / 2);
+          if (!hit) break;
+          y = hit.y - hit.h - 2;
+        }
+        if (p) tagBoxes.push({ x, y, w: bw, h: bh });
+        place(n, p ? { x, y } : null);
       }
       for (const [id, w] of waitEls) {
         const a = opts.anchorOf(id);

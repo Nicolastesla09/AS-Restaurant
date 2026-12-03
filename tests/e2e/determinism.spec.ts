@@ -7,10 +7,10 @@ test('same seed, three runs, identical event logs', async ({ page }) => {
   const logs = await page.evaluate(async () => {
     const { createSim } = await import('/src/sim/engine.ts');
     const { DEFAULT_SIM_INPUTS } = await import('/src/sim/scenario.ts');
-    const { recipesContent, dialogueContent, guestsContent } = await import('/src/content/index.ts');
+    const { recipesContent, dialogueContent, guestsContent, staffContent } = await import('/src/content/index.ts');
     const out: string[] = [];
     for (let i = 0; i < 3; i++) {
-      const sim = createSim({ recipes: recipesContent, dialogue: dialogueContent, guests: guestsContent }, DEFAULT_SIM_INPUTS, 4242);
+      const sim = createSim({ recipes: recipesContent, dialogue: dialogueContent, guests: guestsContent, staff: staffContent }, DEFAULT_SIM_INPUTS, 4242);
       sim.command({ type: 'open_shop' });
       sim.step(1800);
       out.push(JSON.stringify(sim.drainEvents()));

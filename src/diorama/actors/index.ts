@@ -197,7 +197,7 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
 
   // Where the two meet to swap: SPOT_handoff when the markers have it, otherwise the midpoint of the stove and the window.
   let warnedHandoff = false;
-  const HANDOFF_APART_M = 0.45;
+  const HANDOFF_APART_M = 0.7;
   const handoffPlacement = (post: PostId): Placement => {
     const stove = staffPlacement(spots, 'SPOT_stove');
     const window = staffPlacement(spots, 'SPOT_window');
@@ -657,6 +657,7 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
       for (const w of staff.values()) w.update(dt, reduced);
       for (const a of [...guests.values()]) a.walker.update(dt, reduced);
       guestNav.update(dt);
+      staffNav.update(dt);
       updateLaneCars(dt);
       updateBalkers(dt);
       updateAmbient(dt);

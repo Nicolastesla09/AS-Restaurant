@@ -20,7 +20,7 @@ test('Vietnamese diacritics render in every UI font (no tofu: widths match a ref
   }, DIACRITICS);
   expect(bad.missing).toEqual([]);
   expect(bad.replacement).toBe(false);
-  await expect(page.getByText('Một góc phố Phoenix, nơi Anh nấu và Son phục vụ')).toBeVisible();
+  await expect(page.getByText('Một góc phố Phoenix, nơi Loan Anh và Son thay nhau nấu và phục vụ')).toBeVisible();
 });
 
 test('English toggle covers the HUD and the rehearsal panel and report', async ({ page }) => {
