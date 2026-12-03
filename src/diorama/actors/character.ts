@@ -1,0 +1,369 @@
+// Characters: the shared chibi rig, one merged skinned mesh per character (one draw call), palette swaps, face swaps,
+// one AnimationMixer per visible character with clips shared from anims.glb (plan 4.2, 4.4, 8.5).
+import {
+  AnimationAction,
+  AnimationClip,
+  AnimationMixer,
+  Bone,
+  Group,
+  LinearFilter,
+  LoopOnce,
+  LoopRepeat,
+  Matrix4,
+  Mesh,
+  MeshToonMaterial,
+  Object3D,
+  Skeleton,
+  SkinnedMesh,
+  SRGBColorSpace,
+  Texture,
+  type BufferGeometry,
+  type Material,
+} from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type { ToonFactory } from '../materials/toon.ts';
+import type { VisualRng } from '../visualRng.ts';
+import { applyRemap, buildRemap, faceUv, lookChannels, type CharacterLook, type CharLayout } from './palette.ts';
+
+export type FaceState = 'neutral' | 'smile' | 'big_smile' | 'focus' | 'surprised' | 'tired' | 'blink' | 'talk';
+
+/** Props that appear in the hands while a clip plays: [prop, hand]. */
+export const CLIP_PROPS: Record<string, Array<[string, 'R' | 'L']>> = {
+  walk_carry_tray: [['tray', 'R']],
+  flip_grill: [['spatula', 'R']],
+  stir: [['spatula', 'R']],
+  pack_bag: [['bag', 'R']],
+  hand_off: [['bag', 'R']],
+  pour_coffee: [['cup', 'R']],
+  eat_chopsticks: [['bowl', 'L'], ['chopsticks', 'R']],
+  eat_hand: [['baguette', 'R']],
+  drink: [['cup', 'R']],
+  check_phone: [['phone', 'R']],
+  wipe_table: [['rag', 'R']],
+  ring_bell: [['bell', 'R']],
+};
+
+/** Clips that play once and then hand control back to the idle clip. */
+export const ONE_SHOT = new Set(['lift_lid', 'hand_off', 'ring_bell', 'wave', 'bow', 'nod', 'cheer', 'high_five', 'take_payment', 'wipe_brow', 'laugh']);
+
+export interface CharacterKit {
+  readonly layout: CharLayout;
+  readonly clips: ReadonlyMap<string, AnimationClip>;
+  spawn(look: CharacterLook, id: string, rng: VisualRng): Character;
+  /** Triangles of the parts a look uses (for the budget report). */
+  trianglesOf(look: CharacterLook): number;
+  dispose(): void;
+}
+
+interface PropProto {
+  mesh: Mesh;
+  attach: Record<'R' | 'L', { socket: string; pos: [number, number, number]; quat: [number, number, number, number]; scale: number }>;
+}
+
+const triCount = (g: BufferGeometry) => (g.index ? g.index.count : (g.attributes.position?.count ?? 0)) / 3;
+
+export async function loadCharacterKit(baseUrl: string, factory: ToonFactory, signal?: AbortSignal): Promise<CharacterKit> {
+  const loader = new GLTFLoader();
+  loader.setMeshoptDecoder(MeshoptDecoder);
+  const [base, anims, layoutRes] = await Promise.all([
+    loader.loadAsync(`${baseUrl}chars_base.glb`),
+    loader.loadAsync(`${baseUrl}anims.glb`),
+    fetch(`${baseUrl}chars_layout.json`, { signal }),
+  ]);
+  if (!layoutRes.ok) throw new Error(`chars_layout.json: HTTP ${layoutRes.status}`);
+  const layout = (await layoutRes.json()) as CharLayout;
+
+  const parts = new Map<string, SkinnedMesh>();
+  const props = new Map<string, PropProto>();
+  let rootBone: Bone | null = null;
+  base.scene.traverse((o) => {
+    const sm = o as SkinnedMesh;
+    if (sm.isSkinnedMesh && o.name.startsWith('SK_')) parts.set(o.name, sm);
+    if ((o as Bone).isBone && o.name === 'root' && !rootBone) rootBone = o as Bone;
+    if (o.name.startsWith('SM_prop_') && (o as Mesh).isMesh) {
+      const raw = o.userData?.attach;
+      const attach = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      if (attach) props.set(o.name.slice('SM_prop_'.length), { mesh: o as Mesh, attach });
+    }
+  });
+  const body = parts.get('SK_body');
+  if (!body || !rootBone) throw new Error('chars_base.glb lacks SK_body or the root bone');
+  const skeleton0 = body.skeleton;
+  const root0: Bone = rootBone;
+
+  // One toon material for every character: the atlas, nearest-ish sampling, alpha-tested face.
+  const srcMap = ((body.material as Material & { map?: Texture | null }).map ?? null) as Texture | null;
+  const atlas = srcMap;
+  if (atlas) {
+    atlas.colorSpace = SRGBColorSpace;
+    atlas.magFilter = LinearFilter;
+    atlas.minFilter = LinearFilter;
+    atlas.generateMipmaps = false;
+    atlas.needsUpdate = true;
+  }
+  const material = new MeshToonMaterial({ map: atlas, gradientMap: factory.gradientMap, alphaTest: 0.5 });
+  material.name = 'M_char';
+
+  const clips = new Map<string, AnimationClip>();
+  for (const clip of anims.animations) clips.set(clip.name, clip);
+
+  const partNames = (look: CharacterLook): string[] => {
+    const names = ['SK_body', 'SK_face', `SK_hair_${look.hair.style}`, `SK_top_${look.top.style}`, `SK_bottom_${look.bottom.style}`];
+    for (const a of look.acc ?? []) names.push(`SK_acc_${a.name}`);
+    if (look.apron) names.push(`SK_apron_${look.apron.kind}`);
+    return names;
+  };
+
+  const kit: CharacterKit = {
+    layout,
+    clips,
+    trianglesOf(look) {
+      return partNames(look).reduce((n, name) => n + (parts.get(name) ? triCount(parts.get(name)!.geometry) : 0), 0);
+    },
+    spawn(look, id, rng) {
+      const names = partNames(look);
+      const meshes = names.map((n) => {
+        const p = parts.get(n);
+        if (!p) throw new Error(`chars_base.glb lacks ${n}`);
+        return p;
+      });
+      // Geometry: merge into one buffer, remember the vertex ranges so palette and face swaps touch only their own vertices.
+      const ranges: Array<[number, number]> = [];
+      let at = 0;
+      for (const m of meshes) {
+        const c = m.geometry.attributes.position.count;
+        ranges.push([at, at + c]);
+        at += c;
+      }
+      const merged = mergeGeometries(meshes.map((m) => m.geometry.clone()), false);
+      if (!merged) throw new Error('character parts could not be merged');
+      const uv = merged.attributes.uv;
+      const remap = buildRemap(layout, lookChannels(look));
+      applyRemap(uv, 0, at, remap, layout);
+      // face vertices keep a pristine copy of their neutral UVs
+      const [f0, f1] = ranges[1];
+      const faceBase = new Float32Array((f1 - f0) * 2);
+      for (let i = f0; i < f1; i++) {
+        faceBase[(i - f0) * 2] = uv.getX(i);
+        faceBase[(i - f0) * 2 + 1] = uv.getY(i);
+      }
+      // Skeleton: clone the bone hierarchy, keep the bind data of the original.
+      const rootBone = root0.clone(true);
+      const bones = skeleton0.bones.map((b) => rootBone.getObjectByName(b.name) as Bone);
+      const skeleton = new Skeleton(bones, skeleton0.boneInverses.map((m: Matrix4) => m.clone()));
+      const mesh = new SkinnedMesh(merged, material);
+      mesh.name = `char:${id}`;
+      mesh.frustumCulled = false;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      const group = new Group();
+      group.name = `actor:${id}`;
+      group.add(rootBone, mesh);
+      mesh.bind(skeleton, body.bindMatrix);
+      const sc = look.scale ?? 1;
+      const w = look.wide ?? 1;
+      group.scale.set(sc * w, sc, sc * w);
+      return new Character({ id, group, mesh, rootBone, uv, f0, f1, faceBase, layout, clips, props, rng: rng.fork(`char:${id}`), geometry: merged });
+    },
+    dispose() {
+      material.dispose();
+      for (const p of parts.values()) p.geometry.dispose();
+      for (const p of props.values()) p.mesh.geometry.dispose();
+    },
+  };
+  return kit;
+}
+
+type UvAttr = { getX(i: number): number; getY(i: number): number; setXY(i: number, x: number, y: number): unknown; needsUpdate: boolean };
+
+interface CharacterParts {
+  id: string;
+  group: Group;
+  mesh: SkinnedMesh;
+  rootBone: Bone;
+  uv: UvAttr;
+  f0: number;
+  f1: number;
+  faceBase: Float32Array;
+  layout: CharLayout;
+  clips: ReadonlyMap<string, AnimationClip>;
+  props: ReadonlyMap<string, PropProto>;
+  rng: VisualRng;
+  geometry: BufferGeometry;
+}
+
+export class Character {
+  readonly mixer: AnimationMixer;
+  private action: AnimationAction | null = null;
+  clip = '';
+  private face: FaceState = 'neutral';
+  private baseFace: FaceState = 'neutral';
+  private faceUntil = 0;
+  private blinkAt: number;
+  private blinkEnd = 0;
+  private clock = 0;
+  private readonly held = new Map<string, Object3D>();
+  private idleClip = 'idle';
+
+  readonly id: string;
+  readonly group: Group;
+  readonly mesh: SkinnedMesh;
+  private readonly rootBone: Bone;
+  private readonly uv: UvAttr;
+  private readonly f0: number;
+  private readonly f1: number;
+  private readonly faceBase: Float32Array;
+  private readonly layout: CharLayout;
+  private readonly clips: ReadonlyMap<string, AnimationClip>;
+  private readonly props: ReadonlyMap<string, PropProto>;
+  private readonly rng: VisualRng;
+  private readonly geometry: BufferGeometry;
+
+  constructor(parts: CharacterParts) {
+    this.id = parts.id;
+    this.group = parts.group;
+    this.mesh = parts.mesh;
+    this.rootBone = parts.rootBone;
+    this.uv = parts.uv;
+    this.f0 = parts.f0;
+    this.f1 = parts.f1;
+    this.faceBase = parts.faceBase;
+    this.layout = parts.layout;
+    this.clips = parts.clips;
+    this.props = parts.props;
+    this.rng = parts.rng;
+    this.geometry = parts.geometry;
+    const { group, layout, rng } = parts;
+    this.mixer = new AnimationMixer(group);
+    this.blinkAt = rng.range(...layout.faces.blinkSec);
+  }
+
+  /** Plays a clip with a short cross-fade. One-shot clips return to the idle clip (or `then`) when they finish. */
+  play(name: string, opts: { fade?: number; speed?: number; then?: string } = {}): boolean {
+    const clip = this.clips.get(name);
+    if (!clip) return false;
+    if (name === this.clip && !ONE_SHOT.has(name)) {
+      if (opts.speed !== undefined && this.action) this.action.timeScale = opts.speed;
+      return true;
+    }
+    const next = this.mixer.clipAction(clip);
+    const once = ONE_SHOT.has(name);
+    next.reset();
+    next.setLoop(once ? LoopOnce : LoopRepeat, once ? 1 : Infinity);
+    next.clampWhenFinished = once;
+    next.timeScale = opts.speed ?? 1;
+    // desynchronise looping clips so a crowd does not move in unison
+    if (!once) next.time = this.rng.range(0, clip.duration);
+    const fade = opts.fade ?? 0.18;
+    if (this.action && this.action !== next) {
+      next.crossFadeFrom(this.action, fade, false);
+    }
+    next.play();
+    this.action = next;
+    this.clip = name;
+    this.syncProps(name);
+    if (once) {
+      const after = opts.then ?? this.idleClip;
+      const onFinished = (e: { action: AnimationAction }) => {
+        if (e.action !== next) return;
+        this.mixer.removeEventListener('finished', onFinished as never);
+        if (this.clip === name) this.play(after);
+      };
+      this.mixer.addEventListener('finished', onFinished as never);
+    }
+    return true;
+  }
+
+  /** The clip a one-shot falls back to (what the actor is "doing" in the background). */
+  setIdleClip(name: string): void {
+    this.idleClip = name;
+  }
+
+  private syncProps(clipName: string): void {
+    const want = new Map((CLIP_PROPS[clipName] ?? []).map(([prop, hand]) => [`${prop}:${hand}`, [prop, hand] as [string, 'R' | 'L']]));
+    for (const [key, node] of this.held) {
+      if (!want.has(key)) {
+        node.removeFromParent();
+        this.held.delete(key);
+      }
+    }
+    for (const [key, [prop, hand]] of want) {
+      if (this.held.has(key)) continue;
+      const proto = this.props.get(prop);
+      if (!proto) continue;
+      const a = proto.attach[hand];
+      const socket = this.rootBone.getObjectByName(a.socket);
+      if (!socket) continue;
+      const m = new Mesh(proto.mesh.geometry, proto.mesh.material);
+      m.name = `prop:${prop}`;
+      m.position.set(...a.pos);
+      m.quaternion.set(...a.quat);
+      m.scale.setScalar(a.scale);
+      m.castShadow = true;
+      socket.add(m);
+      this.held.set(key, m);
+    }
+  }
+
+  /** Face state; `forSec` > 0 returns to the base state afterwards. */
+  setFace(state: FaceState, forSec = 0): void {
+    if (forSec > 0) {
+      this.faceUntil = this.clock + forSec;
+      this.writeFace(state);
+    } else {
+      this.baseFace = state;
+      this.faceUntil = 0;
+      this.writeFace(state);
+    }
+  }
+
+  private writeFace(state: FaceState): void {
+    if (state === this.face) return;
+    this.face = state;
+    for (let i = this.f0; i < this.f1; i++) {
+      const k = (i - this.f0) * 2;
+      const [u, v] = faceUv(this.layout, state, this.faceBase[k], this.faceBase[k + 1]);
+      this.uv.setXY(i, u, v);
+    }
+    this.uv.needsUpdate = true;
+  }
+
+  get faceState(): FaceState {
+    return this.face;
+  }
+
+  /** Advances animation and the blink timer. With `reduced` the pose is held and blinking stops (no continuous motion). */
+  update(dt: number, reduced = false): void {
+    this.clock += dt;
+    if (reduced) {
+      this.mixer.update(0);
+      return;
+    }
+    this.mixer.update(dt);
+    if (this.faceUntil && this.clock >= this.faceUntil) {
+      this.faceUntil = 0;
+      this.writeFace(this.baseFace);
+    }
+    if (!this.faceUntil) {
+      if (this.blinkEnd && this.clock >= this.blinkEnd) {
+        this.blinkEnd = 0;
+        this.writeFace(this.baseFace);
+      } else if (!this.blinkEnd && this.clock >= this.blinkAt) {
+        this.blinkEnd = this.clock + 0.12;
+        this.blinkAt = this.clock + this.rng.range(...this.layout.faces.blinkSec);
+        if (this.baseFace !== 'tired') this.writeFace('blink');
+      }
+    }
+  }
+
+  dispose(): void {
+    this.mixer.stopAllAction();
+    for (const n of this.held.values()) n.removeFromParent();
+    this.held.clear();
+    this.mesh.skeleton.dispose();
+    this.geometry.dispose();
+    this.group.removeFromParent();
+  }
+}

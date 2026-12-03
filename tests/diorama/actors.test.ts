@@ -286,3 +286,140 @@ test('visual RNG: deterministic, forks are independent, and drawing from it neve
   assert.equal(/from ['"][^'"]*sim\/rng/.test(src), false, 'visualRng does not import the sim RNG');
   for (const f of ['bridge.ts', 'actors/arcPath.ts', 'actors/slots.ts']) assert.equal(/Math\.random\(/.test(readFileSync(`src/diorama/${f}`, 'utf8')), false);
 });
+
+// ------------------------------------------------------------------------------------------------ palette swaps
+
+import { applyRemap, buildRemap, faceRect, faceUv, lookChannels, swatchCell, type CharacterLook, type CharLayout } from '../../src/diorama/actors/palette.ts';
+
+const layout = JSON.parse(readFileSync('public/models/chars_layout.json', 'utf8')) as CharLayout;
+const looks = JSON.parse(readFileSync('src/content/guestLooks.json', 'utf8')) as { heroes: Record<string, CharacterLook>; archetypes: Record<string, CharacterLook[]>; passers: CharacterLook[] };
+
+test('palette: swatch cells, channel remap, face rectangles', () => {
+  assert.deepEqual(swatchCell('jade:3', layout), [layout.swatch.paletteRows.indexOf('jade'), 3]);
+  assert.deepEqual(swatchCell('skin_tan:1', layout), [layout.skins.skin_tan, 1]);
+  assert.deepEqual(swatchCell('hair_black', layout), [layout.hairs.hair_black, 3]);
+  assert.throws(() => swatchCell('plum:3', layout));
+  assert.throws(() => swatchCell('jade:9', layout));
+  const cell = layout.swatch.cellPx;
+  const atlas = layout.atlas;
+  const topMain = layout.channels.CH_TOP;
+  // a fake uv attribute with one vertex on the CH_TOP main cell and one elsewhere
+  const data = [((topMain.cols.main + 0.5) * cell) / atlas.w, ((topMain.row + 0.5) * cell) / atlas.h, 0.01, 0.01];
+  const uv = { getX: (i: number) => data[i * 2], getY: (i: number) => data[i * 2 + 1], setXY: (i: number, x: number, y: number) => { data[i * 2] = x; data[i * 2 + 1] = y; } };
+  const remap = buildRemap(layout, { CH_TOP: { main: 'jade:5' } });
+  assert.equal(applyRemap(uv, 0, 2, remap, layout), 1);
+  const [r, c] = swatchCell('jade:5', layout);
+  assert.ok(Math.abs(data[0] - ((c + 0.5) * cell) / atlas.w) < 1e-9);
+  assert.ok(Math.abs(data[1] - ((r + 0.5) * cell) / atlas.h) < 1e-9);
+  assert.equal(data[2], 0.01, 'unrelated vertices stay put');
+  // every look in guestLooks.json resolves to real swatches
+  const all: CharacterLook[] = [...Object.values(looks.heroes), ...Object.values(looks.archetypes).flat(), ...looks.passers];
+  assert.ok(all.length >= 20);
+  for (const look of all) buildRemap(layout, lookChannels(look));
+  // face states are distinct rectangles inside the atlas, and the neutral rectangle maps onto itself
+  const n = faceRect(layout, 'neutral');
+  const s = faceRect(layout, 'smile');
+  assert.notDeepEqual(n, s);
+  for (const f of [n, s]) assert.ok(f[0] >= 0 && f[2] <= 1 && f[1] >= 0 && f[3] <= 1 && f[2] > f[0] && f[3] > f[1]);
+  const mid: [number, number] = [(n[0] + n[2]) / 2, (n[1] + n[3]) / 2];
+  assert.deepEqual(faceUv(layout, 'neutral', mid[0], mid[1]).map((x) => +x.toFixed(9)), mid.map((x) => +x.toFixed(9)));
+  const sm = faceUv(layout, 'smile', mid[0], mid[1]);
+  assert.ok(Math.abs(sm[0] - (s[0] + s[2]) / 2) < 1e-9 && Math.abs(sm[1] - (s[1] + s[3]) / 2) < 1e-9);
+});
+
+test('guest looks cover every archetype in guests.json with at least one variant', async () => {
+  const guests = JSON.parse(readFileSync('src/content/guests.json', 'utf8')) as { archetypes: { id: string }[] };
+  for (const a of guests.archetypes) assert.ok((looks.archetypes[a.id]?.length ?? 0) >= 1, `look for ${a.id}`);
+});
+
+// ------------------------------------------------------------------------------------------------ navigation
+
+import { BoxGeometry, Mesh as ThreeMesh, PlaneGeometry } from 'three';
+import { buildNavMesh, createStraightNav, navFromMesh } from '../../src/diorama/actors/crowd.ts';
+
+test('straight nav fallback walks at the agent speed and reports arrival', () => {
+  const nav = createStraightNav();
+  const a = nav.addAgent(0, 0, 0, 2);
+  a.moveTo(4, 0);
+  for (let i = 0; i < 60; i++) nav.update(1 / 30);
+  assert.ok(Math.abs(a.x - 4) < 1e-6 && a.arrived());
+  assert.equal(nav.kind, 'straight');
+  a.remove();
+});
+
+test('recast navmesh: agents walk around an obstacle that is cut out of the walkable mesh', async () => {
+  const floor = new ThreeMesh(new PlaneGeometry(20, 20, 20, 20).rotateX(-Math.PI / 2));
+  const wall = new ThreeMesh(new BoxGeometry(1, 3, 10).translate(0, 1.5, 0));
+  floor.name = 'NAV_walkable';
+  floor.updateMatrixWorld(true);
+  wall.updateMatrixWorld(true);
+  const navMesh = await buildNavMesh([floor, wall], { cellSize: 0.25, cellHeight: 0.2, agentRadius: 0.3, agentHeight: 1.2, agentClimb: 0.4, maxAgents: 8 });
+  assert.ok(navMesh, 'navmesh built');
+  const nav = navFromMesh(navMesh!);
+  const a = nav.addAgent(-6, 0, 0, 3);
+  a.moveTo(6, 0);
+  let crossedWall = false;
+  let maxAbsZ = 0;
+  for (let i = 0; i < 20 * 30; i++) {
+    nav.update(1 / 30);
+    maxAbsZ = Math.max(maxAbsZ, Math.abs(a.z));
+    if (Math.abs(a.x) < 0.4 && Math.abs(a.z) < 4.5) crossedWall = true;
+    if (a.arrived()) break;
+  }
+  assert.equal(crossedWall, false, 'went around the wall, not through it');
+  assert.ok(maxAbsZ > 4.5, 'detoured past the end of the wall');
+  assert.ok(a.arrived(0.6), 'reached the far side');
+  assert.equal(nav.kind, 'navmesh');
+  nav.dispose();
+});
+
+// ------------------------------------------------------------------------------------------------ ambient traffic
+
+import { createTraffic, firstCrossing, groupOf, lightState, LIGHT, LIGHT_PERIOD, stopLines } from '../../src/diorama/actors/traffic.ts';
+
+test('traffic light cycle: green 20, yellow 3, red 23; the side street is the other half of the cycle', () => {
+  assert.equal(lightState(0, 'street').colour, 'green');
+  assert.equal(lightState(LIGHT.green + 0.1, 'street').colour, 'yellow');
+  assert.equal(lightState(LIGHT.green + LIGHT.yellow + 0.1, 'street').colour, 'red');
+  assert.equal(lightState(LIGHT_PERIOD + 1, 'street').colour, 'green');
+  assert.equal(LIGHT_PERIOD, 46);
+  assert.equal(lightState(0, 'side').colour, 'red');
+  assert.equal(lightState(LIGHT_PERIOD / 2 + 1, 'side').colour, 'green');
+  assert.equal(groupOf('PATH_street_E'), 'street');
+  assert.equal(groupOf('PATH_side_N'), 'side');
+});
+
+const ambient = Object.fromEntries(Object.entries(paths.paths).filter(([n]) => /^PATH_(street|side)_/.test(n)).map(([n, p]) => [n, p.points]));
+
+test('ambient traffic: stop lines come from path crossings, cars stop on red, keep spacing and never exceed the cap', () => {
+  const arcs = Object.fromEntries(Object.entries(ambient).map(([n, p]) => [n, createArcPath(p)]));
+  const stops = stopLines(arcs);
+  for (const n of Object.keys(arcs)) assert.ok(stops[n] !== null, `${n} meets the cross street`);
+  const x = firstCrossing(arcs.PATH_street_W, [arcs.PATH_side_N, arcs.PATH_side_S]);
+  assert.ok(x !== null && x > 0);
+  const rng = createVisualRng(3);
+  const traffic = createTraffic(ambient, ['sedan', 'pickup_a', 'suv'], rng, { cap: 5, spawnEvery: [0.5, 1] });
+  const sp = spacingOf(DEFAULT_CAR);
+  let t = 0;
+  let maxCars = 0;
+  let sawStopped = false;
+  for (let i = 0; i < 60 * 240; i++) {
+    traffic.update(1 / 60, t);
+    t += 1 / 60;
+    maxCars = Math.max(maxCars, traffic.cars.length);
+    for (const name of Object.keys(arcs)) {
+      const lane = traffic.cars.filter((c) => c.path === name).sort((a, b) => b.kin.s - a.kin.s);
+      for (let k = 1; k < lane.length; k++) assert.ok(lane[k - 1].kin.s - lane[k].kin.s >= sp - 1e-6, 'spacing holds');
+      for (const c of lane) {
+        const stop = stops[name]!;
+        const light = lightState(t, groupOf(name));
+        if (light.colour === 'red' && c.kin.s < stop - 0.5 && c.kin.s > stop - 12 && c.kin.v < 0.05) sawStopped = true;
+        // a car that is before the line on red (with room to brake) never crosses it
+        if (light.colour === 'red' && light.remaining < LIGHT.red - 6 && c.kin.s < stop - 12) assert.ok(c.kin.s <= stop + 1e-6);
+      }
+    }
+  }
+  assert.ok(maxCars <= 5, `cap respected (${maxCars})`);
+  assert.ok(maxCars >= 2, 'cars do appear');
+  assert.ok(sawStopped, 'at least one car waited at a red light');
+});

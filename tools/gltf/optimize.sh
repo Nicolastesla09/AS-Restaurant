@@ -13,8 +13,12 @@ GT="npx --no-install gltf-transform"
 mkdir -p "$OUT"
 for name in env_corner restaurant props chars_base anims vehicles; do
   [ -f "$IN/$name.glb" ] || { echo "skip $name (not built)"; continue; }
+  # Skinned parts share one skin: meshopt quantization normalises each part separately and breaks the shared bind data,
+  # so the character kit stays in float precision (still deduped and welded).
+  compress=meshopt
+  [ "$name" = chars_base ] && compress=false
   $GT optimize "$IN/$name.glb" "$OUT/$name.glb" \
-    --compress meshopt --meshopt-level high \
+    --compress $compress --meshopt-level high \
     --flatten false --join false --instance false --palette false --simplify false \
     --prune false --prune-attributes false --prune-solid-textures false --sparse false \
     --texture-compress false --weld true

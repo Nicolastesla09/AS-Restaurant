@@ -10,6 +10,12 @@ import {
   Vector3,
   WebGLRenderer,
 } from 'three';
+import { dialogueContent, guestsContent, recipesContent } from '../content/index.ts';
+import { DEFAULT_SIM_INPUTS } from '../sim/scenario.ts';
+import type { SimCommand, SimEvent, SimSnapshot } from '../sim/types.ts';
+import { createActors, type ActorStats, type ActorSystem } from './actors/index.ts';
+import { createBridge, type SimBridge } from './bridge.ts';
+import { createQuality, type QualityController, type QualitySettings, type QualityTier } from './quality.ts';
 import { attachControls, CAMERA_PITCH_DEG, CAMERA_YAW_DEG, createCameraRig, presetBounds, type CameraRig, type PresetName } from './camera.ts';
 import { createCutaway, cutawayOpacityForZoom, type Cutaway } from './cutaway.ts';
 import { loadScene, type LoadedScene } from './loaders.ts';
@@ -27,7 +33,20 @@ export type SceneStatus =
   | { phase: 'ready' }
   | { phase: 'error'; message: string; problems: string[] };
 
+/** Fixed seed of the default scenario shown by ?scene=mini (plan 6.2); same seed gives the same shop day. */
+export const DEFAULT_SEED = 2026;
+
 export interface MiniPhoenixOptions {
+  /** Run the simulation, actors and traffic (the ?scene=mini view). Without it the scene is the static diorama. */
+  simulate?: boolean;
+  /** Seed for the default scenario. */
+  seed?: number;
+  /** Open the shop automatically once the scene has loaded (default true with `simulate`). */
+  autoOpen?: boolean;
+  onSnapshot?: (snapshot: SimSnapshot) => void;
+  onEvents?: (events: SimEvent[]) => void;
+  /** Fired when the automatic quality measurement settles or the tier is overridden. */
+  onQuality?: (settings: QualitySettings) => void;
   onStatus?: (status: SceneStatus) => void;
   /** Fired after camera presets, zoom buttons and gestures. */
   onCamera?: (info: { zoom: number }) => void;
@@ -42,6 +61,15 @@ export interface MiniPhoenix {
   zoomOut(): void;
   setPreset(name: PresetName): boolean;
   readonly zoom: number;
+  /** Sim controls (no-ops without `simulate`). */
+  command(command: SimCommand): void;
+  setSpeed(speed: number): void;
+  /** Highlights a guest, car or staff member and moves the camera to it; null clears the highlight. */
+  focus(id: string | null): boolean;
+  /** Quality override from the settings screen; 'auto' goes back to the frame-time measurement. */
+  setQuality(tier: QualityTier | 'auto'): QualitySettings;
+  readonly qualitySettings: QualitySettings;
+  stats(): (ActorStats & { drawCalls: number; triangles: number; fps: number }) | null;
   dispose(): void;
 }
 
@@ -77,7 +105,32 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
   sun.shadow.radius = 3;
   scene.add(sun, sun.target);
 
-  const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reducedQuery = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  let reduced = reducedQuery?.matches ?? false;
+  const simulate = options.simulate === true;
+  const quality: QualityController = createQuality('medium');
+  let bridge: SimBridge | null = null;
+  let actors: ActorSystem | null = null;
+  let lastTs = 0;
+  let fps = 0;
+  const applyQuality = (q: QualitySettings) => {
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.maxPixelRatio));
+    if (sun.shadow.mapSize.x !== q.shadowMapSize) {
+      sun.shadow.mapSize.set(q.shadowMapSize, q.shadowMapSize);
+      sun.shadow.map?.dispose();
+      sun.shadow.map = null;
+    }
+    actors?.setQuality(q);
+    resize();
+    options.onQuality?.(q);
+  };
+  quality.onChange(applyQuality);
+  const onReducedChange = () => {
+    reduced = reducedQuery?.matches ?? false;
+    actors?.setReduced(reduced);
+    requestRender();
+  };
+  reducedQuery?.addEventListener?.('change', onReducedChange);
   let loaded: LoadedScene | null = null;
   let rig: CameraRig | null = null;
   let cutaway: Cutaway | null = null;
@@ -86,13 +139,31 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
   let detachControls: (() => void) | null = null;
   const abort = new AbortController();
 
-  const draw = () => {
+  let needsDraw = true;
+  const draw = (ts?: number) => {
     frame = 0;
     if (disposed || !rig) return;
+    if (simulate && bridge && actors) {
+      const now = ts ?? performance.now();
+      const dt = lastTs ? now - lastTs : 16;
+      lastTs = now;
+      if (dt > 0 && dt < 1000) fps = fps ? fps * 0.9 + (1000 / dt) * 0.1 : 1000 / dt;
+      bridge.advance(dt);
+      quality.frame(dt);
+      const moved = actors.update(dt, now);
+      if (moved || needsDraw) {
+        needsDraw = false;
+        cutaway?.setOpacity(cutawayOpacityForZoom(rig.zoom, reduced));
+        renderer.render(scene, rig.camera);
+      }
+      frame = requestAnimationFrame(draw);
+      return;
+    }
     cutaway?.setOpacity(cutawayOpacityForZoom(rig.zoom, reduced));
     renderer.render(scene, rig.camera);
   };
   const requestRender = () => {
+    needsDraw = true;
     if (disposed || frame) return;
     frame = requestAnimationFrame(draw);
   };
@@ -110,6 +181,26 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
 
   const status = (s: SceneStatus) => options.onStatus?.(s);
   status({ phase: 'loading' });
+
+  const startSimulation = async (scene3d: LoadedScene) => {
+    const base = options.baseUrl ?? `${import.meta.env.BASE_URL}models/`;
+    const b = createBridge();
+    bridge = b;
+    b.onSnapshot((snap) => options.onSnapshot?.(snap));
+    b.onEvents((events) => options.onEvents?.(events));
+    const a = await createActors({ scene3d, parent: scene, bridge: b, quality: quality.settings, seed: options.seed ?? DEFAULT_SEED, reduced, baseUrl: base });
+    if (disposed) {
+      a.dispose();
+      b.dispose();
+      return;
+    }
+    actors = a;
+    b.start({ recipes: recipesContent, dialogue: dialogueContent, guests: guestsContent }, DEFAULT_SIM_INPUTS, options.seed ?? DEFAULT_SEED);
+    if (options.autoOpen !== false) b.command({ type: 'open_shop' });
+    applyQuality(quality.settings);
+    lastTs = 0;
+    requestRender();
+  };
 
   const ready = loadScene({ baseUrl: options.baseUrl, signal: abort.signal })
     .then((scene3d) => {
@@ -143,6 +234,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       resize();
       rig.setPreset('center');
       detachControls = attachControls(canvas, rig);
+      if (simulate) return startSimulation(scene3d).then(() => status({ phase: 'ready' }));
       status({ phase: 'ready' });
     })
     .catch((e: unknown) => {
@@ -168,9 +260,40 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       rig?.zoomBy(1 / 1.25);
     },
     setPreset,
+    command(command) {
+      bridge?.command(command);
+    },
+    setSpeed(speed) {
+      bridge?.setSpeed(speed);
+    },
+    focus(id) {
+      actors?.highlight(id);
+      if (!id || !actors || !rig) return false;
+      const at = actors.locate(id);
+      if (!at) return false;
+      rig.focusOn(at.x, at.z, 1.8);
+      requestRender();
+      return true;
+    },
+    setQuality(tier) {
+      const s = quality.override(tier);
+      applyQuality(s);
+      return s;
+    },
+    get qualitySettings() {
+      return quality.settings;
+    },
+    stats() {
+      if (!actors) return null;
+      const info = renderer.info.render;
+      return { ...actors.stats(), drawCalls: info.calls, triangles: info.triangles, fps: Math.round(fps) };
+    },
     dispose() {
       if (disposed) return;
       disposed = true;
+      reducedQuery?.removeEventListener?.('change', onReducedChange);
+      actors?.dispose();
+      bridge?.dispose();
       abort.abort();
       if (frame) cancelAnimationFrame(frame);
       observer?.disconnect();

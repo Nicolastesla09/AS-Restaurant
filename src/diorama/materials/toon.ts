@@ -31,7 +31,7 @@ export const PALETTE = {
 } as const;
 
 /** Names of the glTF materials written by tools/blender/common.py make_materials(). */
-export const MATERIAL_NAMES = ['M_atlas', 'M_signs', 'M_outline', 'M_glass', 'M_sail', 'M_glow', 'M_neon', 'M_photo', 'M_decal'] as const;
+export const MATERIAL_NAMES = ['M_atlas', 'M_signs', 'M_outline', 'M_glass', 'M_sail', 'M_glow', 'M_neon', 'M_photo', 'M_decal', 'M_brake', 'M_char'] as const;
 export type SceneMaterialName = (typeof MATERIAL_NAMES)[number];
 
 /** A 3-step gradient map (shadow, mid, light) for MeshToonMaterial. */
@@ -127,6 +127,13 @@ export function createToonFactory(): ToonFactory {
         neonMaterials.push(m);
         return m;
       }
+      case 'M_brake': {
+        // Vehicle tail lamps: dark red until the app swaps in the lit variant (the fleet keeps both).
+        const m = new MeshBasicMaterial({ color: new Color(PALETTE.saigonRed).multiplyScalar(0.55) });
+        return m;
+      }
+      case 'M_char':
+        return new MeshToonMaterial({ map: crisp(mapOf(source)), gradientMap, alphaTest: 0.5 });
       case 'M_photo':
         return new MeshToonMaterial({ color: new Color(PALETTE.cream), gradientMap });
       default: {

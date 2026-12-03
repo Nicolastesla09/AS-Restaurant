@@ -170,6 +170,8 @@ export interface CameraRig {
   /** Pan by a fraction of the visible size (keyboard). Positive x is east, positive y is north. */
   panByView(fx: number, fy: number): void;
   setPreset(name: PresetName): boolean;
+  /** Centres the view on a ground point, optionally zooming in at least to `minZoom`. */
+  focusOn(x: number, z: number, minZoom?: number): void;
   /** Ground-plane half extents of the current view (metres). */
   viewHalfExtents(): { x: number; z: number };
 }
@@ -256,6 +258,12 @@ export function createCameraRig(spots: SpotsFile, paths: PathsFile, sceneBounds:
       target.z = fit.z;
       apply();
       return true;
+    },
+    focusOn(x, z, minZoom) {
+      if (minZoom !== undefined && zoom < minZoom) zoom = clampZoom(minZoom);
+      target.x = x;
+      target.z = z;
+      apply();
     },
     viewHalfExtents() {
       const halfH = baseHalfH / zoom;

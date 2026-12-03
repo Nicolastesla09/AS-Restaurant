@@ -114,7 +114,11 @@ export async function loadScene(opts: LoadOptions = {}): Promise<LoadedScene> {
   ]);
   const root = new Group();
   root.name = 'MiniPhoenix';
-  for (const g of gltfs) root.add(g.scene);
+  // Every glb's scene root is named "Scene"; give each its file name so marker indexing sees unique names.
+  gltfs.forEach((g, i) => {
+    g.scene.name = files[i].replace(/\.glb$/, '');
+    root.add(g.scene);
+  });
   const factory = createToonFactory();
   const dispose = () => {
     disposeObject(root);

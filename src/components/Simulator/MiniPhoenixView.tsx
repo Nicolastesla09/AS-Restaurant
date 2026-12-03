@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createMiniPhoenix, type MiniPhoenix, type PresetName, type SceneStatus } from '../../diorama/index.ts';
+import type { SimEvent, SimSnapshot } from '../../sim/types.ts';
+import { describeEvent, railTickets, ticketLabel } from './activityLog.ts';
 
 type Lang = 'vi' | 'en';
 
@@ -20,6 +22,15 @@ const TEXT = {
     buttons: { zoomIn: 'Phóng to', zoomOut: 'Thu nhỏ', center: 'Về giữa', kitchen: 'Theo dõi bếp', lane: 'Theo dõi làn xe' },
     announce: { zoomIn: 'Đã phóng to', zoomOut: 'Đã thu nhỏ', center: 'Camera về giữa cảnh', kitchen: 'Camera đang theo dõi bếp', lane: 'Camera đang theo dõi làn xe' },
     ready: 'Cảnh đã sẵn sàng',
+    rail: 'Phiếu đang làm',
+    railEmpty: 'Chưa có phiếu nào.',
+    railTap: 'Chạm để xem khách',
+    clock: 'Giờ trong quán',
+    served: 'Đã phục vụ',
+    speed: 'Tốc độ',
+    pause: 'Tạm dừng',
+    quality: 'Chất lượng',
+    qualityAuto: 'Tự động',
   },
   en: {
     title: 'Mini Phoenix',
@@ -37,6 +48,15 @@ const TEXT = {
     buttons: { zoomIn: 'Zoom in', zoomOut: 'Zoom out', center: 'Recenter', kitchen: 'Follow kitchen', lane: 'Follow drive-thru lane' },
     announce: { zoomIn: 'Zoomed in', zoomOut: 'Zoomed out', center: 'Camera recentered', kitchen: 'Camera following the kitchen', lane: 'Camera following the drive-thru lane' },
     ready: 'Scene ready',
+    rail: 'Order tickets',
+    railEmpty: 'No tickets yet.',
+    railTap: 'Tap to find the guest',
+    clock: 'Shop time',
+    served: 'Served',
+    speed: 'Speed',
+    pause: 'Pause',
+    quality: 'Quality',
+    qualityAuto: 'Auto',
   },
 } as const;
 
@@ -53,6 +73,11 @@ export const MiniPhoenixView: React.FC = () => {
   const [status, setStatus] = useState<SceneStatus>({ phase: 'loading' });
   const [startError, setStartError] = useState<string | null>(null);
   const [log, setLog] = useState<string[]>([]);
+  const [snapshot, setSnapshot] = useState<SimSnapshot | null>(null);
+  const [speed, setSpeed] = useState(15);
+  const [focused, setFocused] = useState<string | null>(null);
+  const archetypes = useRef(new Map<string, string>());
+  const [archetypeNames, setArchetypeNames] = useState<Record<string, string>>({});
   const t = TEXT[lang];
   const langRef = useRef(lang);
   useEffect(() => {
@@ -70,13 +95,30 @@ export const MiniPhoenixView: React.FC = () => {
     if (!container) return;
     try {
       const handle = createMiniPhoenix(container, {
+        simulate: true,
         ariaLabel: TEXT.vi.sceneHelp,
+        onSnapshot: (snap) => setSnapshot(snap),
+        onEvents: (events: SimEvent[]) => {
+          const lines: string[] = [];
+          const arrivals: Record<string, string> = {};
+          for (const e of events) {
+            if (e.type === 'guest_arrived') {
+              archetypes.current.set(e.guestId, e.archetype);
+              arrivals[e.guestId] = e.archetype;
+            }
+            const line = describeEvent(e, langRef.current, (id) => archetypes.current.get(id));
+            if (line) lines.push(line);
+          }
+          if (Object.keys(arrivals).length > 0) setArchetypeNames((m) => ({ ...m, ...arrivals }));
+          if (lines.length > 0) setLog((l) => [...lines.reverse(), ...l].slice(0, MAX_LOG));
+        },
         onStatus: (s) => {
           setStatus(s);
           if (s.phase === 'ready') announce('ready');
         },
       });
       handleRef.current = handle;
+      if (import.meta.env.DEV) (window as unknown as { __miniPhoenix?: MiniPhoenix }).__miniPhoenix = handle; // dev-only hook for screenshots
       return () => {
         handleRef.current = null;
         handle.dispose();
@@ -99,6 +141,20 @@ export const MiniPhoenixView: React.FC = () => {
     else h.setPreset(PRESETS[key]);
     announce(key);
   };
+
+  const changeSpeed = (value: number) => {
+    setSpeed(value);
+    handleRef.current?.setSpeed(value);
+  };
+  const focusTicket = (guestId: string) => {
+    const h = handleRef.current;
+    if (!h) return;
+    const next = focused === guestId ? null : guestId;
+    setFocused(next);
+    h.focus(next);
+  };
+  const tickets = snapshot ? railTickets(snapshot.tickets) : [];
+  const archetypeOf = (guestId: string) => snapshot?.guests.find((g) => g.id === guestId)?.archetype ?? archetypeNames[guestId];
 
   const ready = status.phase === 'ready' && !startError;
   const errorText = startError ?? (status.phase === 'error' ? status.message : null);
@@ -151,6 +207,66 @@ export const MiniPhoenixView: React.FC = () => {
         )}
       </div>
       <p className="px-4 pt-2 text-xs text-[#5E463E]">{t.hint}</p>
+
+      <div className="px-4 pt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#5E463E]" aria-label={t.clock}>
+        <span>
+          {t.clock}: <strong>{snapshot?.localTime ?? '--:--'}</strong>
+        </span>
+        <span>
+          {t.served}: <strong>{snapshot?.counts.served ?? 0}</strong>
+        </span>
+        <label className="flex items-center gap-2">
+          {t.speed}
+          <select
+            value={speed}
+            onChange={(e) => changeSpeed(Number(e.target.value))}
+            className="min-h-[36px] rounded-lg border border-[#5E463E]/20 bg-white px-2"
+          >
+            <option value={0}>{t.pause}</option>
+            <option value={15}>×15</option>
+            <option value={30}>×30</option>
+            <option value={60}>×60</option>
+          </select>
+        </label>
+        <label className="flex items-center gap-2">
+          {t.quality}
+          <select
+            defaultValue="auto"
+            onChange={(e) => handleRef.current?.setQuality(e.target.value as 'auto' | 'low' | 'medium' | 'high')}
+            className="min-h-[36px] rounded-lg border border-[#5E463E]/20 bg-white px-2"
+          >
+            <option value="auto">{t.qualityAuto}</option>
+            <option value="low">Low</option>
+            <option value="medium">Medium</option>
+            <option value="high">High</option>
+          </select>
+        </label>
+      </div>
+
+      <div className="px-4 pt-2">
+        <h3 className="text-xs font-bold uppercase tracking-wider text-[#5E463E] mb-1">{t.rail}</h3>
+        {tickets.length === 0 ? (
+          <p className="text-xs text-[#5E463E]/80">{t.railEmpty}</p>
+        ) : (
+          <ul className="flex gap-2 overflow-x-auto pb-1" aria-label={t.rail}>
+            {tickets.map((ticket) => (
+              <li key={ticket.id} className="shrink-0">
+                <button
+                  type="button"
+                  onClick={() => focusTicket(ticket.guestId)}
+                  aria-pressed={focused === ticket.guestId}
+                  aria-label={`${ticketLabel(ticket, archetypeOf(ticket.guestId), lang)}. ${t.railTap}`}
+                  className={`min-h-[44px] max-w-[15rem] px-3 py-1 rounded-xl border text-left text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#C24522] ${
+                    focused === ticket.guestId ? 'border-[#C24522] bg-[#FFF4DE]' : 'border-[#5E463E]/20 bg-white'
+                  }`}
+                >
+                  {ticketLabel(ticket, archetypeOf(ticket.guestId), lang)}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
 
       <nav className="flex flex-wrap gap-2 px-4 py-3 border-t border-[#5E463E]/15" aria-label={t.scene}>
         {ORDER.map((key) => (

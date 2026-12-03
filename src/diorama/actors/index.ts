@@ -1,0 +1,591 @@
+// Actor system: staff, guests, passers-by, lane cars and ambient traffic, driven by the sim bridge (plan 4, 5, 6.2).
+// All positions come from spots.json / paths.json. Visual randomness is the visual RNG only; nothing here writes to the sim.
+import { Group, Mesh, MeshBasicMaterial, RingGeometry, Vector3, Color, type Object3D } from 'three';
+import looksJson from '../../content/guestLooks.json' with { type: 'json' };
+import type { SimEvent, SimSnapshot, StaffId } from '../../sim/types.ts';
+import type { SimBridge } from '../bridge.ts';
+import type { LoadedScene } from '../loaders.ts';
+import { PALETTE } from '../materials/toon.ts';
+import type { QualitySettings } from '../quality.ts';
+import { createVisualRng, type VisualRng } from '../visualRng.ts';
+import { createArcPath, DEFAULT_CAR, joinPoints, laneTargets, stepCar, subPath, type ArcPath, type CarKin, type LaneCar, type P3 } from './arcPath.ts';
+import { loadCharacterKit, type CharacterKit } from './character.ts';
+import { createNav, createStraightNav, type Nav } from './crowd.ts';
+import type { CharacterLook } from './palette.ts';
+import { counterQueuePlacement, guestClip, guestFace, guestTarget, indexSnapshot, spotPlacement, staffPlacement, type Placement } from './slots.ts';
+import { createTraffic, type Traffic } from './traffic.ts';
+import { loadFleet, type Fleet, type VehicleInstance } from './vehicle.ts';
+import { Walker } from './walker.ts';
+
+interface Looks {
+  heroes: Record<string, CharacterLook>;
+  archetypes: Record<string, CharacterLook[]>;
+  passers: CharacterLook[];
+}
+const LOOKS = looksJson as unknown as Looks;
+
+/** Recipe step to the clip that shows it (plan 4.4). */
+export const STEP_CLIP: Record<string, string> = {
+  prep: 'chop',
+  cook: 'stir',
+  crisp: 'stir',
+  plate: 'assemble_banh_mi',
+  grill: 'flip_grill',
+  assemble: 'assemble_banh_mi',
+  roll: 'roll_spring_roll',
+  brew: 'pour_coffee',
+  finish: 'pour_coffee',
+  pack: 'pack_bag',
+  hand_off: 'hand_off',
+};
+
+/** Which vehicle kinds suit which archetypes; others draw from the general mix. */
+const VEHICLE_FOR: Record<string, string[]> = {
+  'construction-worker': ['pickup_a', 'pickup_b'],
+  'office-worker': ['sedan', 'suv', 'compact'],
+  'Downtown Tech Worker': ['sedan', 'suv', 'compact'],
+  Snowbird: ['sedan', 'minivan', 'suv'],
+  'ASU Student': ['compact', 'sedan', 'pickup_b'],
+  'AZ Spice Lover': ['pickup_a', 'pickup_b', 'suv', 'compact'],
+  'Vietnamese Expat': ['sedan', 'minivan', 'compact', 'suv'],
+};
+const GENERAL_MIX = ['pickup_a', 'pickup_b', 'suv', 'sedan', 'compact', 'minivan', 'sedan', 'pickup_a'];
+
+export interface ActorStats {
+  characters: number;
+  vehicles: number;
+  guests: number;
+  passers: number;
+  ambientCars: number;
+  /** Rough draw calls added by actors: one per character, five fleet batches, one per held prop. */
+  drawCallsEstimate: number;
+  nav: 'navmesh' | 'straight';
+}
+
+export interface ActorSystem {
+  /** Advances actors; returns true when anything moved or changed (the renderer redraws then). */
+  update(dtMs: number, wallMs: number): boolean;
+  /** Ground position of a guest, car or staff id, or null. */
+  locate(id: string): { x: number; z: number } | null;
+  highlight(id: string | null): void;
+  setQuality(q: QualitySettings): void;
+  setReduced(reduced: boolean): void;
+  stats(): ActorStats;
+  dispose(): void;
+}
+
+export interface ActorOptions {
+  scene3d: LoadedScene;
+  parent: Object3D;
+  bridge: SimBridge;
+  quality: QualitySettings;
+  seed: number;
+  reduced: boolean;
+  baseUrl: string;
+}
+
+interface GuestActor {
+  id: string;
+  walker: Walker;
+  mood: 'happy' | 'annoyed';
+  leaving: boolean;
+  goalKey: string;
+}
+
+interface LaneCarActor {
+  id: string;
+  guestId: string;
+  inst: VehicleInstance;
+  kin: CarKin;
+  spin: number;
+  heading: number;
+  exiting: boolean;
+  driver: Walker | null;
+  /** 'lane' follows the composite lane path; 'street' passes by on PATH_street_W (balked). */
+  route: 'lane' | 'street';
+  /** Jump to the target on the next update (cars already in the lane when the view starts). */
+  snap: boolean;
+}
+
+const hashId = (id: string) => {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) h = (Math.imul(h, 31) + id.charCodeAt(i)) | 0;
+  return Math.abs(h);
+};
+
+export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
+  const { scene3d, bridge, seed, baseUrl } = opts;
+  let quality = opts.quality;
+  let reduced = opts.reduced;
+  const rng: VisualRng = createVisualRng(seed);
+  const root = new Group();
+  root.name = 'Actors';
+  opts.parent.add(root);
+  const { spots, paths, factory } = scene3d;
+
+  const [kit, fleet] = await Promise.all([loadCharacterKit(baseUrl, factory), loadFleet(baseUrl, factory)]);
+  root.add(fleet.root);
+  const guestNav: Nav = await createNav(scene3d.root);
+  const staffNav: Nav = createStraightNav();
+
+  // ---- paths
+  const arc = (name: string): ArcPath => {
+    const p = paths.paths[name];
+    if (!p) throw new Error(`paths.json lacks ${name}`);
+    return createArcPath(p.points as P3[]);
+  };
+  const lane = arc('PATH_lane');
+  const streetW = arc('PATH_street_W');
+  const laneStart = lane.points[0];
+  const join = streetW.nearest(laneStart[0], laneStart[2]);
+  const lanePts = joinPoints(subPath(streetW, 0, join, 1), lane.points);
+  const laneRoute = createArcPath(lanePts);
+  const op = spots.spots.SPOT_order_point.pos;
+  const wp = spots.spots.SPOT_window_car.pos;
+  const stops = { order: laneRoute.nearest(op[0], op[2]), window: laneRoute.nearest(wp[0], wp[2]), end: laneRoute.length };
+
+  // ---- staff
+  const staff = new Map<StaffId, Walker>();
+  const staffStep = new Map<StaffId, string | null>([['anh', null], ['son', null]]);
+  for (const id of ['anh', 'son'] as const) {
+    const look = LOOKS.heroes[id];
+    const ch = kit.spawn(look, id, rng);
+    ch.group.name = `staff:${id}`;
+    root.add(ch.group);
+    const home = staffPlacement(spots, id === 'anh' ? 'SPOT_stove' : 'SPOT_window');
+    const w = new Walker(ch, staffNav, home, { speed: 3.2 });
+    w.setGoal(home, 'idle', true);
+    staff.set(id, w);
+  }
+
+  // ---- state
+  const guests = new Map<string, GuestActor>();
+  const cars = new Map<string, LaneCarActor>();
+  const balkers: Array<{ inst: VehicleInstance; kin: CarKin; spin: number; heading: number }> = [];
+  const passers: Array<{ w: Walker; to: Placement; pause: number; glanced: boolean }> = [];
+  const mood = new Map<string, 'happy' | 'annoyed'>();
+  let snapshot: SimSnapshot | null = null;
+  let applied: SimSnapshot | null = null;
+  let firstSnapshot = true;
+  let untilPasser = rng.range(2, 6);
+  let dirty = true;
+
+  const modelNames = [...new Set(fleet.models.map((m) => m.model))];
+  const traffic: Traffic = createTraffic(
+    Object.fromEntries(Object.entries(paths.paths).filter(([n]) => /^PATH_(street|side)_/.test(n)).map(([n, p]) => [n, p.points as P3[]])),
+    modelNames,
+    rng.fork('traffic'),
+    { cap: quality.ambientCars }
+  );
+  const ambient = new Map<number, { inst: VehicleInstance | null; heading: number }>();
+
+  // ---- highlight ring
+  const ring = new Mesh(new RingGeometry(0.55, 0.72, 28).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: new Color(PALETTE.lantern), transparent: true, opacity: 0.9, depthTest: false }));
+  ring.renderOrder = 20;
+  ring.visible = false;
+  root.add(ring);
+  let highlighted: string | null = null;
+
+  // ---- helpers
+  const walkerBudget = () => quality.maxGuests;
+  const spawnPlacement = (id: string): Placement => {
+    const west = hashId(id) % 2 === 0;
+    return spotPlacement(spots, west ? 'SPOT_spawn_walk_W' : 'SPOT_spawn_walk_E')!;
+  };
+  const lookFor = (archetype: string, id: string): CharacterLook => {
+    const variants = LOOKS.archetypes[archetype];
+    if (variants && variants.length > 0) return variants[hashId(id) % variants.length];
+    return LOOKS.passers[hashId(id) % LOOKS.passers.length];
+  };
+  const countCharacters = () => staff.size + guests.size + passers.length + [...cars.values()].filter((c) => c.driver).length;
+
+  const vehicleFor = (archetype: string, id: string): string => {
+    const kinds = VEHICLE_FOR[archetype] ?? GENERAL_MIX;
+    const kind = kinds[hashId(id + 'v') % kinds.length];
+    const options = fleet.modelsOf(kind);
+    const pool = options.length > 0 ? options : fleet.models;
+    return pool[hashId(id + 'c') % pool.length].id;
+  };
+
+  const spawnLaneCar = (id: string, guestId: string, route: 'lane' | 'street', atTarget?: number) => {
+    if (cars.has(id)) return;
+    const g = snapshot?.guests.find((x) => x.id === guestId);
+    const inst = fleet.acquire(vehicleFor(g?.archetype ?? '', id));
+    if (!inst) return;
+    const path = route === 'lane' ? laneRoute : streetW;
+    const s = atTarget ?? 0;
+    const car: LaneCarActor = { id, guestId, inst, kin: { s, v: 0, braking: false }, spin: 0, heading: path.sample(s).yaw, exiting: false, driver: null, route, snap: false };
+    if (g && countCharacters() < walkerBudget() + 2) {
+      const ch = kit.spawn(lookFor(g.archetype, g.id), g.id, rng);
+      root.add(ch.group);
+      const w = new Walker(ch, staffNav, { x: 0, y: 0, z: 0, yaw: 0 }, { speed: 0 });
+      ch.play('drive_idle');
+      car.driver = w;
+    }
+    cars.set(id, car);
+    dirty = true;
+  };
+
+  // ---- event handling
+  const clipFor = (e: Extract<SimEvent, { type: 'step_started' }>): string | null => STEP_CLIP[e.step] ?? null;
+  const handleEvent = (e: SimEvent) => {
+    dirty = true;
+    switch (e.type) {
+      case 'step_started':
+        if (e.staff) staffStep.set(e.staff, clipFor(e));
+        break;
+      case 'step_finished':
+        break;
+      case 'lid_lifted':
+        staff.get('anh')?.char.play('lift_lid');
+        break;
+      case 'ticket_ready':
+        staff.get('son')?.char.play('ring_bell');
+        break;
+      case 'order_placed':
+        staff.get('son')?.char.play('take_payment');
+        break;
+      case 'guest_acknowledged':
+        staff.get('son')?.char.play('wave');
+        break;
+      case 'handed_off': {
+        staff.get(e.staff ?? 'son')?.char.play('hand_off');
+        const a = guests.get(e.guestId);
+        if (a) a.walker.char.play('nod');
+        const car = [...cars.values()].find((c) => c.guestId === e.guestId);
+        if (car?.driver) {
+          car.driver.char.play('wave', { then: 'drive_idle' });
+          car.driver.char.setFace('smile', 3);
+        }
+        break;
+      }
+      case 'table_bussed':
+        staff.get('son')?.char.play('wipe_table');
+        break;
+      case 'compliment': {
+        const a = guests.get(e.guestId);
+        a?.walker.char.setFace('big_smile', 3);
+        a?.walker.char.play('laugh');
+        const car = [...cars.values()].find((c) => c.guestId === e.guestId);
+        car?.driver?.char.setFace('big_smile', 3);
+        break;
+      }
+      case 'guest_finished':
+        mood.set(e.guestId, e.satisfaction >= 60 ? 'happy' : 'annoyed');
+        break;
+      case 'guest_abandoned':
+        mood.set(e.guestId, 'annoyed');
+        break;
+      case 'car_entered_lane':
+        spawnLaneCar(e.carId, e.guestId, 'lane');
+        break;
+      case 'car_balked': {
+        const inst = fleet.acquire(vehicleFor(snapshot?.guests.find((g) => g.id === e.guestId)?.archetype ?? '', e.carId));
+        if (inst) balkers.push({ inst, kin: { s: 0, v: DEFAULT_CAR.vMax * 0.6, braking: false }, spin: 0, heading: 0 });
+        break;
+      }
+      case 'car_state_changed': {
+        const c = cars.get(e.carId);
+        if (c && (e.state === 'exit' || e.state === 'despawned')) c.exiting = true;
+        break;
+      }
+      default:
+        break;
+    }
+  };
+
+  // ---- snapshot application (logical state changes at most 10 times a second)
+  const applySnapshot = (snap: SimSnapshot) => {
+    dirty = true;
+    const index = indexSnapshot(snap);
+    // staff
+    for (const id of ['anh', 'son'] as const) {
+      const w = staff.get(id)!;
+      const slot = snap.staffAt[id];
+      const place = staffPlacement(spots, slot);
+      const key = `${place.x.toFixed(2)},${place.z.toFixed(2)}`;
+      if (w.slotKey !== key) {
+        w.slotKey = key;
+        w.setGoal(place, 'idle', firstSnapshot || reduced);
+      }
+      const clip = snap.staffBusy[id] ? (staffStep.get(id) ?? 'idle') : 'idle';
+      if (!snap.staffBusy[id]) staffStep.set(id, null);
+      if (w.idleClip !== clip && !w.walking) w.setIdleClip(clip);
+      else if (w.idleClip !== clip) w.idleClip = clip;
+    }
+    // cars: logical order from the snapshot (window side first)
+    const byId = new Map(snap.cars.map((c) => [c.id, c]));
+    for (const c of snap.cars) {
+      if (!cars.has(c.id)) {
+        spawnLaneCar(c.id, c.guestId, 'lane');
+        if (firstSnapshot || reduced) cars.get(c.id)!.snap = true;
+      }
+    }
+    for (const [id, car] of cars) if (!byId.has(id) && car.route === 'lane') car.exiting = true;
+    // guests
+    const seen = new Set<string>();
+    for (const g of snap.guests) {
+      if (g.vehicleId) continue;
+      seen.add(g.id);
+      let a = guests.get(g.id);
+      if (!a) {
+        if (countCharacters() >= walkerBudget() + 2) continue; // over the quality cap: this guest is not drawn
+        const at = spawnPlacement(g.id);
+        const ch = kit.spawn(lookFor(g.archetype, g.id), g.id, rng);
+        root.add(ch.group);
+        const w = new Walker(ch, guestNav, at, { speed: 2.1 });
+        a = { id: g.id, walker: w, mood: 'happy', leaving: false, goalKey: '' };
+        guests.set(g.id, a);
+        ch.play('idle');
+      }
+      const t = guestTarget(g, spots, index);
+      const place = t.placement;
+      if (!place) continue;
+      const clip = guestClip(g, t.mode);
+      const key = `${t.mode}:${place.x.toFixed(2)},${place.z.toFixed(2)}`;
+      if (a.goalKey !== key) {
+        a.goalKey = key;
+        a.walker.setGoal(place, clip, reduced);
+      } else if (a.walker.idleClip !== clip) {
+        a.walker.setIdleClip(clip);
+      }
+      a.walker.char.setFace(guestFace(g));
+    }
+    for (const a of guests.values()) {
+      if (!seen.has(a.id) && !a.leaving) {
+        a.leaving = true;
+        const m = mood.get(a.id) ?? 'happy';
+        a.mood = m;
+        a.walker.walkClip = m === 'happy' ? 'leave_happy' : 'leave_annoyed';
+        a.walker.char.setFace(m === 'happy' ? 'smile' : 'tired');
+        const out = spawnPlacement(a.id);
+        a.walker.setGoal({ ...out, x: out.x, z: out.z }, 'idle', reduced);
+        a.walker.onArrive = () => {
+          a!.walker.dispose();
+          a!.walker.char.dispose();
+          guests.delete(a!.id);
+        };
+        if (reduced) {
+          a.walker.onArrive();
+        }
+      }
+    }
+    firstSnapshot = false;
+  };
+
+  const spawnPasser = () => {
+    if (passers.length >= quality.maxPassers || countCharacters() >= walkerBudget() + 2) return;
+    const west = rng.next() < 0.5;
+    const from = spotPlacement(spots, west ? 'SPOT_spawn_walk_W' : 'SPOT_spawn_walk_E')!;
+    const to = spotPlacement(spots, west ? 'SPOT_spawn_walk_E' : 'SPOT_spawn_walk_W')!;
+    const look = rng.pick(LOOKS.passers);
+    const id = `passer:${Math.floor(rng.next() * 1e9)}`;
+    const ch = kit.spawn(look, id, rng);
+    root.add(ch.group);
+    const w = new Walker(ch, guestNav, from, { speed: rng.range(1.5, 2.1) });
+    w.setGoal(to, 'idle');
+    passers.push({ w, to, pause: 0, glanced: false });
+  };
+
+  const menu = spotPlacement(spots, 'SPOT_menuboard');
+  const tmp = new Vector3();
+
+  const updateLaneCars = (dt: number) => {
+    const order: LaneCar[] = [];
+    const ids = snapshot?.lane ?? [];
+    for (const id of ids) {
+      const sc = snapshot!.cars.find((c) => c.id === id);
+      if (sc && cars.get(id)?.route === 'lane') order.push({ id, state: sc.state === 'approach' ? 'enter_lane' : sc.state });
+    }
+    const targets = laneTargets(order, stops);
+    let ahead: number | null = null;
+    for (const lc of order) {
+      const car = cars.get(lc.id)!;
+      if (car.exiting) continue;
+      const target = targets.get(lc.id)!;
+      if (reduced || car.snap) {
+        car.kin = { s: Math.max(car.kin.s, target), v: 0, braking: true };
+        car.snap = false;
+      }
+      else car.kin = stepCar(car.kin, target, ahead, dt);
+      ahead = car.kin.s;
+    }
+    for (const [id, car] of cars) {
+      const path = car.route === 'lane' ? laneRoute : streetW;
+      if (car.exiting) {
+        car.kin = reduced ? { s: path.length, v: 0, braking: false } : stepCar(car.kin, path.length + 6, null, dt);
+      } else if (!order.some((o) => o.id === id)) {
+        // a car the sim has not ordered yet (just spawned): hold at the entry
+        if (!reduced) car.kin = stepCar(car.kin, Math.min(path.length, 12), ahead, dt);
+      }
+      const p = path.sample(car.kin.s);
+      car.heading = p.yaw;
+      if (!reduced) car.spin += car.kin.v * dt / Math.max(0.2, car.inst.model.wheelRadius);
+      car.inst.place(p.x, p.y, p.z, p.yaw, car.spin, car.kin.braking);
+      if (car.driver) {
+        car.inst.seatWorld(tmp);
+        car.driver.x = tmp.x;
+        car.driver.y = tmp.y - 0.35;
+        car.driver.z = tmp.z;
+        car.driver.yaw = p.yaw;
+        car.driver.update(dt, reduced);
+      }
+      if (car.exiting && car.kin.s >= path.length - 0.2) {
+        car.driver?.char.dispose();
+        car.inst.release();
+        cars.delete(id);
+      }
+    }
+  };
+
+  const updateBalkers = (dt: number) => {
+    for (let i = balkers.length - 1; i >= 0; i--) {
+      const b = balkers[i];
+      b.kin = stepCar(b.kin, streetW.length + 6, null, dt, { ...DEFAULT_CAR, vMax: DEFAULT_CAR.vMax * 0.8 });
+      b.spin += b.kin.v * dt / 0.35;
+      const p = streetW.sample(b.kin.s);
+      b.inst.place(p.x, p.y, p.z, p.yaw, b.spin, b.kin.braking);
+      if (b.kin.s >= streetW.length - 0.2) {
+        b.inst.release();
+        balkers.splice(i, 1);
+      }
+    }
+  };
+
+  let clockSec = 0;
+  const updateAmbient = (dt: number) => {
+    if (reduced) {
+      // discrete: no ambient motion at all
+      return;
+    }
+    clockSec += dt;
+    const { spawned, removed } = traffic.update(dt, clockSec);
+    for (const c of spawned) ambient.set(c.id, { inst: fleet.acquire(fleet.modelsOf(c.model)[0]?.id ?? fleet.models[0].id), heading: 0 });
+    for (const c of removed) {
+      ambient.get(c.id)?.inst?.release();
+      ambient.delete(c.id);
+    }
+    for (const c of traffic.cars) {
+      const a = ambient.get(c.id);
+      if (!a?.inst) continue;
+      const p = traffic.pathOf(c).sample(c.kin.s);
+      a.inst.place(p.x, p.y, p.z, p.yaw, c.spin / Math.max(0.2, a.inst.model.wheelRadius), c.kin.braking);
+    }
+  };
+
+  const updatePassers = (dt: number) => {
+    if (reduced) return;
+    untilPasser -= dt;
+    if (untilPasser <= 0) {
+      untilPasser = rng.range(5, 14);
+      spawnPasser();
+    }
+    for (let i = passers.length - 1; i >= 0; i--) {
+      const p = passers[i];
+      // glance at the menu board when passing close to it
+      if (menu && !p.glanced && Math.hypot(p.w.x - menu.x, p.w.z - menu.z) < 9) {
+        p.glanced = true;
+        p.pause = 1.6;
+        p.w.char.play('idle');
+      }
+      if (p.pause > 0) {
+        p.pause -= dt;
+        p.w.yaw += Math.atan2(Math.sin(Math.atan2(menu!.x - p.w.x, menu!.z - p.w.z) - p.w.yaw), Math.cos(Math.atan2(menu!.x - p.w.x, menu!.z - p.w.z) - p.w.yaw)) * Math.min(1, dt * 6);
+        p.w.char.update(dt, false);
+        p.w.char.group.rotation.y = p.w.yaw;
+        if (p.pause <= 0) p.w.char.play('walk');
+        continue;
+      }
+      p.w.update(dt, false);
+      if (!p.w.walking) {
+        p.w.dispose();
+        p.w.char.dispose();
+        passers.splice(i, 1);
+      }
+    }
+  };
+
+  const locate = (id: string) => {
+    const g = guests.get(id);
+    if (g) return { x: g.walker.x, z: g.walker.z };
+    const c = cars.get(id) ?? [...cars.values()].find((x) => x.guestId === id);
+    if (c) {
+      const p = (c.route === 'lane' ? laneRoute : streetW).sample(c.kin.s);
+      return { x: p.x, z: p.z };
+    }
+    const s = staff.get(id as StaffId);
+    return s ? { x: s.x, z: s.z } : null;
+  };
+
+  return {
+    update(dtMs) {
+      const dt = Math.min(0.1, dtMs / 1000);
+      const latest = bridge.latest;
+      snapshot = latest;
+      for (const e of bridge.drainEvents()) handleEvent(e);
+      if (latest && latest !== applied) {
+        applied = latest;
+        applySnapshot(latest);
+      }
+      for (const w of staff.values()) w.update(dt, reduced);
+      for (const a of [...guests.values()]) a.walker.update(dt, reduced);
+      guestNav.update(dt);
+      updateLaneCars(dt);
+      updateBalkers(dt);
+      updateAmbient(dt);
+      updatePassers(dt);
+      if (highlighted) {
+        const at = locate(highlighted);
+        ring.visible = !!at;
+        if (at) ring.position.set(at.x, 0.2, at.z);
+        if (!reduced) ring.scale.setScalar(1 + 0.08 * Math.sin(clockSec * 6));
+      }
+      const changed = dirty || !reduced;
+      dirty = false;
+      return changed;
+    },
+    locate,
+    highlight(id) {
+      highlighted = id;
+      ring.visible = false;
+      dirty = true;
+    },
+    setQuality(q) {
+      quality = q;
+      traffic.setCap(q.ambientCars);
+      dirty = true;
+    },
+    setReduced(r) {
+      reduced = r;
+      dirty = true;
+    },
+    stats() {
+      const characters = countCharacters();
+      return {
+        characters,
+        vehicles: fleet.active,
+        guests: guests.size,
+        passers: passers.length,
+        ambientCars: traffic.cars.length,
+        drawCallsEstimate: characters + 5,
+        nav: guestNav.kind,
+      };
+    },
+    dispose() {
+      for (const w of staff.values()) w.char.dispose();
+      for (const g of guests.values()) g.walker.char.dispose();
+      for (const p of passers) p.w.char.dispose();
+      for (const c of cars.values()) c.driver?.char.dispose();
+      guestNav.dispose();
+      staffNav.dispose();
+      fleet.dispose();
+      kit.dispose();
+      ring.geometry.dispose();
+      (ring.material as MeshBasicMaterial).dispose();
+      root.removeFromParent();
+    },
+  };
+}
+
+export type { CharacterKit, Fleet };
+export { counterQueuePlacement };
