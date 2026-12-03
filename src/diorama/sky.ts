@@ -100,9 +100,9 @@ export function skyLookFor(sun: Pick<SunState, 'altitudeDeg'>): SkyLook {
   top.lerp(new Color(PALETTE.skyDusk2), clamp01(dusk * 1.4)).lerp(new Color('#F6E3C2'), day);
   horizon.lerp(new Color(PALETTE.skyDusk1), clamp01(dusk * 1.4)).lerp(new Color(PALETTE.cream), day);
   const sunColor = lerpHex('#9FB0FF', '#FFB36B', 1 - night).lerp(new Color('#FFF1D6'), day);
-  const sunIntensity = night > 0.5 ? 0.45 : 0.45 + (2.4 - 0.45) * smooth(-4, 22, alt);
-  const hemiSky = lerpHex('#5B5F9A', PALETTE.skyDusk1, 1 - night).lerp(new Color(PALETTE.cream), day);
-  const hemiGround = lerpHex(PALETTE.nightInk, PALETTE.skyDusk2, 1 - night).lerp(new Color(PALETTE.adobe), day);
+  const sunIntensity = night > 0.5 ? 0.75 : 0.75 + (2.4 - 0.75) * smooth(-4, 22, alt);
+  const hemiSky = lerpHex('#8C92D6', PALETTE.skyDusk1, 1 - night).lerp(new Color(PALETTE.cream), day);
+  const hemiGround = lerpHex('#4B4670', PALETTE.skyDusk2, 1 - night).lerp(new Color(PALETTE.adobe), day);
   return {
     top: `#${top.getHexString()}`,
     horizon: `#${horizon.getHexString()}`,
@@ -110,7 +110,7 @@ export function skyLookFor(sun: Pick<SunState, 'altitudeDeg'>): SkyLook {
     sunIntensity,
     hemiSky: `#${hemiSky.getHexString()}`,
     hemiGround: `#${hemiGround.getHexString()}`,
-    hemiIntensity: 0.62 + 0.53 * smooth(-4, 22, alt),
+    hemiIntensity: 0.95 + 0.2 * smooth(-4, 22, alt),
     castShadow: alt > 2,
   };
 }
