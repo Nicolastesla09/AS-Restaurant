@@ -1,6 +1,7 @@
-// Mini Phoenix renderer: loads the glTF corner, lights it with one soft sun and shows it through the dollhouse camera.
-// Renders on demand (load, camera change, resize), so there is no continuous animation (reduced motion friendly).
-// Positions come from glTF marker nodes / paths.json / spots.json, never from constants in this file.
+// Mini Phoenix renderer: loads the glTF corner, lights it with one sun that follows the game clock and shows it through the
+// dollhouse camera. Positions come from glTF marker nodes / paths.json / spots.json, never from constants in this file.
+// The story session (ambient shop) and a rehearsal session are two separate sim workers; only the active one is advanced
+// and drawn, and the other is left untouched (spec/tasks/M7.md step 2 and 6).
 import {
   Color,
   DirectionalLight,
@@ -10,20 +11,27 @@ import {
   Vector3,
   WebGLRenderer,
 } from 'three';
-import { dialogueContent, guestsContent, recipesContent } from '../content/index.ts';
+import { dialogueContent, guestsContent, recipesContent, sceneConfig } from '../content/index.ts';
 import { DEFAULT_SIM_INPUTS } from '../sim/scenario.ts';
-import type { SimCommand, SimEvent, SimSnapshot } from '../sim/types.ts';
+import type { SimContent } from '../sim/engine.ts';
+import type { SimCommand, SimEvent, SimInputs, SimReport, SimSnapshot } from '../sim/types.ts';
 import { createActors, type ActorStats, type ActorSystem } from './actors/index.ts';
 import { createBridge, type SimBridge } from './bridge.ts';
+import { createDirector, type ComplimentInfo, type Director, type SessionKind } from './director.ts';
+import type { BubbleSpec } from './feedback/bubbles.ts';
+import { createFeedbackLayer, type FeedbackLayer, type ScreenPoint, type TapHint, type WorldPoint } from './feedback/layer.ts';
 import { createQuality, type QualityController, type QualitySettings, type QualityTier } from './quality.ts';
 import { attachControls, CAMERA_PITCH_DEG, CAMERA_YAW_DEG, createCameraRig, presetBounds, type CameraRig, type PresetName } from './camera.ts';
 import { createCutaway, cutawayOpacityForZoom, type Cutaway } from './cutaway.ts';
 import { loadScene, type LoadedScene } from './loaders.ts';
 import { MarkerError } from './markers.ts';
 import { PALETTE } from './materials/toon.ts';
+import { createShopFx, hitTest, type HotspotId, type ShopFx } from './shopFx.ts';
+import { createVisualRng } from './visualRng.ts';
+import { addDays, createSky, goldenHourStartSec, phoenixToday, type PhoenixDate, type Sky, type SunState } from './sky.ts';
 
 export { CAMERA_PITCH_DEG, CAMERA_YAW_DEG };
-export type { PresetName };
+export type { PresetName, ComplimentInfo, SessionKind, HotspotId, BubbleSpec, PhoenixDate, SunState };
 
 /** Sky tint for the day view: Cream warmed toward Adobe (both plan 2.3 colours). */
 export const SKY_DAY = '#F6E3C2';
@@ -36,15 +44,42 @@ export type SceneStatus =
 /** Fixed seed of the default scenario shown by ?scene=mini (plan 6.2); same seed gives the same shop day. */
 export const DEFAULT_SEED = 2026;
 
+/** A tap closer than this to a hot spot (CSS px) counts as a tap on it. */
+const TAP_RADIUS_PX = 30;
+/** Pointer movement beyond this is a drag, not a tap. */
+const TAP_SLOP_PX = 8;
+/** Seconds of real time the golden-hour camera ease takes. */
+const GOLDEN_EASE_MS = 7000;
+
+export interface SessionSpec {
+  inputs: SimInputs;
+  seed?: number;
+  /** Open the shop when the session starts (false while the story waits for Mở cửa). */
+  open: boolean;
+  /** Game-seconds per real second (0 pauses). */
+  speed?: number;
+  /** Replaces the recipes (rehearsal step editor); dialogue and guests stay as shipped. */
+  recipes?: SimContent['recipes'];
+}
+
 export interface MiniPhoenixOptions {
   /** Run the simulation, actors and traffic (the ?scene=mini view). Without it the scene is the static diorama. */
   simulate?: boolean;
   /** Seed for the default scenario. */
   seed?: number;
-  /** Open the shop automatically once the scene has loaded (default true with `simulate`). */
-  autoOpen?: boolean;
-  onSnapshot?: (snapshot: SimSnapshot) => void;
-  onEvents?: (events: SimEvent[]) => void;
+  /** Story session settings; without it the default 11:00 scenario starts with the shop open. */
+  session?: SessionSpec;
+  /** Calendar date the game clock runs on (for the sun); defaults to today in Phoenix. */
+  date?: PhoenixDate;
+  onSnapshot?: (snapshot: SimSnapshot, session: SessionKind) => void;
+  onEvents?: (events: SimEvent[], session: SessionKind) => void;
+  /** Every bubble that is shown, so the host can mirror it in the aria-live activity log. */
+  onBubble?: (bubble: BubbleSpec, session: SessionKind) => void;
+  onCompliment?: (info: ComplimentInfo) => void;
+  /** A tap on the sign, a pot, the mailbox or the ticket in the scene (each also has a labeled button in the HUD). */
+  onHotspot?: (id: HotspotId) => void;
+  /** Sun and light state after the sky updates (about twice a second). */
+  onSky?: (state: SunState, localSec: number) => void;
   /** Fired when the automatic quality measurement settles or the tier is overridden. */
   onQuality?: (settings: QualitySettings) => void;
   onStatus?: (status: SceneStatus) => void;
@@ -61,27 +96,45 @@ export interface MiniPhoenix {
   zoomOut(): void;
   setPreset(name: PresetName): boolean;
   readonly zoom: number;
-  /** Sim controls (no-ops without `simulate`). */
+  /** Sim controls of the active session (no-ops without `simulate`). */
   command(command: SimCommand): void;
   setSpeed(speed: number): void;
   /** Runs game time forward at once (dev hook, tests). */
   fastForward(gameSec: number): void;
   /** Highlights a guest, car or staff member and moves the camera to it; null clears the highlight. */
   focus(id: string | null): boolean;
+  /** Anh lifts the pot lid: animation, steam and the sim command (button, tap on the pot, or the opening). */
+  liftLid(ticketId?: string): void;
+  /** Ticket #001 on the counter (tappable forever once the opening is done). */
+  setTicketVisible(visible: boolean): void;
+  /** Pulsing rings that show what to tap (empty array clears them). */
+  setHints(ids: readonly HotspotId[]): void;
+  /** Anh and Son high-five (a perfect rehearsal). */
+  highFive(): void;
+  /** The staff sign text while someone is on a break; the host controls it from the BRB buttons and events. */
+  readonly activeSession: SessionKind;
+  /** Starts a rehearsal as a second sim session; the story session is left exactly as it is. */
+  beginRehearsal(spec: SessionSpec): boolean;
+  /** Ends the rehearsal and returns to the story session. */
+  endRehearsal(): void;
+  /** Report of the active session so far (rehearsal report). */
+  requestReport(): Promise<SimReport>;
   /** Quality override from the settings screen; 'auto' goes back to the frame-time measurement. */
   setQuality(tier: QualityTier | 'auto'): QualitySettings;
   readonly qualitySettings: QualitySettings;
   stats(): (ActorStats & { drawCalls: number; triangles: number; fps: number }) | null;
   /** Dev/test hook: the three scene and the loaded markers (used by screenshot scripts, never by the app). */
-  readonly debug: { scene: Scene; loaded: LoadedScene | null; rig: CameraRig | null; snapshot: SimSnapshot | null; locate(id: string): { x: number; z: number } | null };
+  readonly debug: {
+    scene: Scene;
+    loaded: LoadedScene | null;
+    rig: CameraRig | null;
+    snapshot: SimSnapshot | null;
+    locate(id: string): { x: number; z: number } | null;
+    /** Overrides the sky with a Phoenix local second of the day (null goes back to the game clock). */
+    setSkyTime(localSec: number | null): void;
+    fx: ShopFx | null;
+  };
   dispose(): void;
-}
-
-/** Sun from the west-south-west at about 48 degrees; sun direction from game time can come later (M6/M8). */
-function sunDirection(): Vector3 {
-  const az = (250 * Math.PI) / 180; // degrees clockwise from north
-  const el = (48 * Math.PI) / 180;
-  return new Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)).normalize();
 }
 
 export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOptions = {}): MiniPhoenix {
@@ -100,7 +153,8 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
 
   const scene = new Scene();
   scene.background = new Color(SKY_DAY);
-  scene.add(new HemisphereLight(new Color(PALETTE.cream), new Color(PALETTE.adobe), 1.15));
+  const hemi = new HemisphereLight(new Color(PALETTE.cream), new Color(PALETTE.adobe), 1.15);
+  scene.add(hemi);
   const sun = new DirectionalLight(new Color('#FFF1D6'), 2.4);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
@@ -113,8 +167,20 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
   let reduced = reducedQuery?.matches ?? false;
   const simulate = options.simulate === true;
   const quality: QualityController = createQuality('medium');
-  let bridge: SimBridge | null = null;
+
+  // ---- sessions: the story session (ambient shop) and an optional rehearsal, each with its own worker
+  let storyBridge: SimBridge | null = null;
+  let rehearsalBridge: SimBridge | null = null;
+  let active: SessionKind = 'story';
+  const bridgeOf = (): SimBridge | null => (active === 'rehearsal' ? rehearsalBridge : storyBridge);
+  let storyStartLocalSec = (options.session?.inputs ?? DEFAULT_SIM_INPUTS).startLocalSec;
+  let rehearsalStartLocalSec = DEFAULT_SIM_INPUTS.startLocalSec;
+
   let actors: ActorSystem | null = null;
+  let fx: ShopFx | null = null;
+  let feedback: FeedbackLayer | null = null;
+  let director: Director | null = null;
+  let sky: Sky | null = null;
   let lastTs = 0;
   let fps = 0;
   const applyQuality = (q: QualitySettings) => {
@@ -132,6 +198,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
   const onReducedChange = () => {
     reduced = reducedQuery?.matches ?? false;
     actors?.setReduced(reduced);
+    fx?.setReduced(reduced);
     requestRender();
   };
   reducedQuery?.addEventListener?.('change', onReducedChange);
@@ -143,22 +210,74 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
   let detachControls: (() => void) | null = null;
   const abort = new AbortController();
 
+  // ---- projection of world points to container pixels (bubbles, emotes, hints, taps)
+  const tmpV = new Vector3();
+  const project = (p: WorldPoint): ScreenPoint | null => {
+    if (!rig) return null;
+    tmpV.set(p.x, p.y, p.z).project(rig.camera);
+    if (!Number.isFinite(tmpV.x) || tmpV.z > 1) return null;
+    const w = container.clientWidth;
+    const h = container.clientHeight;
+    return { x: (tmpV.x * 0.5 + 0.5) * w, y: (-tmpV.y * 0.5 + 0.5) * h };
+  };
+
+  // ---- sky and game clock
+  const baseDate = options.date ?? phoenixToday(Date.now());
+  let skyOverride: number | null = null;
+  let lastSkySec = -1e9;
+  let easedDay = -1;
+  const goldenCache = new Map<number, number | null>();
+  const dayOf = (sec: number) => Math.floor(sec / 86400);
+  const updateSky = (force: boolean) => {
+    if (!sky || !fx) return;
+    const b = bridgeOf();
+    const sample = b?.sample();
+    const start = active === 'rehearsal' ? rehearsalStartLocalSec : storyStartLocalSec;
+    const sec = skyOverride ?? (sample ? start + sample.gameNow : start);
+    if (!force && Math.abs(sec - lastSkySec) < 20) return;
+    lastSkySec = sec;
+    const state = sky.setLocalSec(sec);
+    options.onSky?.(state, sec);
+    needsDraw = true;
+    // one slow camera ease to the wide shot at the start of each evening golden hour
+    const day = dayOf(sec);
+    if (!reduced && rig && skyOverride === null && active === 'story' && day !== easedDay) {
+      let gold = goldenCache.get(day);
+      if (gold === undefined) {
+        gold = goldenHourStartSec(sceneConfig.lat, sceneConfig.lon, addDays(baseDate, day), sceneConfig.rotation_deg);
+        goldenCache.set(day, gold);
+      }
+      const within = sec - day * 86400;
+      if (gold !== null && within >= gold && within < gold + 1800) {
+        easedDay = day;
+        rig.easeToPreset('wide', GOLDEN_EASE_MS);
+      }
+    }
+  };
+
   let needsDraw = true;
+  let tapStart: { x: number; y: number; t: number; id: number } | null = null;
   const draw = (ts?: number) => {
     frame = 0;
     if (disposed || !rig) return;
-    if (simulate && bridge && actors) {
+    if (simulate && actors && bridgeOf()) {
+      const bridge = bridgeOf()!;
       const now = ts ?? performance.now();
       const dt = lastTs ? now - lastTs : 16;
       lastTs = now;
       if (dt > 0 && dt < 1000) fps = fps ? fps * 0.9 + (1000 / dt) * 0.1 : 1000 / dt;
       bridge.advance(dt);
       quality.frame(dt);
+      const eased = rig.tick(Math.min(dt, 100));
+      updateSky(false);
       const moved = actors.update(dt, now);
-      if (moved || needsDraw) {
+      const pxPerMetre = renderer.domElement.height / Math.max(0.001, rig.camera.top - rig.camera.bottom);
+      const fxMoved = fx?.update(Math.min(dt, 100) / 1000, pxPerMetre) ?? false;
+      if (moved || fxMoved || eased || needsDraw) {
         needsDraw = false;
         cutaway?.setOpacity(cutawayOpacityForZoom(rig.zoom, reduced));
         renderer.render(scene, rig.camera);
+        feedback?.update(now);
       }
       frame = requestAnimationFrame(draw);
       return;
@@ -186,21 +305,89 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
   const status = (s: SceneStatus) => options.onStatus?.(s);
   status({ phase: 'loading' });
 
+  // ---- tap on the canvas: hot spots in the scene (sign, pot, mailbox, ticket)
+  const onPointerDown = (e: PointerEvent) => {
+    if (e.isPrimary) tapStart = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId };
+    else tapStart = null;
+  };
+  const onPointerUp = (e: PointerEvent) => {
+    const start = tapStart;
+    tapStart = null;
+    if (!start || start.id !== e.pointerId || !fx) return;
+    if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > TAP_SLOP_PX || performance.now() - start.t > 600) return;
+    const rect = canvas.getBoundingClientRect();
+    const hit = hitTest(fx.hotspots(), project, e.clientX - rect.left, e.clientY - rect.top, TAP_RADIUS_PX);
+    if (hit) options.onHotspot?.(hit);
+  };
+
+  const makeBridge = (kind: SessionKind, spec: SessionSpec): SimBridge => {
+    const b = createBridge();
+    b.onSnapshot((snap) => {
+      if (disposed) return;
+      if (bridgeOf() === b) director?.onSnapshot(snap);
+      options.onSnapshot?.(snap, kind);
+    });
+    b.onEvents((events) => {
+      if (disposed) return;
+      if (bridgeOf() === b) director?.onEvents(events);
+      options.onEvents?.(events, kind);
+    });
+    const content: SimContent = { recipes: spec.recipes ?? recipesContent, dialogue: dialogueContent, guests: guestsContent };
+    b.start(content, spec.inputs, spec.seed ?? DEFAULT_SEED);
+    b.setSpeed(spec.speed ?? 15);
+    if (spec.open) b.command({ type: 'open_shop' });
+    return b;
+  };
+
   const startSimulation = async (scene3d: LoadedScene) => {
     const base = options.baseUrl ?? `${import.meta.env.BASE_URL}models/`;
-    const b = createBridge();
-    bridge = b;
-    b.onSnapshot((snap) => options.onSnapshot?.(snap));
-    b.onEvents((events) => options.onEvents?.(events));
-    const a = await createActors({ scene3d, parent: scene, bridge: b, quality: quality.settings, seed: options.seed ?? DEFAULT_SEED, reduced, baseUrl: base });
+    const spec: SessionSpec = options.session ?? { inputs: DEFAULT_SIM_INPUTS, seed: options.seed, open: true };
+    storyStartLocalSec = spec.inputs.startLocalSec;
+    // the actors read the active bridge; create the story bridge first
+    const b = makeBridge('story', spec);
+    storyBridge = b;
+    const a = await createActors({ scene3d, parent: scene, bridge: b, quality: quality.settings, seed: spec.seed ?? DEFAULT_SEED, reduced, baseUrl: base });
     if (disposed) {
       a.dispose();
       b.dispose();
       return;
     }
     actors = a;
-    b.start({ recipes: recipesContent, dialogue: dialogueContent, guests: guestsContent }, DEFAULT_SIM_INPUTS, options.seed ?? DEFAULT_SEED);
-    if (options.autoOpen !== false) b.command({ type: 'open_shop' });
+    const vrng = createVisualRng((spec.seed ?? DEFAULT_SEED) ^ 0x51ab);
+    fx = createShopFx(scene3d, scene, vrng.fork('fx'), reduced);
+    feedback = createFeedbackLayer({
+      container,
+      anchorOf: (id) => actors?.headOf(id) ?? null,
+      project,
+      reduced: () => reduced,
+      lang: () => (document.documentElement.lang === 'en' ? 'en' : 'vi'),
+    });
+    director = createDirector({
+      feedback,
+      fx,
+      dialogue: dialogueContent,
+      rng: vrng.fork('director'),
+      nowMs: () => performance.now(),
+      reduced: () => reduced,
+      session: () => active,
+      mistOn: () => (sky?.state.altitudeDeg ?? 0) > 35 && quality.settings.tier !== 'low',
+      onBubble: (spec2, session) => options.onBubble?.(spec2, session),
+      onCompliment: (info) => options.onCompliment?.(info),
+    });
+    const center = presetBounds('wide', scene3d.spots, scene3d.paths);
+    sky = createSky({
+      scene,
+      sun,
+      hemi,
+      center: { x: center ? (center.minX + center.maxX) / 2 : 0, z: center ? (center.minZ + center.maxZ) / 2 : 0 },
+      lat: sceneConfig.lat,
+      lon: sceneConfig.lon,
+      rotationDeg: sceneConfig.rotation_deg,
+      date: baseDate,
+      onLights: (amount) => scene3d.factory.setNight(amount),
+    });
+    scene3d.factory.setShopLights(spec.open ? 1 : 0);
+    updateSky(true);
     applyQuality(quality.settings);
     lastTs = 0;
     requestRender();
@@ -220,12 +407,15 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
         requestRender();
       });
       cutaway = createCutaway(scene3d.markers.cutaway, scene3d.factory);
-      // Light the playable area: sun and a tight shadow frustum come from the "center" marker bounds.
+      // Light the playable area: sun and a tight shadow frustum come from the "wide" marker bounds.
       const center = presetBounds('wide', scene3d.spots, scene3d.paths);
       const cx = center ? (center.minX + center.maxX) / 2 : 0;
       const cz = center ? (center.minZ + center.maxZ) / 2 : 0;
       const half = center ? Math.max(center.maxX - center.minX, center.maxZ - center.minZ) * 0.75 : 60;
-      const dir = sunDirection();
+      // static diorama: the fixed west-south-west afternoon sun; the simulated scene replaces it with the real sun
+      const az = (250 * Math.PI) / 180;
+      const el = (48 * Math.PI) / 180;
+      const dir = new Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el)).normalize();
       sun.position.set(cx + dir.x * 200, dir.y * 200, cz + dir.z * 200);
       sun.target.position.set(cx, 0, cz);
       sun.shadow.camera.left = -half;
@@ -238,6 +428,8 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       resize();
       rig.setPreset('center');
       detachControls = attachControls(canvas, rig);
+      canvas.addEventListener('pointerdown', onPointerDown);
+      canvas.addEventListener('pointerup', onPointerUp);
       if (simulate) return startSimulation(scene3d).then(() => status({ phase: 'ready' }));
       status({ phase: 'ready' });
     })
@@ -252,10 +444,28 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
 
   const setPreset = (name: PresetName) => (rig ? rig.setPreset(name) : false);
 
+  /** Rebuilds what the director and the actors show after the active session changed. */
+  const switchView = () => {
+    const b = bridgeOf();
+    if (!b || !actors) return;
+    actors.setBridge(b);
+    director?.reset();
+    feedback?.clear();
+    feedback?.setSign(null, null);
+    fx?.setActivity({ burners: 0, grill: false, mist: false });
+    lastSkySec = -1e9;
+    updateSky(true);
+    lastTs = 0;
+    requestRender();
+  };
+
   return {
     ready,
     get zoom() {
       return rig?.zoom ?? 1;
+    },
+    get activeSession() {
+      return active;
     },
     zoomIn() {
       rig?.zoomBy(1.25);
@@ -265,22 +475,67 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     },
     setPreset,
     command(command) {
-      bridge?.command(command);
+      bridgeOf()?.command(command);
     },
     setSpeed(speed) {
-      bridge?.setSpeed(speed);
+      bridgeOf()?.setSpeed(speed);
     },
     fastForward(gameSec) {
-      bridge?.fastForward(gameSec);
+      bridgeOf()?.fastForward(gameSec);
     },
     focus(id) {
       actors?.highlight(id);
       if (!id || !actors || !rig) return false;
       const at = actors.locate(id);
       if (!at) return false;
-      rig.focusOn(at.x, at.z, 1.8);
+      rig.focusOn(at.x, at.z, 3);
       requestRender();
       return true;
+    },
+    liftLid(ticketId) {
+      actors?.staffPlay('anh', 'lift_lid', 'smile');
+      // the sim emits lid_lifted when a ticket is waiting between steps and the director animates the lid then; the button
+      // always gives the visual so Anh can show off the pot any time
+      fx?.liftLid(ticketId ? (director?.burnerUnit(ticketId) ?? 0) : 0);
+      bridgeOf()?.command({ type: 'lift_lid', ticketId });
+      requestRender();
+    },
+    setTicketVisible(visible) {
+      fx?.setTicketVisible(visible);
+      requestRender();
+    },
+    setHints(ids) {
+      const hints: TapHint[] = [];
+      for (const id of ids) {
+        const world = fx?.hintPoint(id);
+        if (world) hints.push({ id, world, label: id });
+      }
+      feedback?.setHints(hints);
+      requestRender();
+    },
+    highFive() {
+      actors?.highFive();
+      requestRender();
+    },
+    beginRehearsal(spec) {
+      if (!simulate || !actors || active === 'rehearsal') return false;
+      rehearsalBridge?.dispose();
+      rehearsalStartLocalSec = spec.inputs.startLocalSec;
+      rehearsalBridge = makeBridge('rehearsal', spec);
+      active = 'rehearsal';
+      switchView();
+      return true;
+    },
+    endRehearsal() {
+      if (active !== 'rehearsal') return;
+      rehearsalBridge?.dispose();
+      rehearsalBridge = null;
+      active = 'story';
+      switchView();
+    },
+    requestReport() {
+      const b = bridgeOf();
+      return b ? b.requestReport() : Promise.reject(new Error('no session'));
     },
     setQuality(tier) {
       const s = quality.override(tier);
@@ -290,24 +545,42 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     get qualitySettings() {
       return quality.settings;
     },
-    get debug() {
-      return { scene, loaded, rig, snapshot: bridge?.latest ?? null, locate: (id: string) => actors?.locate(id) ?? null };
-    },
     stats() {
       if (!actors) return null;
       const info = renderer.info.render;
       return { ...actors.stats(), drawCalls: info.calls, triangles: info.triangles, fps: Math.round(fps) };
+    },
+    get debug() {
+      return {
+        scene,
+        loaded,
+        rig,
+        snapshot: bridgeOf()?.latest ?? null,
+        locate: (id: string) => actors?.locate(id) ?? null,
+        setSkyTime: (sec: number | null) => {
+          skyOverride = sec;
+          updateSky(true);
+          requestRender();
+        },
+        fx,
+      };
     },
     dispose() {
       if (disposed) return;
       disposed = true;
       reducedQuery?.removeEventListener?.('change', onReducedChange);
       actors?.dispose();
-      bridge?.dispose();
+      fx?.dispose();
+      feedback?.dispose();
+      sky?.dispose();
+      storyBridge?.dispose();
+      rehearsalBridge?.dispose();
       abort.abort();
       if (frame) cancelAnimationFrame(frame);
       observer?.disconnect();
       detachControls?.();
+      canvas.removeEventListener('pointerdown', onPointerDown);
+      canvas.removeEventListener('pointerup', onPointerUp);
       loaded?.dispose();
       sun.shadow.map?.dispose();
       renderer.dispose();

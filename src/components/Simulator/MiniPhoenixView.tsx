@@ -1,71 +1,45 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { createMiniPhoenix, type MiniPhoenix, type PresetName, type SceneStatus } from '../../diorama/index.ts';
-import type { SimEvent, SimSnapshot } from '../../sim/types.ts';
-import { describeEvent, railTickets, ticketLabel } from './activityLog.ts';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { BookHeart, DoorClosed, DoorOpen, Flame, Mailbox, Receipt, Timer } from 'lucide-react';
+import { dialogueContent, recipesContent } from '../../content/index.ts';
+import { createMiniPhoenix, type HotspotId, type MiniPhoenix, type PresetName, type SceneStatus, type SessionKind } from '../../diorama/index.ts';
+import type { PhoenixDate } from '../../diorama/sky.ts';
+import { DEFAULT_SIM_INPUTS } from '../../sim/scenario.ts';
+import type { SimEvent, SimSnapshot, StaffId } from '../../sim/types.ts';
+import { createStoryController, type StoryController } from '../../story/controller.ts';
+import { readFirstVisit } from '../../story/firstVisit.ts';
+import {
+  afterOpeningInputs,
+  openingConfigFromRecipes,
+  openingModeFor,
+  openingSessionInputs,
+  type OpeningEffect,
+  type OpeningState,
+} from '../../story/opening.ts';
+import { ApologyModal } from './ApologyModal.tsx';
+import { archetypeName, describeEvent, railTickets, ticketLabel } from './activityLog.ts';
+import { FirstTicketModal } from './FirstTicketModal.tsx';
+import { JournalPanel } from './Hud/JournalPanel.tsx';
+import { HUD_TEXT, type Lang } from './Hud/text.ts';
 
-type Lang = 'vi' | 'en';
-
-const TEXT = {
-  vi: {
-    title: 'Mini Phoenix',
-    subtitle: 'Bản dựng thử — cảnh 3D đang được xây dựng',
-    scene: 'Cảnh Mini Phoenix',
-    sceneHelp: 'Cảnh Mini Phoenix. Kéo để di chuyển, cuộn hoặc chụm hai ngón để thu phóng. Phím mũi tên để di chuyển, dấu cộng và dấu trừ để thu phóng, số 0 để về giữa.',
-    toggleLang: 'English',
-    toggleLangLabel: 'Switch to English',
-    log: 'Nhật ký hoạt động',
-    logEmpty: 'Chưa có hoạt động nào.',
-    loading: 'Đang tải cảnh…',
-    errorTitle: 'Không thể khởi tạo cảnh 3D',
-    missing: 'Thiếu các nút trong mô hình',
-    hint: 'Kéo để di chuyển · cuộn hoặc chụm để thu phóng',
-    buttons: { zoomIn: 'Phóng to', zoomOut: 'Thu nhỏ', center: 'Về giữa', kitchen: 'Theo dõi bếp', lane: 'Theo dõi làn xe' },
-    announce: { zoomIn: 'Đã phóng to', zoomOut: 'Đã thu nhỏ', center: 'Camera về giữa cảnh', kitchen: 'Camera đang theo dõi bếp', lane: 'Camera đang theo dõi làn xe' },
-    ready: 'Cảnh đã sẵn sàng',
-    rail: 'Phiếu đang làm',
-    railEmpty: 'Chưa có phiếu nào.',
-    railTap: 'Chạm để xem khách',
-    clock: 'Giờ trong quán',
-    served: 'Đã phục vụ',
-    speed: 'Tốc độ',
-    pause: 'Tạm dừng',
-    quality: 'Chất lượng',
-    qualityAuto: 'Tự động',
-  },
-  en: {
-    title: 'Mini Phoenix',
-    subtitle: 'Preview build — the 3D scene is under construction',
-    scene: 'Mini Phoenix scene',
-    sceneHelp: 'Mini Phoenix scene. Drag to pan, scroll or pinch to zoom. Arrow keys pan, plus and minus zoom, 0 recenters.',
-    toggleLang: 'Tiếng Việt',
-    toggleLangLabel: 'Chuyển sang tiếng Việt',
-    log: 'Activity log',
-    logEmpty: 'No activity yet.',
-    loading: 'Loading the scene…',
-    errorTitle: 'Could not start the 3D scene',
-    missing: 'Missing nodes in the model',
-    hint: 'Drag to pan · scroll or pinch to zoom',
-    buttons: { zoomIn: 'Zoom in', zoomOut: 'Zoom out', center: 'Recenter', kitchen: 'Follow kitchen', lane: 'Follow drive-thru lane' },
-    announce: { zoomIn: 'Zoomed in', zoomOut: 'Zoomed out', center: 'Camera recentered', kitchen: 'Camera following the kitchen', lane: 'Camera following the drive-thru lane' },
-    ready: 'Scene ready',
-    rail: 'Order tickets',
-    railEmpty: 'No tickets yet.',
-    railTap: 'Tap to find the guest',
-    clock: 'Shop time',
-    served: 'Served',
-    speed: 'Speed',
-    pause: 'Pause',
-    quality: 'Quality',
-    qualityAuto: 'Auto',
-  },
-} as const;
-
-type ButtonKey = keyof (typeof TEXT)['vi']['buttons'];
+type ButtonKey = keyof (typeof HUD_TEXT)['vi']['buttons'];
 const ORDER: ButtonKey[] = ['zoomIn', 'zoomOut', 'center', 'kitchen', 'lane'];
 const PRESETS: Record<'center' | 'kitchen' | 'lane', PresetName> = { center: 'center', kitchen: 'kitchen', lane: 'lane' };
-const MAX_LOG = 12;
+const MAX_LOG = 14;
+/** A BRB lasts five game minutes unless Anh or Son comes back earlier. */
+const BRB_SEC = 5 * 60;
 
-/** React host for src/diorama plus the HUD frame: camera buttons, status and the aria-live activity log. */
+const BTN =
+  'min-h-[44px] px-3 rounded-xl border text-sm font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#C24522]';
+const BTN_PLAIN = `${BTN} border-[#5E463E]/20 text-[#5E463E] bg-white`;
+const BTN_PRIMARY = `${BTN} border-[#C24522] bg-[#C24522] text-[#FFFDF9]`;
+
+/** `?date=YYYY-MM-DD` sets the calendar day of the sun (screenshots, tests); otherwise today in Phoenix. */
+function dateFromQuery(query: string): PhoenixDate | undefined {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(new URLSearchParams(query).get('date') ?? '');
+  return m ? { year: Number(m[1]), month: Number(m[2]), day: Number(m[3]) } : undefined;
+}
+
+/** React host for src/diorama plus the HUD: story buttons, camera buttons, status and the aria-live activity log. */
 export const MiniPhoenixView: React.FC = () => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const handleRef = useRef<MiniPhoenix | null>(null);
@@ -76,49 +50,151 @@ export const MiniPhoenixView: React.FC = () => {
   const [snapshot, setSnapshot] = useState<SimSnapshot | null>(null);
   const [speed, setSpeed] = useState(15);
   const [focused, setFocused] = useState<string | null>(null);
+  const handleHotspotRef = useRef<(id: HotspotId) => void>(() => undefined);
   const archetypes = useRef(new Map<string, string>());
   const [archetypeNames, setArchetypeNames] = useState<Record<string, string>>({});
-  const t = TEXT[lang];
+  const t = HUD_TEXT[lang];
   const langRef = useRef(lang);
   useEffect(() => {
     langRef.current = lang;
   }, [lang]);
 
-  const announce = useCallback((key: keyof (typeof TEXT)['vi']['announce'] | 'ready') => {
-    const tx = TEXT[langRef.current];
-    const line = key === 'ready' ? tx.ready : tx.announce[key];
-    setLog((l) => [line, ...l].slice(0, MAX_LOG));
+  // ---- story controller (opening state machine, compliment journal, firstVisitDone)
+  const query = typeof window !== 'undefined' ? window.location.search : '';
+  const config = useMemo(() => openingConfigFromRecipes(recipesContent), []);
+  const [story] = useState<StoryController>(() => {
+    const mode = openingModeFor(readFirstVisit().done, query);
+    return createStoryController({
+      config,
+      dialogue: dialogueContent,
+      mode,
+      startLocalSec: mode === 'opening' ? openingSessionInputs(DEFAULT_SIM_INPUTS, config).startLocalSec : DEFAULT_SIM_INPUTS.startLocalSec,
+    });
+  });
+  const [opening, setOpening] = useState<OpeningState>(story.state);
+  const [journalEntries, setJournalEntries] = useState(() => [...story.journal.entries]);
+  const [journalOpen, setJournalOpen] = useState(false);
+  const [letterOpen, setLetterOpen] = useState(false);
+  const [ticketOpen, setTicketOpen] = useState(false);
+  const [onBreak, setOnBreak] = useState<Record<SessionKind, StaffId[]>>({ story: [], rehearsal: [] });
+  const [shopOpen, setShopOpen] = useState(false);
+  const [session] = useState<SessionKind>('story');
+  const sessionRef = useRef<SessionKind>('story');
+  useEffect(() => {
+    sessionRef.current = session;
+  }, [session]);
+  const snapshotRef = useRef<SimSnapshot | null>(null);
+
+  const pushLog = useCallback((...lines: string[]) => {
+    if (lines.length === 0) return;
+    setLog((l) => [...lines.reverse(), ...l].slice(0, MAX_LOG));
   }, []);
+
+  const announce = useCallback(
+    (key: keyof (typeof HUD_TEXT)['vi']['announce'] | 'ready') => {
+      const tx = HUD_TEXT[langRef.current];
+      pushLog(key === 'ready' ? tx.ready : tx.announce[key]);
+    },
+    [pushLog]
+  );
+
+  const changeSpeed = useCallback((value: number) => {
+    setSpeed(value);
+    handleRef.current?.setSpeed(value);
+  }, []);
+
+  /** Applies what the opening state machine asks for: sim commands, speed, lid animation, log lines, unlocking. */
+  const applyEffects = useCallback(
+    (effects: OpeningEffect[]) => {
+      const h = handleRef.current;
+      const tx = HUD_TEXT[langRef.current];
+      const lines: string[] = [];
+      for (const e of effects) {
+        switch (e.type) {
+          case 'command':
+            h?.command(e.command);
+            break;
+          case 'speed':
+            changeSpeed(e.value);
+            break;
+          case 'lift_lid':
+            h?.liftLid(e.ticketId);
+            break;
+          case 'log':
+            lines.push(tx.log_opening[e.key]);
+            break;
+          case 'complete': {
+            h?.setTicketVisible(true);
+            if (!e.skipped) {
+              const now = snapshotRef.current?.now ?? 0;
+              h?.command({ type: 'set_inputs', inputs: afterOpeningInputs(now) });
+            }
+            break;
+          }
+        }
+      }
+      setOpening(story.state);
+      pushLog(...lines);
+    },
+    [changeSpeed, pushLog, story]
+  );
 
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
+    const mode = story.state.phase === 'done' ? 'skip' : 'opening';
     try {
       const handle = createMiniPhoenix(container, {
         simulate: true,
-        ariaLabel: TEXT.vi.sceneHelp,
-        onSnapshot: (snap) => setSnapshot(snap),
-        onEvents: (events: SimEvent[]) => {
-          const lines: string[] = [];
-          const arrivals: Record<string, string> = {};
-          for (const e of events) {
-            if (e.type === 'guest_arrived') {
-              archetypes.current.set(e.guestId, e.archetype);
-              arrivals[e.guestId] = e.archetype;
-            }
-            const line = describeEvent(e, langRef.current, (id) => archetypes.current.get(id));
-            if (line) lines.push(line);
-          }
-          if (Object.keys(arrivals).length > 0) setArchetypeNames((m) => ({ ...m, ...arrivals }));
-          if (lines.length > 0) setLog((l) => [...lines.reverse(), ...l].slice(0, MAX_LOG));
+        ariaLabel: HUD_TEXT.vi.sceneHelp,
+        date: dateFromQuery(window.location.search),
+        session:
+          mode === 'opening'
+            ? { inputs: openingSessionInputs(DEFAULT_SIM_INPUTS, config), open: false, speed: 0 }
+            : { inputs: DEFAULT_SIM_INPUTS, open: true, speed: 15 },
+        onSnapshot: (snap, kind) => {
+          if (kind !== sessionRef.current) return;
+          snapshotRef.current = snap;
+          setSnapshot(snap);
+          setShopOpen(snap.open);
+          if (kind === 'story') applyEffects(story.snapshot('story', snap));
         },
+        onEvents: (events: SimEvent[], kind) => {
+          const lines: string[] = [];
+          for (const e of events) {
+            if (e.type === 'guest_arrived') archetypes.current.set(e.guestId, e.archetype);
+            const line = describeEvent(e, langRef.current, (id) => archetypes.current.get(id));
+            if (line && kind === sessionRef.current) lines.push(line);
+            if (e.type === 'staff_break_started' || e.type === 'staff_break_ended') {
+              const starting = e.type === 'staff_break_started';
+              setOnBreak((b) => ({ ...b, [kind]: starting ? [...new Set([...b[kind], e.staff])] : b[kind].filter((s) => s !== e.staff) }));
+            }
+          }
+          const arrivals: Record<string, string> = {};
+          for (const e of events) if (e.type === 'guest_arrived') arrivals[e.guestId] = e.archetype;
+          if (Object.keys(arrivals).length > 0) setArchetypeNames((m) => ({ ...m, ...arrivals }));
+          const effects = story.events(kind, events);
+          if (story.lastJournalEntries.length > 0) setJournalEntries([...story.journal.entries]);
+          if (lines.length > 0) pushLog(...lines);
+          if (effects.length > 0) applyEffects(effects);
+        },
+        onBubble: (b, kind) => {
+          if (kind !== sessionRef.current) return;
+          const who = b.speaker === 'son' ? HUD_TEXT[langRef.current].who.son : b.speaker === 'anh' ? HUD_TEXT[langRef.current].who.anh : archetypeName(archetypes.current.get(b.speaker) ?? '', langRef.current) || (langRef.current === 'vi' ? 'Khách' : 'Guest');
+          pushLog(`${who}: “${b.text}”`);
+        },
+        onHotspot: (id) => handleHotspotRef.current(id),
         onStatus: (s) => {
           setStatus(s);
-          if (s.phase === 'ready') announce('ready');
+          if (s.phase === 'ready') {
+            announce('ready');
+            if (story.state.ticketVisible) handleRef.current?.setTicketVisible(true);
+          }
         },
       });
       handleRef.current = handle;
-      if (import.meta.env.DEV) (window as unknown as { __miniPhoenix?: MiniPhoenix }).__miniPhoenix = handle; // dev-only hook for screenshots
+      if (import.meta.env.DEV) (window as unknown as { __miniPhoenix?: MiniPhoenix; __story?: StoryController }).__miniPhoenix = handle; // dev-only hook for screenshots
+      if (import.meta.env.DEV) (window as unknown as { __story?: StoryController }).__story = story;
       return () => {
         handleRef.current = null;
         handle.dispose();
@@ -127,11 +203,98 @@ export const MiniPhoenixView: React.FC = () => {
       const message = e instanceof Error ? e.message : String(e);
       queueMicrotask(() => setStartError(message));
     }
-  }, [announce]);
+  }, [announce, applyEffects, config, pushLog, story]);
 
   useEffect(() => {
     containerRef.current?.querySelector('canvas')?.setAttribute('aria-label', t.sceneHelp);
-  }, [t, status.phase]);
+    document.documentElement.lang = lang;
+  }, [t, lang, status.phase]);
+
+  const ready = status.phase === 'ready' && !startError;
+  const errorText = startError ?? (status.phase === 'error' ? status.message : null);
+  const unlocked = opening.unlocked;
+
+  // ---- story actions: each has a labeled button and a tap target in the scene, and writes a log line
+  const doOpenShop = useCallback(() => {
+    const h = handleRef.current;
+    if (!h) return;
+    if (story.state.phase === 'closed') {
+      applyEffects(story.pressOpen());
+      return;
+    }
+    if (!story.state.unlocked) return;
+    h.command({ type: 'open_shop' });
+    pushLog(HUD_TEXT[langRef.current].log_actions.openShop);
+  }, [applyEffects, pushLog, story]);
+
+  const doCloseShop = useCallback(() => {
+    if (!story.state.unlocked) return;
+    handleRef.current?.command({ type: 'close_shop' });
+    pushLog(HUD_TEXT[langRef.current].log_actions.closeShop);
+  }, [pushLog, story]);
+
+  const doLiftLid = useCallback(() => {
+    const h = handleRef.current;
+    if (!h) return;
+    if (story.state.phase === 'lid_ready') {
+      applyEffects(story.pressLid());
+      return;
+    }
+    if (!story.state.unlocked) return;
+    h.liftLid();
+    pushLog(HUD_TEXT[langRef.current].log_actions.liftLid);
+  }, [applyEffects, pushLog, story]);
+
+  const doMailbox = useCallback(() => {
+    if (!story.state.unlocked) return;
+    setLetterOpen(true);
+    pushLog(HUD_TEXT[langRef.current].log_actions.mailbox);
+  }, [pushLog, story]);
+
+  const doTicket = useCallback(() => {
+    if (!story.state.ticketVisible) return;
+    setTicketOpen(true);
+    handleRef.current?.setHints([]);
+    pushLog(HUD_TEXT[langRef.current].log_actions.firstTicket);
+  }, [pushLog, story]);
+
+  const doJournal = useCallback(() => {
+    setJournalOpen((o) => {
+      pushLog(HUD_TEXT[langRef.current].log_actions[o ? 'journalClose' : 'journalOpen']);
+      return !o;
+    });
+  }, [pushLog]);
+
+  const doBrb = (who: StaffId) => {
+    const h = handleRef.current;
+    if (!h || !unlocked) return;
+    const going = !onBreak[session].includes(who);
+    h.command(going ? { type: 'start_break', staff: who, durationSec: BRB_SEC } : { type: 'end_break', staff: who });
+    pushLog(HUD_TEXT[langRef.current].log_actions[going ? 'brbStart' : 'brbEnd'](HUD_TEXT[langRef.current].who[who]));
+  };
+
+  useEffect(() => {
+    handleHotspotRef.current = (id) => {
+      if (id === 'sign') {
+        if (story.state.phase === 'closed' || story.state.unlocked) {
+          if (story.state.phase !== 'closed' && snapshotRef.current?.open) doCloseShop();
+          else doOpenShop();
+        }
+      } else if (id === 'pot') doLiftLid();
+      else if (id === 'mailbox') doMailbox();
+      else if (id === 'ticket') doTicket();
+    };
+  }, [doCloseShop, doLiftLid, doMailbox, doOpenShop, doTicket, story]);
+
+  // rings that show what to tap next
+  useEffect(() => {
+    const h = handleRef.current;
+    if (!h || !ready) return;
+    if (opening.phase === 'closed') h.setHints(['sign']);
+    else if (opening.phase === 'lid_ready') h.setHints(['pot']);
+    else if (opening.phase === 'done' && opening.ticketVisible && !ticketOpen && story.firstVisitAt !== null && Date.now() - story.firstVisitAt < 120000) h.setHints(['ticket']);
+    else h.setHints([]);
+  }, [opening, ready, ticketOpen, story]);
 
   const run = (key: ButtonKey) => {
     const h = handleRef.current;
@@ -142,10 +305,6 @@ export const MiniPhoenixView: React.FC = () => {
     announce(key);
   };
 
-  const changeSpeed = (value: number) => {
-    setSpeed(value);
-    handleRef.current?.setSpeed(value);
-  };
   const focusTicket = (guestId: string) => {
     const h = handleRef.current;
     if (!h) return;
@@ -155,16 +314,11 @@ export const MiniPhoenixView: React.FC = () => {
   };
   const tickets = snapshot ? railTickets(snapshot.tickets) : [];
   const archetypeOf = (guestId: string) => snapshot?.guests.find((g) => g.id === guestId)?.archetype ?? archetypeNames[guestId];
-
-  const ready = status.phase === 'ready' && !startError;
-  const errorText = startError ?? (status.phase === 'error' ? status.message : null);
+  const breaking = onBreak[session];
+  const openedAtLabel = story.firstVisitAt ? new Date(story.firstVisitAt).toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-US') : undefined;
 
   return (
-    <section
-      className="rounded-2xl border border-[#5E463E]/20 bg-[#FFFDF9] overflow-hidden flex flex-col"
-      aria-label={t.scene}
-      lang={lang}
-    >
+    <section className="rounded-2xl border border-[#5E463E]/20 bg-[#FFFDF9] overflow-hidden flex flex-col" aria-label={t.scene} lang={lang}>
       <header className="flex items-center justify-between gap-3 px-4 py-3 border-b border-[#5E463E]/15">
         <div>
           <h2 className="font-display text-lg font-bold text-[#241916]">{t.title}</h2>
@@ -174,17 +328,13 @@ export const MiniPhoenixView: React.FC = () => {
           type="button"
           onClick={() => setLang((l) => (l === 'vi' ? 'en' : 'vi'))}
           aria-label={t.toggleLangLabel}
-          className="min-h-[40px] px-3 rounded-full border border-[#C24522]/30 text-sm font-semibold text-[#C24522]"
+          className="min-h-[44px] px-3 rounded-full border border-[#C24522]/30 text-sm font-semibold text-[#C24522]"
         >
           {t.toggleLang}
         </button>
       </header>
 
-      <div
-        ref={containerRef}
-        className="relative w-full h-[62vh] min-h-[360px] max-h-[760px] bg-[#F6E3C2]"
-        data-testid="mini-phoenix-canvas"
-      >
+      <div ref={containerRef} className="relative w-full h-[62vh] min-h-[360px] max-h-[760px] bg-[#F6E3C2]" data-testid="mini-phoenix-canvas">
         {status.phase === 'loading' && !errorText && (
           <p role="status" className="absolute inset-0 flex items-center justify-center p-4 text-sm text-[#5E463E] pointer-events-none">
             {t.loading}
@@ -192,7 +342,9 @@ export const MiniPhoenixView: React.FC = () => {
         )}
         {errorText && (
           <div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-4 text-sm text-[#241916] bg-[#F6E3C2]">
-            <p>{t.errorTitle}: {errorText}</p>
+            <p>
+              {t.errorTitle}: {errorText}
+            </p>
             {status.phase === 'error' && status.problems.length > 0 && (
               <>
                 <p className="font-semibold">{t.missing}:</p>
@@ -205,8 +357,38 @@ export const MiniPhoenixView: React.FC = () => {
             )}
           </div>
         )}
+        {session === 'rehearsal' && (
+          <div data-testid="rehearsal-banner" className="absolute top-2 left-2 right-2 rounded-xl bg-[#2B2440]/90 text-[#FFF4DE] px-3 py-2 text-sm font-bold pointer-events-none">
+            {t.rehearsalBanner}
+            <span className="block text-[11px] font-medium opacity-90">{t.rehearsalBannerNote}</span>
+          </div>
+        )}
       </div>
       <p className="px-4 pt-2 text-xs text-[#5E463E]">{t.hint}</p>
+
+      {/* story status and the one big action of the opening */}
+      {opening.phase !== 'done' && (
+        <div className="px-4 pt-2" data-testid="opening-panel">
+          <p role="status" className="text-sm font-semibold text-[#241916]">
+            {t.story[opening.phase]}
+          </p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {opening.phase === 'closed' && (
+              <button type="button" disabled={!ready} onClick={doOpenShop} className={BTN_PRIMARY}>
+                <DoorOpen className="w-4 h-4" />
+                {t.openShop}
+              </button>
+            )}
+            {opening.phase === 'lid_ready' && (
+              <button type="button" onClick={doLiftLid} className={BTN_PRIMARY}>
+                <Flame className="w-4 h-4" />
+                {t.liftLid}
+              </button>
+            )}
+          </div>
+          <p className="mt-1 text-[11px] text-[#5E463E]/80">{t.locked}</p>
+        </div>
+      )}
 
       <div className="px-4 pt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#5E463E]" aria-label={t.clock}>
         <span>
@@ -215,81 +397,123 @@ export const MiniPhoenixView: React.FC = () => {
         <span>
           {t.served}: <strong>{snapshot?.counts.served ?? 0}</strong>
         </span>
-        <label className="flex items-center gap-2">
-          {t.speed}
-          <select
-            value={speed}
-            onChange={(e) => changeSpeed(Number(e.target.value))}
-            className="min-h-[36px] rounded-lg border border-[#5E463E]/20 bg-white px-2"
-          >
-            <option value={0}>{t.pause}</option>
-            <option value={15}>×15</option>
-            <option value={30}>×30</option>
-            <option value={60}>×60</option>
-          </select>
-        </label>
-        <label className="flex items-center gap-2">
-          {t.quality}
-          <select
-            defaultValue="auto"
-            onChange={(e) => handleRef.current?.setQuality(e.target.value as 'auto' | 'low' | 'medium' | 'high')}
-            className="min-h-[36px] rounded-lg border border-[#5E463E]/20 bg-white px-2"
-          >
-            <option value="auto">{t.qualityAuto}</option>
-            <option value="low">Low</option>
-            <option value="medium">Medium</option>
-            <option value="high">High</option>
-          </select>
-        </label>
-      </div>
-
-      <div className="px-4 pt-2">
-        <h3 className="text-xs font-bold uppercase tracking-wider text-[#5E463E] mb-1">{t.rail}</h3>
-        {tickets.length === 0 ? (
-          <p className="text-xs text-[#5E463E]/80">{t.railEmpty}</p>
-        ) : (
-          <ul className="flex gap-2 overflow-x-auto pb-1" aria-label={t.rail}>
-            {tickets.map((ticket) => (
-              <li key={ticket.id} className="shrink-0">
-                <button
-                  type="button"
-                  onClick={() => focusTicket(ticket.guestId)}
-                  aria-pressed={focused === ticket.guestId}
-                  aria-label={`${ticketLabel(ticket, archetypeOf(ticket.guestId), lang)}. ${t.railTap}`}
-                  className={`min-h-[44px] max-w-[15rem] px-3 py-1 rounded-xl border text-left text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#C24522] ${
-                    focused === ticket.guestId ? 'border-[#C24522] bg-[#FFF4DE]' : 'border-[#5E463E]/20 bg-white'
-                  }`}
-                >
-                  {ticketLabel(ticket, archetypeOf(ticket.guestId), lang)}
-                </button>
-              </li>
-            ))}
-          </ul>
+        {unlocked && (
+          <>
+            <label className="flex items-center gap-2">
+              {t.speed}
+              <select
+                value={speed}
+                onChange={(e) => changeSpeed(Number(e.target.value))}
+                className="min-h-[36px] rounded-lg border border-[#5E463E]/20 bg-white px-2"
+              >
+                <option value={0}>{t.pause}</option>
+                <option value={15}>×15</option>
+                <option value={30}>×30</option>
+                <option value={60}>×60</option>
+              </select>
+            </label>
+            <label className="flex items-center gap-2">
+              {t.quality}
+              <select
+                defaultValue="auto"
+                onChange={(e) => handleRef.current?.setQuality(e.target.value as 'auto' | 'low' | 'medium' | 'high')}
+                className="min-h-[36px] rounded-lg border border-[#5E463E]/20 bg-white px-2"
+              >
+                <option value="auto">{t.qualityAuto}</option>
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+              </select>
+            </label>
+          </>
         )}
       </div>
 
-      <nav className="flex flex-wrap gap-2 px-4 py-3 border-t border-[#5E463E]/15" aria-label={t.scene}>
+      {unlocked && (
+        <div className="px-4 pt-2">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-[#5E463E] mb-1">{t.rail}</h3>
+          {tickets.length === 0 ? (
+            <p className="text-xs text-[#5E463E]/80">{t.railEmpty}</p>
+          ) : (
+            <ul className="flex gap-2 overflow-x-auto pb-1" aria-label={t.rail}>
+              {tickets.map((ticket) => (
+                <li key={ticket.id} className="shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => focusTicket(ticket.guestId)}
+                    aria-pressed={focused === ticket.guestId}
+                    aria-label={`${ticketLabel(ticket, archetypeOf(ticket.guestId), lang)}. ${t.railTap}`}
+                    className={`min-h-[44px] max-w-[15rem] px-3 py-1 rounded-xl border text-left text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#C24522] ${
+                      focused === ticket.guestId ? 'border-[#C24522] bg-[#FFF4DE]' : 'border-[#5E463E]/20 bg-white'
+                    }`}
+                  >
+                    {ticketLabel(ticket, archetypeOf(ticket.guestId), lang)}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {/* the control bar: every tappable thing in the scene is also a labeled button here */}
+      {unlocked && (
+        <nav className="flex flex-wrap gap-2 px-4 pt-3" aria-label={t.scene} data-testid="story-controls">
+          {shopOpen ? (
+            <button type="button" disabled={!ready} onClick={doCloseShop} className={BTN_PLAIN}>
+              <DoorClosed className="w-4 h-4" />
+              {t.closeShop}
+            </button>
+          ) : (
+            <button type="button" disabled={!ready} onClick={doOpenShop} className={BTN_PRIMARY}>
+              <DoorOpen className="w-4 h-4" />
+              {t.openShop}
+            </button>
+          )}
+          <button type="button" disabled={!ready} onClick={doLiftLid} className={BTN_PLAIN}>
+            <Flame className="w-4 h-4" />
+            {t.liftLid}
+          </button>
+          <button type="button" disabled={!ready} onClick={doMailbox} className={BTN_PLAIN}>
+            <Mailbox className="w-4 h-4" />
+            {t.mailbox}
+          </button>
+          {opening.ticketVisible && (
+            <button type="button" disabled={!ready} onClick={doTicket} className={BTN_PLAIN}>
+              <Receipt className="w-4 h-4" />
+              {t.firstTicket}
+            </button>
+          )}
+          <button type="button" disabled={!ready} onClick={doJournal} aria-expanded={journalOpen} className={BTN_PLAIN}>
+            <BookHeart className="w-4 h-4" />
+            {t.journal}
+            <span className="tabular-nums text-xs text-[#C24522]">{journalEntries.length}</span>
+          </button>
+          {(['anh', 'son'] as const).map((who) => {
+            const away = breaking.includes(who);
+            return (
+              <button key={who} type="button" disabled={!ready} onClick={() => doBrb(who)} aria-pressed={away} className={BTN_PLAIN}>
+                <Timer className="w-4 h-4" />
+                {who === 'anh' ? (away ? t.backAnh : t.brbAnh) : away ? t.backSon : t.brbSon}
+              </button>
+            );
+          })}
+        </nav>
+      )}
+
+      <nav className="flex flex-wrap gap-2 px-4 py-3 border-t border-[#5E463E]/15 mt-3" aria-label={t.scene}>
         {ORDER.map((key) => (
-          <button
-            key={key}
-            type="button"
-            disabled={!ready}
-            onClick={() => run(key)}
-            className="min-h-[44px] px-3 rounded-xl border border-[#5E463E]/20 text-sm text-[#5E463E] disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#C24522]"
-          >
+          <button key={key} type="button" disabled={!ready} onClick={() => run(key)} className={BTN_PLAIN}>
             {t.buttons[key]}
           </button>
         ))}
       </nav>
 
+      <JournalPanel open={journalOpen} entries={journalEntries} persisted={story.journal.persisted} lang={lang} t={t} onClose={() => setJournalOpen(false)} />
+
       <div className="px-4 pb-4">
         <h3 className="text-xs font-bold uppercase tracking-wider text-[#5E463E] mb-1">{t.log}</h3>
-        <div
-          role="log"
-          aria-live="polite"
-          aria-label={t.log}
-          className="min-h-[56px] rounded-xl bg-[#F3EAE0]/70 px-3 py-2 text-sm text-[#5E463E]"
-        >
+        <div role="log" aria-live="polite" aria-label={t.log} className="min-h-[56px] rounded-xl bg-[#F3EAE0]/70 px-3 py-2 text-sm text-[#5E463E]">
           {log.length === 0 ? (
             <span className="sr-only">{t.logEmpty}</span>
           ) : (
@@ -301,6 +525,9 @@ export const MiniPhoenixView: React.FC = () => {
           )}
         </div>
       </div>
+
+      <FirstTicketModal open={ticketOpen} openedAtLabel={openedAtLabel} onClose={() => setTicketOpen(false)} />
+      <ApologyModal open={letterOpen} onClose={() => setLetterOpen(false)} />
     </section>
   );
 };

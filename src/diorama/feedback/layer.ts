@@ -1,0 +1,228 @@
+// DOM overlay for bubbles, emotes and tap hints (plan 4.5; .agents/rules/diorama-render.md). Positions come from projected
+// world points of the actors every frame. The overlay is aria-hidden: every bubble is mirrored in the activity log
+// by the host (onBubble), so nothing here is audio- or sight-only.
+import { BubbleQueue, BUBBLE_FADE_MS, type BubbleSpec } from './bubbles.ts';
+import { EMOTE_LABEL, EMOTE_POP_MS, type EmoteKind } from './emotes.ts';
+import { dishIconSvg, EMOTE_SVG } from './icons.ts';
+
+export interface WorldPoint {
+  x: number;
+  y: number;
+  z: number;
+}
+export interface ScreenPoint {
+  x: number;
+  y: number;
+}
+
+export interface FeedbackLayerOptions {
+  container: HTMLElement;
+  /** World point just above the actor's head, or null when the actor is not in the scene. */
+  anchorOf(id: string): WorldPoint | null;
+  /** CSS pixels inside the container, or null when the point is behind the camera. */
+  project(p: WorldPoint): ScreenPoint | null;
+  reduced(): boolean;
+  lang(): 'vi' | 'en';
+}
+
+export interface TapHint {
+  id: string;
+  world: WorldPoint;
+  label: string;
+}
+
+export interface FeedbackLayer {
+  bubble(spec: BubbleSpec, nowMs: number): void;
+  /** Patience icon above a waiting guest (null removes it). Re-setting the same kind does not replay the pop. */
+  setWaitEmote(guestId: string, kind: EmoteKind | null): void;
+  /** Reaction after eating: stays for `ms`, then disappears. */
+  reaction(guestId: string, kind: EmoteKind, ms: number, nowMs: number): void;
+  /** Pulsing rings that show what can be tapped. Replaces the previous set. */
+  setHints(hints: readonly TapHint[]): void;
+  /** Sign-like chip anchored to a world point, e.g. the BRB sign. Null removes it. */
+  setSign(text: string | null, world: WorldPoint | null): void;
+  update(nowMs: number): void;
+  /** Removes every bubble, emote, hint and sign (session switch). */
+  clear(): void;
+  readonly visibleBubbleCount: number;
+  dispose(): void;
+}
+
+const el = (tag: string, cls: string, html = ''): HTMLElement => {
+  const e = document.createElement(tag);
+  e.className = cls;
+  if (html) e.innerHTML = html;
+  return e;
+};
+
+const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+
+export function createFeedbackLayer(opts: FeedbackLayerOptions): FeedbackLayer {
+  const root = el('div', 'mp-overlay');
+  root.setAttribute('aria-hidden', 'true');
+  opts.container.appendChild(root);
+  const queue = new BubbleQueue();
+  const bubbleEls = new Map<string, HTMLElement>();
+  const waitEls = new Map<string, { node: HTMLElement; kind: EmoteKind }>();
+  const reactionEls = new Map<string, { node: HTMLElement; kind: EmoteKind; until: number }>();
+  const hintEls = new Map<string, { node: HTMLElement; hint: TapHint }>();
+  let signEl: HTMLElement | null = null;
+  let signWorld: WorldPoint | null = null;
+
+  const makeEmote = (kind: EmoteKind, guestId: string): HTMLElement => {
+    const n = el('div', `mp-emote${opts.reduced() ? '' : ' mp-pop'}`, EMOTE_SVG[kind]);
+    n.dataset.emote = kind;
+    n.dataset.guest = guestId;
+    n.title = EMOTE_LABEL[opts.lang()][kind];
+    root.appendChild(n);
+    return n;
+  };
+
+  const place = (node: HTMLElement, p: ScreenPoint | null, dx = 0, dy = 0) => {
+    if (!p) {
+      node.style.display = 'none';
+      return;
+    }
+    node.style.display = '';
+    node.style.transform = `translate(${Math.round(p.x + dx)}px, ${Math.round(p.y + dy)}px)`;
+  };
+
+  return {
+    bubble(spec, nowMs) {
+      const faded = queue.add(spec, nowMs);
+      const node = el('div', `mp-bubble${opts.reduced() ? '' : ' mp-pop'}`);
+      node.dataset.kind = spec.kind;
+      node.dataset.anchor = spec.anchor;
+      node.dataset.lang = spec.lang;
+      if (spec.aimAt) node.dataset.aim = spec.aimAt;
+      const icon = spec.dishId ? `<span class="mp-bubble-icon">${dishIconSvg(spec.dishId)}</span>` : '';
+      node.innerHTML = `${icon}<span class="mp-bubble-text">${escapeHtml(spec.text)}</span><i class="mp-bubble-tail"></i>`;
+      root.appendChild(node);
+      bubbleEls.set(spec.id, node);
+      for (const id of faded) bubbleEls.get(id)?.classList.add('mp-fade');
+    },
+    setWaitEmote(guestId, kind) {
+      const cur = waitEls.get(guestId);
+      if (!kind) {
+        if (cur) {
+          cur.node.remove();
+          waitEls.delete(guestId);
+        }
+        return;
+      }
+      if (cur && cur.kind === kind) return;
+      cur?.node.remove();
+      waitEls.set(guestId, { node: makeEmote(kind, guestId), kind });
+    },
+    reaction(guestId, kind, ms, nowMs) {
+      reactionEls.get(guestId)?.node.remove();
+      waitEls.get(guestId)?.node.remove();
+      waitEls.delete(guestId);
+      reactionEls.set(guestId, { node: makeEmote(kind, guestId), kind, until: nowMs + ms });
+    },
+    setHints(hints) {
+      const keep = new Set(hints.map((h) => h.id));
+      for (const [id, h] of hintEls) {
+        if (!keep.has(id)) {
+          h.node.remove();
+          hintEls.delete(id);
+        }
+      }
+      for (const h of hints) {
+        const cur = hintEls.get(h.id);
+        if (cur) {
+          cur.hint = h;
+          continue;
+        }
+        const node = el('div', `mp-hint${opts.reduced() ? '' : ' mp-hint-pulse'}`, '<i></i>');
+        root.appendChild(node);
+        hintEls.set(h.id, { node, hint: h });
+      }
+    },
+    setSign(text, world) {
+      if (!text || !world) {
+        signEl?.remove();
+        signEl = null;
+        signWorld = null;
+        return;
+      }
+      if (!signEl) {
+        signEl = el('div', 'mp-sign');
+        root.appendChild(signEl);
+      }
+      signEl.textContent = text;
+      signWorld = world;
+    },
+    update(nowMs) {
+      const { fading, removed } = queue.tick(nowMs);
+      for (const id of fading) bubbleEls.get(id)?.classList.add('mp-fade');
+      for (const id of removed) {
+        bubbleEls.get(id)?.remove();
+        bubbleEls.delete(id);
+      }
+      // bubbles: above the head, pushed up when they would overlap another one
+      const placed: Array<{ x: number; y: number }> = [];
+      for (const b of queue.all) {
+        const node = bubbleEls.get(b.spec.id);
+        if (!node) continue;
+        const a = opts.anchorOf(b.spec.anchor);
+        const p = a ? opts.project(a) : null;
+        if (!p) {
+          place(node, null);
+          continue;
+        }
+        let y = p.y - 34;
+        for (const q of placed) if (Math.abs(q.x - p.x) < 150 && Math.abs(q.y - y) < 36) y = q.y - 38;
+        placed.push({ x: p.x, y });
+        place(node, { x: p.x, y }, 0, 0);
+        if (b.spec.aimAt) {
+          const t = opts.anchorOf(b.spec.aimAt);
+          const tp = t ? opts.project(t) : null;
+          node.dataset.tail = tp ? (tp.x < p.x - 20 ? 'left' : tp.x > p.x + 20 ? 'right' : 'center') : 'center';
+        }
+      }
+      for (const [id, w] of waitEls) {
+        const a = opts.anchorOf(id);
+        place(w.node, a ? opts.project(a) : null, 0, -6);
+      }
+      for (const [id, r] of reactionEls) {
+        if (nowMs >= r.until) {
+          r.node.remove();
+          reactionEls.delete(id);
+          continue;
+        }
+        const a = opts.anchorOf(id);
+        place(r.node, a ? opts.project(a) : null, 0, -6);
+      }
+      for (const { node, hint } of hintEls.values()) place(node, opts.project(hint.world));
+      if (signEl && signWorld) place(signEl, opts.project(signWorld), 0, -10);
+    },
+    clear() {
+      for (const n of bubbleEls.values()) n.remove();
+      bubbleEls.clear();
+      for (const w of waitEls.values()) w.node.remove();
+      waitEls.clear();
+      for (const r of reactionEls.values()) r.node.remove();
+      reactionEls.clear();
+      for (const h of hintEls.values()) h.node.remove();
+      hintEls.clear();
+      queue.clear();
+      signEl?.remove();
+      signEl = null;
+      signWorld = null;
+    },
+    get visibleBubbleCount() {
+      return queue.visible.length;
+    },
+    dispose() {
+      root.remove();
+      bubbleEls.clear();
+      waitEls.clear();
+      reactionEls.clear();
+      hintEls.clear();
+      queue.clear();
+    },
+  };
+}
+
+export { BUBBLE_FADE_MS, EMOTE_POP_MS };

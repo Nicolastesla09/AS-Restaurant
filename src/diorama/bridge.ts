@@ -3,7 +3,7 @@
 // and events. The bridge keeps the last two snapshots, blends between them and exposes events once.
 // The bridge never reads the sim's RNG and never calls Math.random: visuals use src/diorama/visualRng.ts.
 import type { WorkerIn, WorkerOut } from '../sim/worker.ts';
-import type { SimCommand, SimEvent, SimInputs, SimSnapshot } from '../sim/types.ts';
+import type { SimCommand, SimEvent, SimInputs, SimReport, SimSnapshot } from '../sim/types.ts';
 import type { SimContent } from '../sim/engine.ts';
 
 /** A frame longer than this (tab switch, breakpoint) is treated as this long so game time never jumps. */
@@ -85,6 +85,8 @@ export interface SimBridge {
   drainEvents(): SimEvent[];
   onEvents(fn: (events: SimEvent[]) => void): () => void;
   onSnapshot(fn: (snapshot: SimSnapshot) => void): () => void;
+  /** Asks the worker for the report of this session so far. */
+  requestReport(): Promise<SimReport>;
   readonly paused: boolean;
   readonly ready: boolean;
   readonly error: string | null;
@@ -104,6 +106,7 @@ export function createBridge(options: BridgeOptions = {}): SimBridge {
   let error: string | null = null;
   let disposed = false;
   let speed = 15;
+  let reportWaiters: Array<(r: SimReport) => void> = [];
 
   worker.onmessage = (e) => {
     if (disposed) return;
@@ -124,8 +127,12 @@ export function createBridge(options: BridgeOptions = {}): SimBridge {
       case 'error':
         error = m.message;
         break;
-      case 'report':
+      case 'report': {
+        const waiters = reportWaiters;
+        reportWaiters = [];
+        for (const w of waiters) w(m.report);
         break;
+      }
     }
   };
 
@@ -157,6 +164,12 @@ export function createBridge(options: BridgeOptions = {}): SimBridge {
       if (vis?.hidden) return; // paused while the tab is hidden: game time does not run
       const dt = clampDt(realDtMs);
       if (dt > 0) worker.postMessage({ type: 'advance', realDtMs: dt });
+    },
+    requestReport() {
+      return new Promise<SimReport>((resolve) => {
+        reportWaiters.push(resolve);
+        worker.postMessage({ type: 'report' });
+      });
     },
     sample: (wallMs) => buffer.sample(wallMs ?? now()),
     get latest() {

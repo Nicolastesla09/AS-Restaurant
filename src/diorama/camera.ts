@@ -185,6 +185,11 @@ export interface CameraRig {
   focusOn(x: number, z: number, minZoom?: number): void;
   /** Ground-plane half extents of the current view (metres). */
   viewHalfExtents(): { x: number; z: number };
+  /** Slowly eases to a preset (the golden-hour wide shot). Any manual camera input cancels it. Returns false when unknown. */
+  easeToPreset(name: PresetName, durationMs: number): boolean;
+  /** Advances an ease; returns true while one is running (the renderer must redraw). */
+  tick(dtMs: number): boolean;
+  readonly easing: boolean;
 }
 
 export function createCameraRig(spots: SpotsFile, paths: PathsFile, sceneBounds: Rect, onChange: () => void): CameraRig {
@@ -222,10 +227,36 @@ export function createCameraRig(spots: SpotsFile, paths: PathsFile, sceneBounds:
     onChange();
   };
 
+  let ease: { from: { zoom: number; x: number; z: number }; to: { zoom: number; x: number; z: number }; t: number; dur: number } | null = null;
+  const cancelEase = () => {
+    ease = null;
+  };
+
   const rig: CameraRig = {
     camera,
     get zoom() {
       return zoom;
+    },
+    get easing() {
+      return ease !== null;
+    },
+    easeToPreset(name, durationMs) {
+      const fit = fitFor(name);
+      if (!fit) return false;
+      ease = { from: { zoom, x: target.x, z: target.z }, to: { zoom: clampZoom(baseHalfH / fit.halfH), x: fit.x, z: fit.z }, t: 0, dur: Math.max(1, durationMs) };
+      return true;
+    },
+    tick(dtMs) {
+      if (!ease) return false;
+      ease.t = Math.min(ease.dur, ease.t + dtMs);
+      const k = ease.t / ease.dur;
+      const e = k * k * (3 - 2 * k);
+      zoom = ease.from.zoom + (ease.to.zoom - ease.from.zoom) * e;
+      target.x = ease.from.x + (ease.to.x - ease.from.x) * e;
+      target.z = ease.from.z + (ease.to.z - ease.from.z) * e;
+      if (ease.t >= ease.dur) ease = null;
+      apply();
+      return true;
     },
     target,
     setViewport(w, h) {
@@ -243,6 +274,7 @@ export function createCameraRig(spots: SpotsFile, paths: PathsFile, sceneBounds:
       apply();
     },
     setZoom(z) {
+      cancelEase();
       zoom = clampZoom(z);
       apply();
     },
@@ -250,18 +282,21 @@ export function createCameraRig(spots: SpotsFile, paths: PathsFile, sceneBounds:
       rig.setZoom(zoom * f);
     },
     panByPixels(dx, dy) {
+      cancelEase();
       const halfH = baseHalfH / zoom;
       target.x -= (dx * 2 * halfH * aspect) / width;
       target.z -= (dy * 2 * halfH) / height / s;
       apply();
     },
     panByView(fx, fy) {
+      cancelEase();
       const halfH = baseHalfH / zoom;
       target.x += fx * 2 * halfH * aspect;
       target.z -= (fy * 2 * halfH) / s;
       apply();
     },
     setPreset(name) {
+      cancelEase();
       const fit = fitFor(name);
       if (!fit) return false;
       zoom = clampZoom(baseHalfH / fit.halfH);
@@ -271,6 +306,7 @@ export function createCameraRig(spots: SpotsFile, paths: PathsFile, sceneBounds:
       return true;
     },
     focusOn(x, z, minZoom) {
+      cancelEase();
       if (minZoom !== undefined && zoom < minZoom) zoom = clampZoom(minZoom);
       target.x = x;
       target.z = z;

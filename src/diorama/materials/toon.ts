@@ -49,8 +49,12 @@ export interface ToonFactory {
   readonly gradientMap: DataTexture;
   /** Shared replacement for a glTF material (by name). `vertexColors` selects the baked-AO variant. */
   materialFor(source: Material, vertexColors: boolean): Material;
-  /** Day (0) to night (1): scales the emissive glow of lights and the neon sign. */
+  /** Day (0) to night (1): scales the glow of street lights, string lights and vehicle lamps, and boosts the shop lights. */
   setNight(amount: number): void;
+  /** Shop lights (awning, sign, window glow and the OPEN neon): off (0) to lit (1), set by Mở cửa. */
+  setShopLights(amount: number): void;
+  /** Gives a mesh its own glow material that follows setShopLights (instead of the shared night glow). */
+  shopGlowMaterial(): Material;
   /** Independent copy with its own opacity, used by the cutaway nodes. */
   fadeCopy(material: Material): Material;
   /** Names of glTF materials that were not recognised (they fall back to a plain toon material). */
@@ -80,6 +84,17 @@ export function createToonFactory(): ToonFactory {
   const glowBase = new Color(PALETTE.lantern);
   const glowMaterials: MeshBasicMaterial[] = [];
   const neonMaterials: MeshBasicMaterial[] = [];
+  const shopGlow = new Set<MeshBasicMaterial>();
+  let night = 0;
+  let shop = 1;
+  let lightsDriven = false;
+  /** Glow follows the day/night and shop-light state once either has been set; before that the original lit look stays. */
+  const applyGlow = () => {
+    if (!lightsDriven) return;
+    for (const m of glowMaterials) m.color.copy(glowBase).multiplyScalar(0.28 + 1.5 * night);
+    for (const m of shopGlow) m.color.copy(glowBase).multiplyScalar(0.16 + (0.7 + 0.9 * night) * shop);
+    for (const m of neonMaterials) m.color.setScalar(0.2 + 0.8 * Math.min(1, shop * (0.7 + 0.3 * night)));
+  };
 
   function make(source: Material, vertexColors: boolean): Material {
     const name = source.name;
@@ -159,13 +174,25 @@ export function createToonFactory(): ToonFactory {
       return m;
     },
     setNight(amount) {
-      const a = Math.min(1, Math.max(0, amount));
-      for (const m of glowMaterials) m.color.copy(glowBase).multiplyScalar(0.85 + 0.9 * a);
-      for (const m of neonMaterials) m.color.setScalar(0.55 + 0.45 * a);
+      night = Math.min(1, Math.max(0, amount));
+      lightsDriven = true;
+      applyGlow();
+    },
+    setShopLights(amount) {
+      shop = Math.min(1, Math.max(0, amount));
+      lightsDriven = true;
+      applyGlow();
+    },
+    shopGlowMaterial() {
+      const m = new MeshBasicMaterial({ color: glowBase.clone().multiplyScalar(0.85) });
+      shopGlow.add(m);
+      owned.add(m);
+      return m;
     },
     fadeCopy(material) {
       const copy = material.clone();
       copy.transparent = true;
+      if (shopGlow.has(material as MeshBasicMaterial)) shopGlow.add(copy as MeshBasicMaterial);
       owned.add(copy);
       return copy;
     },
@@ -179,6 +206,7 @@ export function createToonFactory(): ToonFactory {
       cache.clear();
       glowMaterials.length = 0;
       neonMaterials.length = 0;
+      shopGlow.clear();
       gradientMap.dispose();
     },
   };

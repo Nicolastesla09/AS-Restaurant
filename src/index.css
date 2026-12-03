@@ -72,3 +72,111 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* ---- Mini Phoenix overlay: bubbles, emotes, tap hints (aria-hidden; mirrored in the activity log) ---- */
+.mp-overlay {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+}
+.mp-overlay > * {
+  position: absolute;
+  left: 0;
+  top: 0;
+  will-change: transform;
+}
+.mp-bubble {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 190px;
+  padding: 4px 9px 4px 6px;
+  border-radius: 12px;
+  background: #fff4de; /* Cream on Night ink: 13:1 contrast */
+  color: #2b2440;
+  border: 1.5px solid #2b2440;
+  font-size: 12px;
+  line-height: 1.25;
+  font-weight: 600;
+  margin-left: 0;
+  translate: -50% -100%;
+  transition: opacity 0.35s;
+}
+.mp-bubble[data-kind='compliment'] {
+  background: #2b2440; /* the reverse pairing: Cream on Night ink */
+  color: #fff4de;
+  border-color: #ffd27a;
+}
+.mp-bubble[data-kind='story'] {
+  background: #ffd27a;
+}
+.mp-bubble-icon svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+}
+.mp-bubble-tail {
+  position: absolute;
+  bottom: -6px;
+  left: 50%;
+  width: 9px;
+  height: 9px;
+  background: inherit;
+  border-right: 1.5px solid;
+  border-bottom: 1.5px solid;
+  border-color: inherit;
+  transform: translateX(-50%) rotate(45deg);
+}
+.mp-bubble[data-tail='left'] .mp-bubble-tail { left: 18%; }
+.mp-bubble[data-tail='right'] .mp-bubble-tail { left: 82%; }
+.mp-bubble.mp-fade { opacity: 0; }
+.mp-emote {
+  translate: -50% -100%;
+  width: 26px;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: #fff4de;
+  border: 1.5px solid #2b2440;
+}
+.mp-emote svg { width: 18px; height: 18px; }
+.mp-sign {
+  translate: -50% -100%;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: #b23a1a;
+  color: #fff4de;
+  border: 2px solid #2b2440;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.mp-hint {
+  translate: -50% -50%;
+  width: 40px;
+  height: 40px;
+}
+.mp-hint i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  border: 3px solid #ffd27a;
+  box-shadow: 0 0 0 2px #2b2440, 0 0 10px #ffd27a;
+}
+.mp-hint-pulse i { animation: mp-pulse 1.4s ease-in-out infinite; }
+@keyframes mp-pulse {
+  0%, 100% { transform: scale(0.85); opacity: 0.85; }
+  50% { transform: scale(1.15); opacity: 1; }
+}
+/* pop 0 -> 1.2 -> 1.0 in 250 ms; with reduced motion the class is never added, so the icon appears without scaling */
+.mp-pop { animation: mp-pop 0.25s ease-out; }
+@keyframes mp-pop {
+  0% { scale: 0; }
+  70% { scale: 1.2; }
+  100% { scale: 1; }
+}

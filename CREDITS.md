@@ -8,3 +8,4 @@ Every third-party asset must be listed here (name, author, URL, license) before 
 
 | Name | Author | URL | License |
 | --- | --- | --- | --- |
+| suncalc (npm, v1.9) | Vladimir Agafonkin | https://github.com/mourner/suncalc | BSD-2-Clause |

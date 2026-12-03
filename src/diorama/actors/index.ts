@@ -9,7 +9,7 @@ import { PALETTE } from '../materials/toon.ts';
 import type { QualitySettings } from '../quality.ts';
 import { createVisualRng, type VisualRng } from '../visualRng.ts';
 import { createArcPath, DEFAULT_CAR, joinPoints, laneTargets, stepCar, subPath, type ArcPath, type CarKin, type LaneCar, type P3 } from './arcPath.ts';
-import { loadCharacterKit, type CharacterKit } from './character.ts';
+import { ACTOR_SCALE, loadCharacterKit, type CharacterKit } from './character.ts';
 import { createNav, createStraightNav, type Nav } from './crowd.ts';
 import type { CharacterLook } from './palette.ts';
 import { counterQueuePlacement, guestClip, guestFace, guestTarget, indexSnapshot, spotPlacement, staffPlacement, type Placement } from './slots.ts';
@@ -68,6 +68,14 @@ export interface ActorSystem {
   /** Ground position of a guest, car or staff id, or null. */
   locate(id: string): { x: number; z: number } | null;
   highlight(id: string | null): void;
+  /** World point just above the head of a guest, driver or staff member (for bubbles and emotes), or null. */
+  headOf(id: string): { x: number; y: number; z: number } | null;
+  /** Plays a clip on Anh or Son (the story uses it for the lid lift); `face` is shown for a few seconds. */
+  staffPlay(id: StaffId, clip: string, face?: 'smile' | 'big_smile'): boolean;
+  /** Anh and Son meet at the window and high-five (a perfect rehearsal). */
+  highFive(): void;
+  /** Switches to another sim session (rehearsal or story): clears guests, cars and staff state, then follows the new bridge. */
+  setBridge(bridge: SimBridge): void;
   setQuality(q: QualitySettings): void;
   setReduced(reduced: boolean): void;
   stats(): ActorStats;
@@ -113,6 +121,10 @@ interface LaneCarActor {
 const DRIVER_DROP_M = 0.85;
 const DRIVER_SIDE_M = 0.22;
 
+/** Head heights above the feet for bubbles and emotes: standing and seated characters at ACTOR_SCALE. */
+const STANDING_HEAD_M = 1.2 * ACTOR_SCALE + 0.15;
+const SEATED_HEAD_M = 0.82 * ACTOR_SCALE + 0.15;
+
 const hashId = (id: string) => {
   let h = 0;
   for (let i = 0; i < id.length; i++) h = (Math.imul(h, 31) + id.charCodeAt(i)) | 0;
@@ -120,7 +132,8 @@ const hashId = (id: string) => {
 };
 
 export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
-  const { scene3d, bridge, seed, baseUrl } = opts;
+  const { scene3d, seed, baseUrl } = opts;
+  let bridge = opts.bridge;
   let quality = opts.quality;
   let reduced = opts.reduced;
   const rng: VisualRng = createVisualRng(seed);
@@ -175,6 +188,9 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
   let firstSnapshot = true;
   let untilPasser = rng.range(2, 6);
   let dirty = true;
+  /** Seconds during which a staff member's walk goal is held (a wave before leaving for a break, the high-five). */
+  const staffHold = new Map<StaffId, number>([['anh', 0], ['son', 0]]);
+  let highFiveLeft = 0;
 
   const modelNames = [...new Set(fleet.models.map((m) => m.model))];
   const traffic: Traffic = createTraffic(
@@ -268,7 +284,17 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
       case 'table_bussed':
         staff.get('son')?.char.play('wipe_table');
         break;
+      case 'staff_break_started':
+        // wave, then walk off at the next snapshot
+        staff.get(e.staff)?.char.play('wave');
+        staffHold.set(e.staff, 1.1);
+        break;
       case 'compliment': {
+        const anh = staff.get('anh');
+        if (anh) {
+          anh.char.play('bow');
+          anh.char.setFace('smile', 3);
+        }
         const a = guests.get(e.guestId);
         a?.walker.char.setFace('big_smile', 3);
         a?.walker.char.play('laugh');
@@ -307,6 +333,7 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
     // staff
     for (const id of ['anh', 'son'] as const) {
       const w = staff.get(id)!;
+      if ((staffHold.get(id) ?? 0) > 0 || highFiveLeft > 0) continue;
       const slot = snap.staffAt[id];
       const place = staffPlacement(spots, slot);
       const key = `${place.x.toFixed(2)},${place.z.toFixed(2)}`;
@@ -534,6 +561,20 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
       const latest = bridge.latest;
       snapshot = latest;
       for (const e of bridge.drainEvents()) handleEvent(e);
+      for (const id of ['anh', 'son'] as const) {
+        const left = staffHold.get(id) ?? 0;
+        if (left > 0) {
+          staffHold.set(id, Math.max(0, left - dt));
+          if (left - dt <= 0) applied = null; // re-apply the latest snapshot so the walk starts
+        }
+      }
+      if (highFiveLeft > 0) {
+        highFiveLeft -= dt;
+        if (highFiveLeft <= 0) {
+          for (const w of staff.values()) w.slotKey = '';
+          applied = null;
+        }
+      }
       if (latest && latest !== applied) {
         applied = latest;
         applySnapshot(latest);
@@ -556,6 +597,73 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
       return changed;
     },
     locate,
+    headOf(id) {
+      const g = guests.get(id);
+      if (g) {
+        const seated = g.goalKey.startsWith('seat:');
+        return { x: g.walker.x, y: g.walker.y + (seated ? SEATED_HEAD_M : STANDING_HEAD_M), z: g.walker.z };
+      }
+      const car = cars.get(id) ?? [...cars.values()].find((x) => x.guestId === id);
+      if (car?.driver) return { x: car.driver.x, y: car.driver.y + SEATED_HEAD_M + 0.1, z: car.driver.z };
+      const s = staff.get(id as StaffId);
+      return s ? { x: s.x, y: s.y + STANDING_HEAD_M, z: s.z } : null;
+    },
+    staffPlay(id, clip, face) {
+      const w = staff.get(id);
+      if (!w) return false;
+      const ok = w.char.play(clip);
+      if (face) w.char.setFace(face, 3);
+      dirty = true;
+      return ok;
+    },
+    highFive() {
+      const a = staff.get('anh');
+      const s = staff.get('son');
+      if (!a || !s) return;
+      const home = staffPlacement(spots, 'SPOT_window');
+      // Anh walks over beside Son; both face each other and play high_five together
+      const meet = { ...home, x: home.x - 1.3 };
+      highFiveLeft = 4;
+      a.setGoal({ ...meet, yaw: Math.PI / 2 }, 'idle');
+      s.setGoal({ ...home, yaw: -Math.PI / 2 }, 'idle');
+      a.slotKey = 'highfive';
+      s.slotKey = 'highfive';
+      a.onArrive = () => {
+        a.onArrive = null;
+        a.char.play('high_five');
+        s.char.play('high_five');
+        a.char.setFace('big_smile', 3);
+        s.char.setFace('big_smile', 3);
+      };
+      dirty = true;
+    },
+    setBridge(next) {
+      bridge = next;
+      for (const g of guests.values()) {
+        g.walker.dispose();
+        g.walker.char.dispose();
+      }
+      guests.clear();
+      for (const c of cars.values()) {
+        c.driver?.char.dispose();
+        c.inst.release();
+      }
+      cars.clear();
+      for (const b of balkers) b.inst.release();
+      balkers.length = 0;
+      mood.clear();
+      snapshot = null;
+      applied = null;
+      firstSnapshot = true;
+      staffHold.set('anh', 0);
+      staffHold.set('son', 0);
+      highFiveLeft = 0;
+      for (const [id, w] of staff) {
+        w.slotKey = '';
+        staffStep.set(id, null);
+      }
+      dirty = true;
+    },
     highlight(id) {
       highlighted = id;
       ring.visible = false;
