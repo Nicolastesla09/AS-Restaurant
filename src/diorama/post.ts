@@ -1,0 +1,143 @@
+// Post-processing (plan 2.2, 9.1, 9.4; spec/tasks/M8.md step 1) with pmndrs/postprocessing and N8AO.
+// One EffectComposer is created once; the quality tier only switches passes on or off and changes their settings,
+// so the renderer is never recreated. Chain: RenderPass, N8AO (Medium/High), bloom (night emissives only), tilt-shift
+// (High, off in reduced motion), vignette plus a gentle warm grade, SMAA. The Low tier skips the composer entirely.
+import { BlendFunction, BloomEffect, Effect, EffectComposer, EffectPass, KernelSize, RenderPass, SMAAEffect, SMAAPreset, TiltShiftEffect, VignetteEffect } from 'postprocessing';
+import { N8AOPostPass } from 'n8ao';
+import { HalfFloatType, Uniform, type Camera, type Scene, type WebGLRenderer } from 'three';
+import type { QualitySettings } from './quality.ts';
+
+/** What runs for a tier, the night amount and the motion preference. Pure, so it is unit-tested. */
+export interface PostPlan {
+  /** False on the Low tier: the scene is drawn straight to the screen. */
+  enabled: boolean;
+  ao: 'off' | 'low' | 'medium';
+  bloom: boolean;
+  /** Bloom strength follows the night amount (zero by day). */
+  bloomIntensity: number;
+  tiltShift: boolean;
+  smaa: boolean;
+  grade: boolean;
+}
+
+/** Night amount below this switches the bloom pass off completely (it costs a mip chain). */
+export const BLOOM_MIN_NIGHT = 0.04;
+
+export function postPlan(q: Pick<QualitySettings, 'tier' | 'ao' | 'bloomAtNight' | 'tiltShift'>, night: number, reducedMotion: boolean): PostPlan {
+  const enabled = q.tier !== 'low';
+  const n = Math.min(1, Math.max(0, night));
+  const bloom = enabled && q.bloomAtNight && n >= BLOOM_MIN_NIGHT;
+  return {
+    enabled,
+    ao: enabled ? q.ao : 'off',
+    bloom,
+    bloomIntensity: bloom ? 0.5 + 1.4 * n : 0,
+    tiltShift: enabled && q.tiltShift && !reducedMotion,
+    smaa: enabled,
+    grade: enabled,
+  };
+}
+
+const GRADE_FRAGMENT = /* glsl */ `
+uniform float warmth;
+uniform float saturation;
+uniform vec3 shadowTint;
+void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
+  vec3 c = inputColor.rgb;
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  c = mix(vec3(l), c, saturation);
+  c *= vec3(1.0 + warmth, 1.0 + warmth * 0.35, 1.0 - warmth * 0.8);
+  c = mix(c, shadowTint, (1.0 - smoothstep(0.0, 0.18, l)) * 0.10);
+  outputColor = vec4(c, inputColor.a);
+}
+`;
+
+/** Slightly saturated, slightly warm, shadows lifted toward the plan's Night ink (plan 2.2 "slightly saturated colors"). */
+class WarmGradeEffect extends Effect {
+  constructor() {
+    super('WarmGradeEffect', GRADE_FRAGMENT, {
+      blendFunction: BlendFunction.NORMAL,
+      uniforms: new Map<string, Uniform>([
+        ['warmth', new Uniform(0.045)],
+        ['saturation', new Uniform(1.1)],
+        ['shadowTint', new Uniform([0.024, 0.017, 0.05])],
+      ]),
+    });
+  }
+}
+
+export interface Post {
+  readonly plan: PostPlan;
+  /** True while the composer draws the frame (otherwise the caller renders directly). */
+  readonly enabled: boolean;
+  /** Re-applies tier, night amount and motion preference. Cheap: only toggles passes and a few numbers. */
+  apply(q: QualitySettings, night: number, reducedMotion: boolean): void;
+  setSize(width: number, height: number): void;
+  render(dtSeconds: number): void;
+  dispose(): void;
+}
+
+export function createPost(renderer: WebGLRenderer, scene: Scene, camera: Camera, width: number, height: number): Post {
+  const composer = new EffectComposer(renderer, { frameBufferType: HalfFloatType, multisampling: 0 });
+  const renderPass = new RenderPass(scene, camera);
+  const ao = new N8AOPostPass(scene, camera, width, height);
+  ao.configuration.gammaCorrection = false; // the effect passes after it convert to the output colour space
+  ao.configuration.aoRadius = 1.4;
+  ao.configuration.distanceFalloff = 1.0;
+  ao.configuration.intensity = 2.6;
+  ao.configuration.color.set('#2B2440'); // Night ink: occlusion tints toward the plan palette instead of grey
+  const bloom = new BloomEffect({ luminanceThreshold: 1.05, luminanceSmoothing: 0.25, mipmapBlur: true, intensity: 1, radius: 0.7, levels: 6 });
+  const tilt = new TiltShiftEffect({ offset: 0, rotation: 0, focusArea: 0.8, feather: 0.3, kernelSize: KernelSize.SMALL, resolutionScale: 0.5 });
+  const vignette = new VignetteEffect({ offset: 0.38, darkness: 0.42 });
+  const grade = new WarmGradeEffect();
+  const bloomPass = new EffectPass(camera, bloom);
+  const tiltPass = new EffectPass(camera, tilt);
+  const gradePass = new EffectPass(camera, grade, vignette);
+  const smaaPass = new EffectPass(camera, new SMAAEffect({ preset: SMAAPreset.MEDIUM }));
+  composer.addPass(renderPass);
+  composer.addPass(ao);
+  composer.addPass(bloomPass);
+  composer.addPass(tiltPass);
+  composer.addPass(gradePass);
+  composer.addPass(smaaPass);
+  composer.setSize(width, height, false);
+
+  let plan: PostPlan = postPlan({ tier: 'low', ao: 'off', bloomAtNight: false, tiltShift: false }, 0, false);
+  let aoMode: 'off' | 'low' | 'medium' = 'off';
+  const apply: Post['apply'] = (q, night, reducedMotion) => {
+    plan = postPlan(q, night, reducedMotion);
+    ao.enabled = plan.ao !== 'off';
+    if (plan.ao !== aoMode && plan.ao !== 'off') {
+      aoMode = plan.ao;
+      // Medium tier: low sample count at half resolution; High tier: the Medium preset at full resolution
+      ao.setQualityMode(plan.ao === 'low' ? 'Low' : 'Medium');
+      ao.configuration.halfRes = plan.ao === 'low';
+    }
+    bloomPass.enabled = plan.bloom;
+    bloom.intensity = plan.bloomIntensity;
+    tiltPass.enabled = plan.tiltShift;
+    smaaPass.enabled = plan.smaa;
+    gradePass.enabled = plan.grade;
+  };
+  apply({ tier: 'low', ao: 'off', bloomAtNight: false, tiltShift: false } as QualitySettings, 0, false);
+
+  return {
+    get plan() {
+      return plan;
+    },
+    get enabled() {
+      return plan.enabled;
+    },
+    apply,
+    setSize(w, h) {
+      composer.setSize(w, h, false);
+    },
+    render(dt) {
+      composer.render(dt);
+    },
+    dispose() {
+      composer.dispose();
+      ao.dispose();
+    },
+  };
+}

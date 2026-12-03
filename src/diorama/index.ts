@@ -20,6 +20,7 @@ import { createBridge, type SimBridge } from './bridge.ts';
 import { createDirector, type ComplimentInfo, type Director, type SessionKind } from './director.ts';
 import type { BubbleSpec } from './feedback/bubbles.ts';
 import { createFeedbackLayer, type FeedbackLayer, type ScreenPoint, type TapHint, type WorldPoint } from './feedback/layer.ts';
+import { createPost, type Post } from './post.ts';
 import { createQuality, type QualityController, type QualitySettings, type QualityTier } from './quality.ts';
 import { attachControls, CAMERA_PITCH_DEG, CAMERA_YAW_DEG, createCameraRig, presetBounds, type CameraRig, type PresetName } from './camera.ts';
 import { createCutaway, cutawayOpacityForZoom, type Cutaway } from './cutaway.ts';
@@ -135,6 +136,7 @@ export interface MiniPhoenix {
     /** Overrides the sky with a Phoenix local second of the day (null goes back to the game clock). */
     setSkyTime(localSec: number | null): void;
     fx: ShopFx | null;
+    post: Post | null;
     /** Runs the actors forward by `sec` real seconds without drawing (screenshots in a slow headless browser). */
     advanceActors(sec: number): void;
     snapToWalkable(x: number, z: number): { x: number; z: number } | null;
@@ -188,6 +190,19 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
   let sky: Sky | null = null;
   let lastTs = 0;
   let fps = 0;
+  let post: Post | null = null;
+  let nightAmount = 0;
+  const applyPost = () => post?.apply(quality.settings, nightAmount, reduced);
+  /** Draws a frame: through the post-processing chain on Medium/High, straight to the screen on Low. */
+  const frameInfo = { calls: 0, triangles: 0 };
+  renderer.info.autoReset = false; // one reset per frame, so the counters cover every pass of the chain
+  const renderFrame = (dtMs: number) => {
+    renderer.info.reset();
+    if (post?.enabled && rig) post.render(Math.max(0, dtMs) / 1000);
+    else if (rig) renderer.render(scene, rig.camera);
+    frameInfo.calls = renderer.info.render.calls;
+    frameInfo.triangles = renderer.info.render.triangles;
+  };
   const applyQuality = (q: QualitySettings) => {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.maxPixelRatio));
     if (sun.shadow.mapSize.x !== q.shadowMapSize) {
@@ -196,6 +211,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       sun.shadow.map = null;
     }
     actors?.setQuality(q);
+    post?.apply(q, nightAmount, reduced);
     resize();
     options.onQuality?.(q);
   };
@@ -204,6 +220,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     reduced = reducedQuery?.matches ?? false;
     actors?.setReduced(reduced);
     fx?.setReduced(reduced);
+    applyPost();
     requestRender();
   };
   reducedQuery?.addEventListener?.('change', onReducedChange);
@@ -283,14 +300,14 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       if (moved || fxMoved || eased || needsDraw) {
         needsDraw = false;
         cutaway?.setOpacity(cutawayOpacityForZoom(rig.zoom, reduced));
-        renderer.render(scene, rig.camera);
+        renderFrame(dt);
         feedback?.update(now);
       }
       frame = requestAnimationFrame(draw);
       return;
     }
     cutaway?.setOpacity(cutawayOpacityForZoom(rig.zoom, reduced));
-    renderer.render(scene, rig.camera);
+    renderFrame(16);
   };
   const requestRender = () => {
     needsDraw = true;
@@ -302,6 +319,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     const width = Math.max(1, container.clientWidth);
     const height = Math.max(1, container.clientHeight);
     renderer.setSize(width, height, false);
+    post?.setSize(width, height);
     rig?.setViewport(width, height);
     requestRender();
   };
@@ -392,7 +410,14 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       lon: sceneConfig.lon,
       rotationDeg: sceneConfig.rotation_deg,
       date: baseDate,
-      onLights: (amount) => scene3d.factory.setNight(amount),
+      onLights: (amount) => {
+        scene3d.factory.setNight(amount);
+        actors?.setNight(amount);
+        if (Math.abs(amount - nightAmount) > 0.01) {
+          nightAmount = amount;
+          applyPost();
+        }
+      },
     });
     scene3d.factory.setShopLights(spec.open ? 1 : 0);
     updateSky(true);
@@ -433,6 +458,8 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       sun.shadow.camera.near = 10;
       sun.shadow.camera.far = 500;
       sun.shadow.camera.updateProjectionMatrix();
+      post = createPost(renderer, scene, rig.camera, Math.max(1, container.clientWidth), Math.max(1, container.clientHeight));
+      applyPost();
       resize();
       rig.setPreset('center');
       detachControls = attachControls(canvas, rig);
@@ -560,8 +587,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     },
     stats() {
       if (!actors) return null;
-      const info = renderer.info.render;
-      return { ...actors.stats(), drawCalls: info.calls, triangles: info.triangles, fps: Math.round(fps) };
+      return { ...actors.stats(), drawCalls: frameInfo.calls, triangles: frameInfo.triangles, fps: Math.round(fps) };
     },
     get debug() {
       return {
@@ -576,6 +602,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
           requestRender();
         },
         fx,
+        post,
         snapToWalkable: (x: number, z: number) => actors?.snapToWalkable(x, z) ?? null,
         advanceActors: (sec: number) => {
           for (let i = 0; i < Math.round(sec * 10); i++) actors?.update(100, performance.now());
@@ -587,6 +614,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     dispose() {
       if (disposed) return;
       disposed = true;
+      post?.dispose();
       reducedQuery?.removeEventListener?.('change', onReducedChange);
       actors?.dispose();
       fx?.dispose();

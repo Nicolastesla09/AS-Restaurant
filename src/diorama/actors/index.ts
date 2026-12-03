@@ -81,6 +81,8 @@ export interface ActorSystem {
   setBridge(bridge: SimBridge): void;
   setQuality(q: QualitySettings): void;
   setReduced(reduced: boolean): void;
+  /** Night amount 0..1 (head and tail lamp glow). */
+  setNight(amount: number): void;
   stats(): ActorStats;
   dispose(): void;
 }
@@ -702,6 +704,10 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
     },
     setReduced(r) {
       reduced = r;
+      dirty = true;
+    },
+    setNight(amount) {
+      fleet.setNight(amount);
       dirty = true;
     },
     stats() {

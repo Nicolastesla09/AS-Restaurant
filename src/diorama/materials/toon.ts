@@ -91,8 +91,8 @@ export function createToonFactory(): ToonFactory {
   /** Glow follows the day/night and shop-light state once either has been set; before that the original lit look stays. */
   const applyGlow = () => {
     if (!lightsDriven) return;
-    for (const m of glowMaterials) m.color.copy(glowBase).multiplyScalar(0.28 + 1.5 * night);
-    for (const m of shopGlow) m.color.copy(glowBase).multiplyScalar(0.16 + (0.7 + 0.9 * night) * shop);
+    for (const m of glowMaterials) m.color.copy(glowBase).multiplyScalar(0.28 + 2.6 * night);
+    for (const m of shopGlow) m.color.copy(glowBase).multiplyScalar(0.16 + (0.7 + 1.9 * night) * shop);
     for (const m of neonMaterials) m.color.setScalar(0.2 + 0.8 * Math.min(1, shop * (0.7 + 0.3 * night)));
   };
 

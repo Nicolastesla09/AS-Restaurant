@@ -2,10 +2,30 @@
 
 ## Map data
 - OpenStreetMap — © OpenStreetMap contributors (ODbL). https://www.openstreetmap.org/copyright
+  The corner's street layout comes from OpenStreetMap data (`tools/osm/`). The building layout inside the lot (restaurant, patio, lane) is hand-authored by the project; no Google Maps, Google 3D Tiles or Street View content is used anywhere.
 
-## Third-party assets
+## Art and sound made for this project
+All 3D models in `public/models/` (corner, restaurant, characters, animations, props, vehicles) and the face atlas are original work built by the scripts in `tools/blender/`. All sound is synthesised at run time with the Web Audio API (`src/services/soundService.ts`): street bed, sizzle, lid clink, phin drip, bell, car engine and door, and a short pentatonic music loop. There are no downloaded audio or art files.
+
+## Third-party software and fonts
 Every third-party asset must be listed here (name, author, URL, license) before it is committed.
 
 | Name | Author | URL | License |
 | --- | --- | --- | --- |
 | suncalc (npm, v1.9) | Vladimir Agafonkin | https://github.com/mourner/suncalc | BSD-2-Clause |
+| three.js | mrdoob and contributors | https://github.com/mrdoob/three.js | MIT |
+| postprocessing (pmndrs) | Raoul van Rüschen and contributors | https://github.com/pmndrs/postprocessing | Zlib |
+| N8AO (screen-space ambient occlusion) | Nate Zhang (N8python) | https://github.com/N8python/n8ao | ISC |
+| three-mesh-bvh | Garrett Johnson | https://github.com/gkjohnson/three-mesh-bvh | MIT |
+| recast-navigation-js and @recast-navigation/three | Isaac Mason | https://github.com/isaac-mason/recast-navigation-js | MIT |
+| Recast and Detour | Mikko Mononen | https://github.com/recastnavigation/recastnavigation | Zlib |
+| meshoptimizer (decoder bundled with three.js) | Arseny Kapoulkine | https://github.com/zeux/meshoptimizer | MIT |
+| React and React DOM | Meta Platforms | https://react.dev | MIT |
+| lucide-react (icons) | Lucide contributors | https://lucide.dev | ISC |
+| qrcode.react | Paul O'Shannessy | https://github.com/zpao/qrcode.react | ISC |
+| Tailwind CSS | Tailwind Labs | https://tailwindcss.com | MIT |
+| Vite | Evan You and contributors | https://vite.dev | MIT |
+| Playwright Test (dev only) | Microsoft | https://playwright.dev | Apache-2.0 |
+| glTF-Transform (dev only) | Don McCurdy | https://gltf-transform.dev | MIT |
+| Fraunces (font, Google Fonts) | Undercase Type | https://fonts.google.com/specimen/Fraunces | SIL OFL 1.1 |
+| Plus Jakarta Sans (font, Google Fonts) | Tokotype | https://fonts.google.com/specimen/Plus+Jakarta+Sans | SIL OFL 1.1 |

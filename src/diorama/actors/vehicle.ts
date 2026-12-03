@@ -1,8 +1,10 @@
 // Vehicles: vehicles.glb models drawn through BatchedMesh (one draw call per material for the whole fleet, plan 8.5),
 // with spinning wheels, head lamps and brake lights. Models face -Z; a path heading `yaw` (forward = +Z) is turned by pi.
 import {
+  AdditiveBlending,
   BatchedMesh,
   BufferGeometry,
+  CanvasTexture,
   Color,
   Float32BufferAttribute,
   Group,
@@ -10,7 +12,9 @@ import {
   Mesh,
   MeshBasicMaterial,
   Object3D,
+  PlaneGeometry,
   Quaternion,
+  SRGBColorSpace,
   Sphere,
   Vector3,
   type Material,
@@ -83,6 +87,30 @@ function floatGeometry(src: BufferGeometry, bake: Matrix4): BufferGeometry {
   if (src.index) g.setIndex(Array.from(src.index.array as ArrayLike<number>));
   return g;
 }
+
+/** Soft radial falloff used by the lamp glows (additive, night only). */
+function radialGlowTexture(): CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d')!;
+  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.35, 'rgba(255,255,255,0.55)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 64, 64);
+  const tex = new CanvasTexture(c);
+  tex.colorSpace = SRGBColorSpace;
+  return tex;
+}
+
+/** Head lamp pool: how far ahead of the nose the light lands and its size, as multiples of the car width. */
+const POOL_AHEAD = 1.7;
+const POOL_W = 1.9;
+const POOL_L = 4.2;
+/** Strength of the head lamp pool and the tail glow at full night (additive). */
+const HEAD_GLOW = 1.5;
+const TAIL_GLOW = 0.85;
 
 export async function loadFleet(baseUrl: string, factory: ToonFactory, opts: { maxVehicles?: number } = {}): Promise<Fleet> {
   const maxVehicles = opts.maxVehicles ?? 40;
@@ -174,6 +202,26 @@ export async function loadFleet(baseUrl: string, factory: ToonFactory, opts: { m
   const brakeOffBatch = mkBatch(mats.brakeOff!, maxVehicles, total.vertices, total.indices, false);
   const brakeOnBatch = mkBatch(brakeOn, maxVehicles, total.vertices, total.indices, false);
 
+  // ---- night glow: a soft additive pool of light ahead of the head lamps and a red glow behind the tail lamps. They are flat
+  // quads on the ground (the camera looks down), one draw call each, and are hidden by day.
+  const glowTex = radialGlowTexture();
+  const poolMat = new MeshBasicMaterial({ map: glowTex, color: new Color(PALETTE.lantern), blending: AdditiveBlending, transparent: true, depthWrite: false, opacity: 0 });
+  const tailMat = new MeshBasicMaterial({ map: glowTex, color: new Color('#FF4A2A'), blending: AdditiveBlending, transparent: true, depthWrite: false, opacity: 0 });
+  const quad = new PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  const poolBatch = mkBatch(poolMat, maxVehicles * 3, 4, 6, false);
+  const tailGlowBatch = mkBatch(tailMat, maxVehicles, 4, 6, false);
+  const poolGeo = poolBatch.addGeometry(quad);
+  const tailGeo = tailGlowBatch.addGeometry(quad);
+  poolBatch.visible = false;
+  tailGlowBatch.visible = false;
+  poolBatch.renderOrder = 6;
+  tailGlowBatch.renderOrder = 6;
+  const lampPool = new Color(0.8, 0.8, 0.8);
+  const dim = new Color(0.55, 0.55, 0.55);
+  const full = new Color(1, 1, 1);
+  const glowM = new Matrix4();
+  const glowS = new Matrix4();
+
   for (const { info, parts } of prepared) {
     for (const p of parts) {
       switch (p.kind) {
@@ -213,6 +261,10 @@ export async function loadFleet(baseUrl: string, factory: ToonFactory, opts: { m
       head: glowBatch.addInstance(model.geo.head),
       tail: brakeOffBatch.addInstance(model.geo.tail),
       tailOn: brakeOnBatch.addInstance(model.geo.tailOn),
+      pool: poolBatch.addInstance(poolGeo),
+      lampL: poolBatch.addInstance(poolGeo),
+      lampR: poolBatch.addInstance(poolGeo),
+      tailGlow: tailGlowBatch.addInstance(tailGeo),
       wheels: Object.entries(model.geo.wheel).map(([tag, w]) => ({ tag: tag as WheelTag, id: atlasBatch.addInstance(w!.geo), pivot: w!.pivot })),
     };
     active++;
@@ -230,6 +282,22 @@ export async function loadFleet(baseUrl: string, factory: ToonFactory, opts: { m
         brakeOnBatch.setMatrixAt(ids.tailOn, root);
         brakeOffBatch.setVisibleAt(ids.tail, !braking);
         brakeOnBatch.setVisibleAt(ids.tailOn, braking);
+        // head pool ahead of the nose (models face -Z), tail glow behind the rear
+        glowS.makeScale(model.width * POOL_W, 1, POOL_L);
+        glowM.makeTranslation(0, 0.09, -(model.length / 2 + POOL_AHEAD)).multiply(glowS);
+        poolBatch.setMatrixAt(ids.pool, tmp.copy(root).multiply(glowM));
+        glowS.makeScale(model.width * 1.3, 1, 1.9);
+        glowM.makeTranslation(0, 0.09, model.length / 2 + 0.55).multiply(glowS);
+        tailGlowBatch.setMatrixAt(ids.tailGlow, tmp.copy(root).multiply(glowM));
+        tailGlowBatch.setColorAt(ids.tailGlow, braking ? full : dim);
+        poolBatch.setColorAt(ids.pool, lampPool);
+        // a bright halo on each head lamp, so the lamps read as lights from the top-down camera
+        glowS.makeScale(1.1, 1, 1.1);
+        for (const [id, side] of [[ids.lampL, -1], [ids.lampR, 1]] as const) {
+          glowM.makeTranslation(side * model.width * 0.32, 0.6, -(model.length / 2 - 0.15)).multiply(glowS);
+          poolBatch.setMatrixAt(id, tmp.copy(root).multiply(glowM));
+          poolBatch.setColorAt(id, full);
+        }
         for (const w of ids.wheels) {
           // wheels on the left and right of the car both roll forward: the same angle about the axle axis
           spinM.makeRotationX(-spin);
@@ -243,6 +311,10 @@ export async function loadFleet(baseUrl: string, factory: ToonFactory, opts: { m
         atlasBatch.setVisibleAt(ids.body, v);
         if (ids.glass >= 0) glassBatch.setVisibleAt(ids.glass, v);
         glowBatch.setVisibleAt(ids.head, v);
+        poolBatch.setVisibleAt(ids.pool, v);
+        poolBatch.setVisibleAt(ids.lampL, v);
+        poolBatch.setVisibleAt(ids.lampR, v);
+        tailGlowBatch.setVisibleAt(ids.tailGlow, v);
         if (!v) {
           brakeOffBatch.setVisibleAt(ids.tail, false);
           brakeOnBatch.setVisibleAt(ids.tailOn, false);
@@ -258,6 +330,10 @@ export async function loadFleet(baseUrl: string, factory: ToonFactory, opts: { m
         glowBatch.deleteInstance(ids.head);
         brakeOffBatch.deleteInstance(ids.tail);
         brakeOnBatch.deleteInstance(ids.tailOn);
+        poolBatch.deleteInstance(ids.pool);
+        poolBatch.deleteInstance(ids.lampL);
+        poolBatch.deleteInstance(ids.lampR);
+        tailGlowBatch.deleteInstance(ids.tailGlow);
         for (const w of ids.wheels) atlasBatch.deleteInstance(w.id);
         active--;
       },
@@ -269,13 +345,24 @@ export async function loadFleet(baseUrl: string, factory: ToonFactory, opts: { m
     models,
     modelsOf: (kind) => models.filter((m) => m.model === kind),
     acquire,
-    setNight: (amount) => factory.setNight(amount),
+    setNight: (amount) => {
+      factory.setNight(amount);
+      const on = amount > 0.03;
+      poolBatch.visible = on;
+      tailGlowBatch.visible = on;
+      poolMat.opacity = HEAD_GLOW * amount;
+      tailMat.opacity = TAIL_GLOW * amount;
+    },
     get active() {
       return active;
     },
     dispose() {
-      for (const b of [atlasBatch, glassBatch, glowBatch, brakeOffBatch, brakeOnBatch]) b.dispose();
+      for (const b of [atlasBatch, glassBatch, glowBatch, brakeOffBatch, brakeOnBatch, poolBatch, tailGlowBatch]) b.dispose();
       brakeOn.dispose();
+      poolMat.dispose();
+      tailMat.dispose();
+      glowTex.dispose();
+      quad.dispose();
       group.removeFromParent();
     },
   };
