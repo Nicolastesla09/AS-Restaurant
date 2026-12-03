@@ -41,6 +41,11 @@ export const STEP_CLIP: Record<string, string> = {
   finish: 'pour_coffee',
   pack: 'pack_bag',
   hand_off: 'hand_off',
+  take_order: 'take_payment',
+  seat: 'wave',
+  run: 'hand_off',
+  check_table: 'nod',
+  bus: 'wipe_table',
 };
 
 /** Which vehicle kinds suit which archetypes; others draw from the general mix. */
@@ -309,9 +314,23 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
     dirty = true;
     switch (e.type) {
       case 'step_started':
-        if (e.staff) staffStep.set(e.staff, clipFor(e));
+        if (e.staff) {
+          staffStep.set(e.staff, clipFor(e));
+          // food leaves the pass on a tray: the walk to the table is the carry walk
+          const w = staff.get(e.staff);
+          if (w) w.walkClip = e.step === 'run' ? 'walk_carry_tray' : 'walk';
+        }
         break;
       case 'step_finished':
+        if (e.step === 'run') for (const w of staff.values()) if (w.walkClip === 'walk_carry_tray') w.walkClip = 'walk';
+        break;
+      case 'guest_seated':
+        staff.get(holderOf('front'))?.char.play('wave');
+        guests.get(e.guestId)?.walker.char.play('nod');
+        break;
+      case 'table_checked':
+        (e.staff ? staff.get(e.staff) : staff.get(holderOf('front')))?.char.play('nod');
+        guests.get(e.guestId)?.walker.char.setFace('smile', 3);
         break;
       case 'lid_lifted':
         staff.get(holderOf('kitchen'))?.char.play('lift_lid');
@@ -457,7 +476,7 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
     };
     for (const g of snap.guests) {
       if (g.vehicleId) continue;
-      const t = guestTarget(g, spots, index);
+      const t = guestTarget(g, spots, index, paths);
       ensure(g.id, g, 0, t.placement, t.mode, false);
       if (t.mode === 'seat' && g.seatId && g.partySize > 1) {
         const m = /^(SEAT_T\d+_)(\d+)$/.exec(g.seatId);

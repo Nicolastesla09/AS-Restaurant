@@ -1,10 +1,10 @@
 // Director: turns sim events and snapshots into bubbles, emotes, shop effects and staff reactions (spec/tasks/M6.md steps 1-4, 6).
 // It only reads the sim; all randomness is the visual RNG, so nothing it draws can change the simulation.
 import type { DialogueContent, Lang, PostId, SimEvent, SimSnapshot, StaffId } from '../sim/types.ts';
-import { fillLine, fillTo, pickLine, type BubbleSpec } from './feedback/bubbles.ts';
+import { fillLine, fillTo, formatPrice, pickLine, type BubbleSpec } from './feedback/bubbles.ts';
 import { reactionEmote, REACTION_MS, showsWaitEmote, waitEmote } from './feedback/emotes.ts';
 import type { FeedbackLayer } from './feedback/layer.ts';
-import { dishNameFor } from './feedback/text.ts';
+import { dishNameFor, dishPriceFor } from './feedback/text.ts';
 import type { ShopFx } from './shopFx.ts';
 import type { VisualRng } from './visualRng.ts';
 
@@ -59,6 +59,12 @@ export function createDirector(o: DirectorOptions): Director {
   let wasRotating = false;
   let replyAt: { atMs: number; speaker: StaffId; lang: Lang } | null = null;
   const REPLY_DELAY_MS = 1600;
+  /** Lines that follow another a moment later (the cashier answers the order). Drained on every snapshot. */
+  let pending: { atMs: number; run(): void }[] = [];
+  const later = (ms: number, run: () => void) => {
+    if (o.reduced() || ms <= 0) run();
+    else pending.push({ atMs: o.nowMs() + ms, run });
+  };
   const BRB_SIGN = 'Quay lại ngay · Be right back';
 
   const say = (spec: Omit<BubbleSpec, 'id'>) => {
@@ -80,6 +86,7 @@ export function createDirector(o: DirectorOptions): Director {
       firstSnapshot = true;
       wasRotating = false;
       replyAt = null;
+      pending = [];
       holders.kitchen = 'anh';
       holders.front = 'son';
     },
@@ -106,15 +113,49 @@ export function createDirector(o: DirectorOptions): Director {
           case 'order_placed': {
             const g = guests.get(e.guestId);
             if (!g) break;
-            const line = pickLine(o.dialogue.lines, 'order', g.lang, o.rng.next());
+            const dish = dishNameFor(e.dishId, g.lang);
+            const trigger = g.channel === 'drive_thru' ? 'order_speaker' : 'order_counter';
+            const line = pickLine(o.dialogue.lines, trigger, g.lang, o.rng.next()) ?? pickLine(o.dialogue.lines, 'order', g.lang, o.rng.next());
             if (!line) break;
-            say({ anchor: e.guestId, text: fillLine(line.text, dishNameFor(e.dishId, g.lang)), lang: line.lang, kind: 'order', dishId: e.dishId, speaker: e.guestId });
+            say({ anchor: e.guestId, text: fillLine(line.text, dish), lang: line.lang, kind: 'order', dishId: e.dishId, speaker: e.guestId });
+            // the cashier repeats the order with the price; sometimes a guest corrects it; on foot, then asks how they pay
+            const price = dishPriceFor(e.dishId);
+            const confirm = pickLine(o.dialogue.lines, 'cashier_confirm', g.lang, o.rng.next());
+            const priceText = price === null ? '' : formatPrice(price);
+            const front = holders.front;
+            const guestId = e.guestId;
+            if (confirm) later(700, () => say({ anchor: front, text: fillLine(confirm.text, dish, priceText), lang: confirm.lang, kind: 'greet', speaker: front }));
+            if (o.rng.next() < 0.12) {
+              const fix = pickLine(o.dialogue.lines, 'order_correction', g.lang, o.rng.next());
+              if (fix) later(2400, () => say({ anchor: guestId, text: fillLine(fix.text, dish), lang: fix.lang, kind: 'order', speaker: guestId }));
+            } else if (g.channel !== 'drive_thru' && o.rng.next() < 0.5) {
+              const pay = pickLine(o.dialogue.lines, 'pay_prompt', g.lang, o.rng.next());
+              if (pay) later(2400, () => say({ anchor: front, text: pay.text, lang: pay.lang, kind: 'greet', speaker: front }));
+            }
+            break;
+          }
+          case 'guest_seated': {
+            const g = guests.get(e.guestId);
+            const line = g && pickLine(o.dialogue.lines, 'seat_offer', g.lang, o.rng.next());
+            if (line) say({ anchor: holders.front, text: line.text, lang: line.lang, kind: 'greet', speaker: holders.front });
+            break;
+          }
+          case 'table_checked': {
+            const g = guests.get(e.guestId);
+            if (!g) break;
+            const who = e.staff ?? holders.front;
+            const ask = pickLine(o.dialogue.lines, 'check_table', g.lang, o.rng.next());
+            if (ask) say({ anchor: who, text: ask.text, lang: ask.lang, kind: 'greet', speaker: who });
+            const reply = pickLine(o.dialogue.lines, 'check_reply', g.lang, o.rng.next());
+            const guestId = e.guestId;
+            if (reply) later(1800, () => say({ anchor: guestId, text: reply.text, lang: reply.lang, kind: 'farewell', speaker: guestId }));
             break;
           }
           case 'guest_acknowledged': {
             const g = guests.get(e.guestId);
             if (!g || !e.withinWindow) break;
-            const line = pickLine(o.dialogue.lines, 'greet_window', g.lang, o.rng.next());
+            const trigger = g.channel === 'drive_thru' ? 'greet_window' : 'greet_counter';
+            const line = pickLine(o.dialogue.lines, trigger, g.lang, o.rng.next()) ?? pickLine(o.dialogue.lines, 'greet_window', g.lang, o.rng.next());
             if (line) say({ anchor: holders.front, text: line.text, lang: line.lang, kind: 'greet', speaker: holders.front });
             break;
           }
@@ -126,7 +167,17 @@ export function createDirector(o: DirectorOptions): Director {
             break;
           case 'handed_off': {
             const g = guests.get(e.guestId);
-            if (!g || o.rng.next() < 0.5) break;
+            if (!g) break;
+            const who = e.staff ?? holders.front;
+            if (g.channel === 'dine_in') {
+              const line = pickLine(o.dialogue.lines, 'food_delivered', g.lang, o.rng.next());
+              if (line) say({ anchor: who, text: line.text, lang: line.lang, kind: 'greet', speaker: who });
+              break;
+            }
+            const price = dishPriceFor(g.dishId);
+            const pay = pickLine(o.dialogue.lines, 'window_pay', g.lang, o.rng.next());
+            if (pay) say({ anchor: who, text: fillLine(pay.text, dishNameFor(g.dishId, g.lang), price === null ? '' : formatPrice(price)), lang: pay.lang, kind: 'greet', speaker: who });
+            if (o.rng.next() < 0.5) break;
             const line = pickLine(o.dialogue.lines, 'farewell', g.lang, o.rng.next());
             if (line) say({ anchor: e.guestId, text: line.text, lang: line.lang, kind: 'farewell', speaker: e.guestId });
             break;
@@ -153,6 +204,12 @@ export function createDirector(o: DirectorOptions): Director {
       }
     },
     onSnapshot(snap) {
+      if (pending.length > 0) {
+        const now = o.nowMs();
+        const due = pending.filter((p) => p.atMs <= now);
+        pending = pending.filter((p) => p.atMs > now);
+        for (const p of due) p.run();
+      }
       if (firstSnapshot) {
         o.fx.setOpen(snap.open, false);
         firstSnapshot = false;

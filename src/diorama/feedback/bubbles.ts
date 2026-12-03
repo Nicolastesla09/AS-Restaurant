@@ -42,8 +42,14 @@ export function fillTo(text: string, name: string): string {
 }
 
 /** Replaces {dish} in a line with the dish name. */
-export function fillLine(text: string, dishName: string): string {
-  return text.replace(/\{dish\}/g, dishName);
+export function fillLine(text: string, dishName: string, price?: string): string {
+  const out = text.replace(/\{dish\}/g, dishName);
+  return price === undefined ? out : out.replace(/\{price\}/g, price);
+}
+
+/** A dish price as the guests say it: `$12.50`. */
+export function formatPrice(price: number): string {
+  return `$${price.toFixed(2)}`;
 }
 
 /**

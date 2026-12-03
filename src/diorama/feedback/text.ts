@@ -8,3 +8,8 @@ export function dishNameFor(dishId: string, lang: Lang): string {
   if (!item) return dishId;
   return lang === 'en' ? item.nameEn : item.nameVi;
 }
+
+export function dishPriceFor(dishId: string): number | null {
+  const item = MENU_ITEMS.find((m) => m.id === dishId);
+  return item ? item.price : null;
+}

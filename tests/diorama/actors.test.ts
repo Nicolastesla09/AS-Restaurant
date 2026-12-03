@@ -4,7 +4,7 @@ import test from 'node:test';
 import { clampDt, createBridge, MAX_ADVANCE_MS, SnapshotBuffer, type WorkerLike } from '../../src/diorama/bridge.ts';
 import { createVisualRng } from '../../src/diorama/visualRng.ts';
 import { createArcPath, DEFAULT_CAR, joinPoints, laneTargets, spacingOf, stepCar, type CarKin, type LaneCar } from '../../src/diorama/actors/arcPath.ts';
-import { counterQueuePlacement, guestClip, guestTarget, indexSnapshot, OFFSTAGE, patioWaitPlacement, spotPlacement, staffPlacement, COUNTER_SPACING } from '../../src/diorama/actors/slots.ts';
+import { counterQueuePlacement, guestClip, insideWaitPlacement, pickupWaitPlacement, queuePlacement, QUEUE_SPACING, guestTarget, indexSnapshot, OFFSTAGE, patioWaitPlacement, spotPlacement, staffPlacement, COUNTER_SPACING } from '../../src/diorama/actors/slots.ts';
 import { createQuality, HIGH_MS, MEDIUM_MS, QUALITY, tierForFrameTime } from '../../src/diorama/quality.ts';
 import type { PathsFile, SpotsFile } from '../../src/diorama/loaders.ts';
 import { createSim } from '../../src/sim/engine.ts';
@@ -22,6 +22,10 @@ function snap(now: number, extra: Partial<SimSnapshot> = {}): SimSnapshot {
     lane: [],
     cars: [],
     counter: [],
+    cashierQueue: [],
+    pickupWait: [],
+    waitingSeat: [],
+    tables: [],
     guests: [],
     seats: {},
     staffAt: { anh: 'SPOT_stove', son: 'SPOT_window' },
@@ -119,18 +123,25 @@ test('slot to world: staff, offstage, counter queue, patio, seats all come from 
   const p0 = patioWaitPlacement(spots, 0);
   const p7 = patioWaitPlacement(spots, 7);
   assert.notDeepEqual([p0.x, p0.z], [p7.x, p7.z]);
-  const g = (over: Partial<SnapshotGuest>): SnapshotGuest => ({ id: 'G1', archetype: 'cyclist', channel: 'walk_up', language: 'en', phase: 'waiting_order', patience: 1, vehicleId: null, seatId: null, partySize: 1, ...over });
-  const sn = snap(0, { counter: ['G1', 'G2'], guests: [g({}), g({ id: 'G2' }), g({ id: 'G3', channel: 'dine_in', phase: 'waiting_seat' })] });
+  const g = (over: Partial<SnapshotGuest>): SnapshotGuest => ({ id: 'G1', archetype: 'cyclist', channel: 'walk_up', language: 'en', phase: 'waiting_order', patience: 1, vehicleId: null, seatId: null, partySize: 1, area: null, tableId: null, ticketId: null, ...over });
+  const sn = snap(0, { counter: ['G1', 'G2'], cashierQueue: ['G1', 'G2'], pickupWait: ['G4'], waitingSeat: ['G5'], guests: [g({}), g({ id: 'G2' }), g({ id: 'G3', channel: 'dine_in', phase: 'arriving' }), g({ id: 'G4', phase: 'waiting_food' }), g({ id: 'G5', channel: 'dine_in', phase: 'waiting_seat' })] });
   const ix = indexSnapshot(sn);
-  assert.equal(guestTarget(sn.guests[0], spots, ix).mode, 'counter');
-  assert.equal(guestTarget(sn.guests[1], spots, ix).placement?.z, counterQueuePlacement(spots, 1).z);
-  assert.equal(guestTarget(sn.guests[2], spots, ix).mode, 'patio');
+  assert.equal(guestTarget(sn.guests[0], spots, ix, paths).mode, 'queue');
+  const q1 = guestTarget(sn.guests[1], spots, ix, paths).placement!;
+  assert.ok(Math.abs(Math.hypot(q1.x - q0.x, q1.z - q0.z) - QUEUE_SPACING) < 0.05, 'second guest stands 0.9 m along PATH_cashier_queue');
+  assert.deepEqual(queuePlacement(spots, null, 1), counterQueuePlacement(spots, 1), 'no path: straight line');
+  assert.equal(guestTarget(sn.guests[3], spots, ix, paths).mode, 'pickup');
+  assert.equal(guestTarget(sn.guests[4], spots, ix, paths).mode, 'wait_inside');
+  const pw = pickupWaitPlacement(spots, 0), iw = insideWaitPlacement(spots, 3);
+  assert.ok(Math.hypot(pw.x - spots.spots.SPOT_pickup_wait.pos[0], pw.z - spots.spots.SPOT_pickup_wait.pos[2]) < 1.5);
+  assert.ok(Math.hypot(iw.x - spots.spots.SPOT_wait_inside.pos[0], iw.z - spots.spots.SPOT_wait_inside.pos[2]) < 1.5);
+  assert.equal(guestTarget(sn.guests[2], spots, ix, paths).mode, 'patio');
   const seated = guestTarget(g({ seatId: 'SEAT_T1_1' }), spots, ix);
   assert.equal(seated.mode, 'seat');
   assert.equal(seated.placement?.x, spots.spots.SEAT_T1_1.pos[0]);
   assert.equal(guestTarget(g({ vehicleId: 'C1', channel: 'drive_thru' }), spots, ix).mode, 'car');
-  assert.equal(guestClip(g({ phase: 'ordering' }), 'counter'), 'talk');
-  assert.equal(guestClip(g({ phase: 'waiting_food', patience: 0.2 }), 'counter'), 'check_phone');
+  assert.equal(guestClip(g({ phase: 'ordering' }), 'queue'), 'talk');
+  assert.equal(guestClip(g({ phase: 'waiting_food', patience: 0.2 }), 'pickup'), 'check_phone');
   assert.equal(spotPlacement(spots, 'SPOT_nope'), null);
 });
 
