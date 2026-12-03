@@ -1,0 +1,81 @@
+"""Fail if a required node name is missing or duplicated (plan 8.3, M1 step 3).
+
+    python3 -I tools/blender/validate_names.py [FILE.blend]
+
+Without an argument it validates assets/build/corner_base.blend. export_all.py calls validate() on the live scene.
+The list of required names is tools/blender/required_names.json (shared with src/diorama/markers.ts).
+"""
+import json
+import re
+import sys
+from collections import Counter
+from pathlib import Path
+
+import bpy
+
+ROOT = Path(__file__).resolve().parents[2]
+REQ = json.loads((ROOT / 'tools' / 'blender' / 'required_names.json').read_text())
+EXPORT_COLLECTIONS = ('ENV', 'RESTAURANT', 'PROPS', 'MARKERS')
+
+
+def exported_objects():
+    out = []
+    for name in EXPORT_COLLECTIONS:
+        col = bpy.data.collections.get(name)
+        if col:
+            out.extend(col.objects)
+    return out
+
+
+def validate():
+    objs = exported_objects()
+    names = [o.name for o in objs]
+    present = set(names)
+    errors = []
+    for n, c in Counter(names).items():
+        if c > 1:
+            errors.append(f'duplicate name: {n} x{c}')
+    for n in names:
+        if re.search(r'\.\d{3}$', n):
+            errors.append(f'name collided with another object (Blender suffix): {n}')
+        if not n.startswith(tuple(REQ['prefixes'])):
+            errors.append(f'name without a plan 8.3 prefix: {n}')
+    for n in REQ['spots'] + REQ['paths'] + REQ['lights'] + REQ['nodes']:
+        if n not in present:
+            errors.append(f'missing required name: {n}')
+    for t in range(1, REQ['seats']['tables'] + 1):
+        seats = sorted(n for n in names if re.fullmatch(rf'SEAT_T{t}_\d+', n))
+        if len(seats) < REQ['seats']['minPerTable']:
+            errors.append(f'table {t} has {len(seats)} seats (need {REQ["seats"]["minPerTable"]}): {seats}')
+        for i, n in enumerate(seats, 1):
+            if n != f'SEAT_T{t}_{i}':
+                errors.append(f'seat numbering gap at table {t}: {seats}')
+                break
+    for p in REQ['lightPrefixes']:
+        if not any(n.startswith(p) for n in names):
+            errors.append(f'no node with prefix {p}')
+    # curves must be PATH_ and meshes must not be named PATH_
+    for o in objs:
+        if o.name.startswith('PATH_') and o.type != 'CURVE':
+            errors.append(f'{o.name} must be a curve')
+        if o.name.startswith(('SPOT_', 'SEAT_', 'LIGHT_')) and o.type not in ('EMPTY', 'MESH'):
+            errors.append(f'{o.name} must be an empty or a mesh')
+    return errors
+
+
+def main(argv):
+    if len(argv) > 1:
+        bpy.ops.wm.open_mainfile(filepath=argv[1])
+    else:
+        bpy.ops.wm.open_mainfile(filepath=str(ROOT / 'assets' / 'build' / 'corner_base.blend'))
+    errors = validate()
+    if errors:
+        print('[validate_names] FAILED')
+        for e in errors:
+            print('  -', e)
+        sys.exit(1)
+    print(f'[validate_names] OK: {len(exported_objects())} nodes, all required names present, none duplicated')
+
+
+if __name__ == '__main__':
+    main(sys.argv)

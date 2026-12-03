@@ -1,0 +1,310 @@
+"""Generate the colour atlas and the hand-painted sign atlas with Pillow (plan 2.2, M4 step 1).
+
+Outputs go to assets/build/textures/ (generated, gitignored):
+  palette.png  128 x 256 colour atlas, see palette.py
+  signs.png    1024 x 1024 hero-sign atlas (restaurant sign, flip sign faces, menus, neighbour signs)
+  neon.png     256 x 96 emissive "OPEN" neon
+All artwork is drawn here from primitives and the plan palette: no third-party images, no real brands.
+The restaurant sign is a *draft* of the Sonoran Saigon art; Son can drop in a replacement.
+"""
+import json
+import sys
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFont
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import palette as P  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[2]
+OUT = ROOT / 'assets' / 'build' / 'textures'
+
+SIGN_W = SIGN_H = 1024
+# name -> (x, y, w, h) in pixels, origin top-left
+SIGN_RECTS = {
+    'main': (0, 0, 512, 192),
+    'flip_closed': (512, 0, 256, 320),
+    'flip_open': (768, 0, 256, 320),
+    'laundromat': (0, 192, 384, 128),
+    'boba': (0, 320, 384, 128),
+    'tire': (0, 448, 384, 128),
+    'menuboard': (384, 320, 256, 384),
+    'chalkboard': (640, 320, 256, 384),
+    'wallmenu': (0, 576, 384, 256),
+    'calendar': (896, 320, 128, 160),
+    'brb': (384, 704, 256, 96),
+}
+
+FONT_DIRS = ['/usr/share/fonts/truetype/dejavu']
+
+
+def font(bold=True, size=32, serif=False):
+    name = ('DejaVuSerif' if serif else 'DejaVuSans') + ('-Bold' if bold else '') + '.ttf'
+    for d in FONT_DIRS:
+        p = Path(d) / name
+        if p.exists():
+            return ImageFont.truetype(str(p), size)
+    return ImageFont.load_default()
+
+
+def rgb(name, step=3):
+    return P.tint(name, step)
+
+
+def sign_uv_rect(name):
+    """(u0, v0, u1, v1) in Blender UV space (v up), inset by one pixel against bleeding."""
+    x, y, w, h = SIGN_RECTS[name]
+    return ((x + 1) / SIGN_W, 1 - (y + h - 1) / SIGN_H, (x + w - 1) / SIGN_W, 1 - (y + 1) / SIGN_H)
+
+
+def make_palette():
+    img = Image.new('RGB', (P.ATLAS_W, P.ATLAS_H), rgb('ink'))
+    d = ImageDraw.Draw(img)
+    for r, c, col in P.all_swatches():
+        d.rectangle([c * P.SWATCH_PX, r * P.SWATCH_PX, (c + 1) * P.SWATCH_PX - 1, (r + 1) * P.SWATCH_PX - 1], fill=col)
+    return img
+
+
+def centered_text(d, box, text, fnt, fill, dy=0):
+    x0, y0, x1, y1 = box
+    bb = d.textbbox((0, 0), text, font=fnt)
+    w, h = bb[2] - bb[0], bb[3] - bb[1]
+    d.text((x0 + (x1 - x0 - w) / 2 - bb[0], y0 + (y1 - y0 - h) / 2 - bb[1] + dy), text, font=fnt, fill=fill)
+
+
+def fit_font(d, text, max_w, size, bold=True, serif=False):
+    while size > 8:
+        f = font(bold, size, serif)
+        bb = d.textbbox((0, 0), text, font=f)
+        if bb[2] - bb[0] <= max_w:
+            return f
+        size -= 2
+    return font(bold, 8, serif)
+
+
+def draw_saguaro(d, cx, base, h, col, s=1.0):
+    w = max(2, int(h * 0.16))
+    d.rounded_rectangle([cx - w, base - h, cx + w, base], radius=w, fill=col)
+    arm = int(h * 0.35)
+    d.rounded_rectangle([cx - w - int(h * 0.3), base - int(h * 0.62), cx - w - int(h * 0.3) + w, base - int(h * 0.62) + arm], radius=w // 2 + 1, fill=col)
+    d.rectangle([cx - w - int(h * 0.3), base - int(h * 0.62) + arm - w, cx - w + 1, base - int(h * 0.62) + arm], fill=col)
+    d.rounded_rectangle([cx + w - 1 + int(h * 0.18), base - int(h * 0.74), cx + w + int(h * 0.18) + w - 1, base - int(h * 0.74) + arm], radius=w // 2 + 1, fill=col)
+    d.rectangle([cx + w - 1, base - int(h * 0.74) + arm - w, cx + w + int(h * 0.18) + w - 1, base - int(h * 0.74) + arm], fill=col)
+
+
+def draw_bowl(d, cx, cy, r, body, rim, steam=None):
+    d.pieslice([cx - r, cy - r, cx + r, cy + r], 0, 180, fill=body)
+    d.rounded_rectangle([cx - r - 3, cy - 5, cx + r + 3, cy + 4], radius=4, fill=rim)
+    if steam:
+        for k in (-1, 0, 1):
+            x = cx + k * r // 2
+            d.arc([x - 7, cy - r - 24, x + 7, cy - r - 4], 90, 270, fill=steam, width=4)
+
+
+def sign_main(sc=2):
+    w, h = SIGN_RECTS['main'][2] * sc, SIGN_RECTS['main'][3] * sc
+    img = Image.new('RGB', (w, h), rgb('red'))
+    d = ImageDraw.Draw(img)
+    b = 8 * sc
+    d.rounded_rectangle([b, b, w - b, h - b], radius=18 * sc, outline=rgb('cream', 5), width=4 * sc)
+    d.rounded_rectangle([b * 2, b * 2, w - b * 2, h - b * 2], radius=12 * sc, outline=rgb('jade'), width=3 * sc)
+    # Sonoran Saigon vignette on the left: sun, ridge, saguaro, bowl
+    cx, cy = 96 * sc, h // 2
+    d.ellipse([cx - 62 * sc, cy - 62 * sc, cx + 62 * sc, cy + 62 * sc], fill=rgb('dusk1'))
+    d.ellipse([cx - 62 * sc, cy - 62 * sc, cx + 62 * sc, cy + 62 * sc], outline=rgb('lantern'), width=3 * sc)
+    d.polygon([(cx - 62 * sc, cy + 30 * sc), (cx - 28 * sc, cy - 4 * sc), (cx - 2 * sc, cy + 20 * sc), (cx + 28 * sc, cy - 14 * sc), (cx + 62 * sc, cy + 30 * sc), (cx + 62 * sc, cy + 50 * sc), (cx - 62 * sc, cy + 50 * sc)], fill=rgb('dusk2'))
+    draw_saguaro(d, cx - 30 * sc, cy + 44 * sc, 54 * sc, rgb('sag'))
+    draw_bowl(d, cx + 26 * sc, cy + 46 * sc, 24 * sc, rgb('cream'), rgb('terra'), steam=rgb('cream', 6))
+    # Name
+    d.text((0, 0), '', font=font())
+    tx0 = 176 * sc
+    f = fit_font(d, 'AS restaurant', w - tx0 - 28 * sc, 74 * sc, True, True)
+    centered_text(d, (tx0, 22 * sc, w - 20 * sc, h - 56 * sc), 'AS restaurant', f, rgb('cream'))
+    f2 = fit_font(d, 'SONORAN SAIGON', w - tx0 - 60 * sc, 22 * sc, True)
+    centered_text(d, (tx0, h - 62 * sc, w - 20 * sc, h - 24 * sc), 'SONORAN SAIGON', f2, rgb('lantern'))
+    return img.resize(SIGN_RECTS['main'][2:], Image.LANCZOS)
+
+
+def sign_flip(closed, sc=2):
+    key = 'flip_closed' if closed else 'flip_open'
+    w, h = SIGN_RECTS[key][2] * sc, SIGN_RECTS[key][3] * sc
+    bg = rgb('ink') if closed else rgb('jade')
+    img = Image.new('RGB', (w, h), bg)
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle([10 * sc, 10 * sc, w - 10 * sc, h - 10 * sc], radius=22 * sc, outline=rgb('cream', 5), width=4 * sc)
+    text = 'Đóng cửa' if closed else 'Mở cửa'
+    f = fit_font(d, text, w - 50 * sc, 62 * sc)
+    centered_text(d, (0, 70 * sc, w, h - 90 * sc), text, f, rgb('cream'))
+    sub = 'CLOSED' if closed else 'WE ARE OPEN'
+    f2 = fit_font(d, sub, w - 70 * sc, 26 * sc)
+    centered_text(d, (0, h - 100 * sc, w, h - 40 * sc), sub, f2, rgb('lantern') if not closed else rgb('cream', 4))
+    cx = w // 2
+    if closed:
+        d.arc([cx - 30 * sc, 24 * sc, cx + 30 * sc, 84 * sc], 200, 340, fill=rgb('cream', 4), width=4 * sc)
+        d.ellipse([cx + 8 * sc, 30 * sc, cx + 28 * sc, 50 * sc], fill=rgb('cream', 4))
+    else:
+        d.ellipse([cx - 22 * sc, 28 * sc, cx + 22 * sc, 72 * sc], fill=rgb('lantern'))
+        for k in range(8):
+            import math
+            a = k * math.pi / 4
+            d.line([cx + math.cos(a) * 30 * sc, 50 * sc + math.sin(a) * 30 * sc, cx + math.cos(a) * 42 * sc, 50 * sc + math.sin(a) * 42 * sc], fill=rgb('lantern'), width=4 * sc)
+    return img.resize(SIGN_RECTS[key][2:], Image.LANCZOS)
+
+
+def sign_shop(key, text, bg, fg, sub=None, sc=2):
+    w, h = SIGN_RECTS[key][2] * sc, SIGN_RECTS[key][3] * sc
+    img = Image.new('RGB', (w, h), rgb(bg))
+    d = ImageDraw.Draw(img)
+    d.rectangle([6 * sc, 6 * sc, w - 6 * sc, h - 6 * sc], outline=rgb(fg, 5), width=3 * sc)
+    f = fit_font(d, text, w - 40 * sc, 62 * sc)
+    centered_text(d, (0, 0, w, h - (22 * sc if sub else 0)), text, f, rgb(fg))
+    if sub:
+        f2 = fit_font(d, sub, w - 60 * sc, 18 * sc, False)
+        centered_text(d, (0, h - 40 * sc, w, h - 8 * sc), sub, f2, rgb(fg, 5))
+    return img.resize(SIGN_RECTS[key][2:], Image.LANCZOS)
+
+
+def sign_menuboard(sc=2):
+    w, h = SIGN_RECTS['menuboard'][2] * sc, SIGN_RECTS['menuboard'][3] * sc
+    img = Image.new('RGB', (w, h), rgb('ink'))
+    d = ImageDraw.Draw(img)
+    d.rectangle([0, 0, w, 56 * sc], fill=rgb('red'))
+    f = fit_font(d, 'THỰC ĐƠN · MENU', w - 30 * sc, 30 * sc)
+    centered_text(d, (0, 0, w, 56 * sc), 'THỰC ĐƠN · MENU', f, rgb('cream'))
+    rows = ['Cơm niêu cháy giòn', 'Bánh mì thịt nướng', 'Bún thịt nướng', 'Gỏi cuốn', 'Chả giò', 'Cà phê sữa đá', 'Trà tắc mật ong']
+    y = 70 * sc
+    f = font(True, 23 * sc)
+    for i, t in enumerate(rows):
+        d.text((24 * sc, y), t, font=f, fill=rgb('cream') if i % 2 == 0 else rgb('lantern'))
+        d.ellipse([w - 40 * sc, y + 6 * sc, w - 24 * sc, y + 22 * sc], outline=rgb('jade', 5), width=2 * sc)
+        y += 38 * sc
+    f = fit_font(d, 'Mời quý khách chọn món', w - 40 * sc, 18 * sc, False)
+    centered_text(d, (0, h - 50 * sc, w, h - 8 * sc), 'Mời quý khách chọn món', f, rgb('cream', 5))
+    return img.resize(SIGN_RECTS['menuboard'][2:], Image.LANCZOS)
+
+
+def sign_chalkboard(sc=2):
+    w, h = SIGN_RECTS['chalkboard'][2] * sc, SIGN_RECTS['chalkboard'][3] * sc
+    img = Image.new('RGB', (w, h), rgb('ink', 2))
+    d = ImageDraw.Draw(img)
+    d.rectangle([8 * sc, 8 * sc, w - 8 * sc, h - 8 * sc], outline=rgb('cream', 5), width=2 * sc)
+    f = fit_font(d, 'Hôm nay · Today', w - 40 * sc, 34 * sc)
+    centered_text(d, (0, 24 * sc, w, 84 * sc), 'Hôm nay · Today', f, rgb('lantern'))
+    rows = ['Cơm niêu', 'Bánh mì', 'Gỏi cuốn', 'Cà phê sữa đá']
+    y = 110 * sc
+    for t in rows:
+        f = fit_font(d, t, w - 90 * sc, 28 * sc, False)
+        d.text((34 * sc, y), t, font=f, fill=rgb('cream', 6))
+        d.line([34 * sc, y + 38 * sc, w - 34 * sc, y + 38 * sc], fill=rgb('cream', 4), width=1 * sc)
+        y += 56 * sc
+    draw_bowl(d, w // 2, h - 40 * sc, 26 * sc, rgb('cream', 6), rgb('cream', 4), steam=rgb('cream', 5))
+    return img.resize(SIGN_RECTS['chalkboard'][2:], Image.LANCZOS)
+
+
+def sign_wallmenu(sc=2):
+    w, h = SIGN_RECTS['wallmenu'][2] * sc, SIGN_RECTS['wallmenu'][3] * sc
+    img = Image.new('RGB', (w, h), rgb('cream'))
+    d = ImageDraw.Draw(img)
+    d.rectangle([4 * sc, 4 * sc, w - 4 * sc, h - 4 * sc], outline=rgb('wood'), width=5 * sc)
+    f = fit_font(d, 'Thực đơn', w - 40 * sc, 34 * sc, True, True)
+    centered_text(d, (0, 10 * sc, w, 56 * sc), 'Thực đơn', f, rgb('red'))
+    pw = (w - 40 * sc) // 4
+    labels = ['Cơm niêu', 'Bánh mì', 'Gỏi cuốn', 'Cà phê']
+    for i, t in enumerate(labels):
+        x0 = 20 * sc + i * pw
+        d.rounded_rectangle([x0 + 4 * sc, 66 * sc, x0 + pw - 4 * sc, h - 20 * sc], radius=10 * sc, fill=rgb('adobe', 6), outline=rgb('terra', 5), width=2 * sc)
+        cx, cy = x0 + pw // 2, 66 * sc + (h - 86 * sc) // 2 - 12 * sc
+        if i == 0:  # claypot
+            d.pieslice([cx - 28 * sc, cy - 18 * sc, cx + 28 * sc, cy + 38 * sc], 0, 180, fill=rgb('terra', 2))
+            d.pieslice([cx - 26 * sc, cy - 36 * sc, cx + 26 * sc, cy + 8 * sc], 180, 360, fill=rgb('terra'))
+            d.ellipse([cx - 5 * sc, cy - 46 * sc, cx + 5 * sc, cy - 36 * sc], fill=rgb('ink', 3))
+            for k in (-1, 1):
+                d.arc([cx + k * 14 * sc - 6 * sc, cy - 70 * sc, cx + k * 14 * sc + 6 * sc, cy - 48 * sc], 90, 270, fill=rgb('ink', 5), width=3 * sc)
+        elif i == 1:  # banh mi
+            d.rounded_rectangle([cx - 36 * sc, cy - 10 * sc, cx + 36 * sc, cy + 22 * sc], radius=16 * sc, fill=rgb('adobe', 2))
+            d.rectangle([cx - 30 * sc, cy + 2 * sc, cx + 30 * sc, cy + 10 * sc], fill=rgb('sag'))
+            d.rectangle([cx - 26 * sc, cy + 8 * sc, cx + 26 * sc, cy + 14 * sc], fill=rgb('red', 5))
+        elif i == 2:  # rolls
+            for k, dy in ((-1, -8), (1, 14)):
+                d.rounded_rectangle([cx - 34 * sc, cy + dy * sc, cx + 34 * sc, cy + (dy + 22) * sc], radius=11 * sc, fill=rgb('cream', 6), outline=rgb('jade', 5), width=2 * sc)
+                d.ellipse([cx - 22 * sc, cy + (dy + 6) * sc, cx - 12 * sc, cy + (dy + 16) * sc], fill=rgb('red', 5))
+                d.ellipse([cx + 8 * sc, cy + (dy + 6) * sc, cx + 18 * sc, cy + (dy + 16) * sc], fill=rgb('sag', 5))
+        else:  # phin coffee
+            d.rectangle([cx - 20 * sc, cy + 8 * sc, cx + 20 * sc, cy + 46 * sc], fill=rgb('cream', 6), outline=rgb('ink', 5), width=2 * sc)
+            d.rectangle([cx - 18 * sc, cy + 24 * sc, cx + 18 * sc, cy + 44 * sc], fill=rgb('wood'))
+            d.rectangle([cx - 24 * sc, cy - 6 * sc, cx + 24 * sc, cy + 8 * sc], fill=rgb('ink', 4))
+            d.rectangle([cx - 4 * sc, cy - 16 * sc, cx + 4 * sc, cy - 6 * sc], fill=rgb('ink', 3))
+        f = fit_font(d, t, pw - 14 * sc, 20 * sc)
+        centered_text(d, (x0, h - 62 * sc, x0 + pw, h - 24 * sc), t, f, rgb('ink'))
+    return img.resize(SIGN_RECTS['wallmenu'][2:], Image.LANCZOS)
+
+
+def sign_calendar(sc=2):
+    w, h = SIGN_RECTS['calendar'][2] * sc, SIGN_RECTS['calendar'][3] * sc
+    img = Image.new('RGB', (w, h), rgb('cream'))
+    d = ImageDraw.Draw(img)
+    d.rectangle([0, 0, w, 40 * sc], fill=rgb('red'))
+    f = fit_font(d, 'Tháng 9', w - 20 * sc, 24 * sc)
+    centered_text(d, (0, 0, w, 40 * sc), 'Tháng 9', f, rgb('cream'))
+    cw, ch = (w - 16 * sc) // 7, (h - 60 * sc) // 5
+    for r in range(5):
+        for c in range(7):
+            x, y = 8 * sc + c * cw, 48 * sc + r * ch
+            d.rectangle([x + 2 * sc, y + 2 * sc, x + cw - 2 * sc, y + ch - 2 * sc], fill=rgb('adobe', 6) if (r + c) % 3 else rgb('adobe', 5))
+    d.ellipse([8 * sc + 2 * cw + 4 * sc, 48 * sc + 2 * ch + 4 * sc, 8 * sc + 3 * cw - 4 * sc, 48 * sc + 3 * ch - 4 * sc], outline=rgb('red'), width=2 * sc)
+    return img.resize(SIGN_RECTS['calendar'][2:], Image.LANCZOS)
+
+
+def sign_brb(sc=2):
+    w, h = SIGN_RECTS['brb'][2] * sc, SIGN_RECTS['brb'][3] * sc
+    img = Image.new('RGB', (w, h), rgb('jade', 1))
+    d = ImageDraw.Draw(img)
+    f = fit_font(d, 'Quay lại ngay', w - 30 * sc, 36 * sc)
+    centered_text(d, (0, 4 * sc, w, h // 2 + 10 * sc), 'Quay lại ngay', f, rgb('cream'))
+    f2 = fit_font(d, 'Be right back', w - 60 * sc, 22 * sc, False)
+    centered_text(d, (0, h // 2 + 8 * sc, w, h), 'Be right back', f2, rgb('lantern'))
+    return img.resize(SIGN_RECTS['brb'][2:], Image.LANCZOS)
+
+
+def make_signs():
+    atlas = Image.new('RGB', (SIGN_W, SIGN_H), rgb('cream', 6))
+    parts = {
+        'main': sign_main(),
+        'flip_closed': sign_flip(True),
+        'flip_open': sign_flip(False),
+        'laundromat': sign_shop('laundromat', 'Laundromat', 'jade', 'cream', 'Giặt ủi · Wash & fold'),
+        'boba': sign_shop('boba', 'Boba', 'dusk2', 'lantern', 'Trà sữa · Tea bar'),
+        'tire': sign_shop('tire', 'Tire & Lube', 'ink', 'lantern', 'Open daily'),
+        'menuboard': sign_menuboard(),
+        'chalkboard': sign_chalkboard(),
+        'wallmenu': sign_wallmenu(),
+        'calendar': sign_calendar(),
+        'brb': sign_brb(),
+    }
+    for k, im in parts.items():
+        x, y, w, h = SIGN_RECTS[k]
+        atlas.paste(im, (x, y))
+    return atlas
+
+
+def make_neon(sc=2):
+    w, h = 256 * sc, 96 * sc
+    img = Image.new('RGB', (w, h), (0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle([6 * sc, 6 * sc, w - 6 * sc, h - 6 * sc], radius=24 * sc, outline=rgb('red', 5), width=5 * sc)
+    f = fit_font(d, 'OPEN', w - 70 * sc, 64 * sc)
+    centered_text(d, (0, 0, w, h), 'OPEN', f, rgb('lantern'))
+    return img.resize((256, 96), Image.LANCZOS)
+
+
+def generate():
+    OUT.mkdir(parents=True, exist_ok=True)
+    make_palette().save(OUT / 'palette.png')
+    make_signs().save(OUT / 'signs.png')
+    make_neon().save(OUT / 'neon.png')
+    (OUT / 'signs.json').write_text(json.dumps({k: list(v) for k, v in SIGN_RECTS.items()}, indent=1))
+    return OUT
+
+
+if __name__ == '__main__':
+    print('textures written to', generate())

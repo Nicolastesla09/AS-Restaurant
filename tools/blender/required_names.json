@@ -1,0 +1,17 @@
+{
+  "_comment": "Names the app and the validators depend on (plan 8.3, spec/tasks/M1.md step 3, M4 steps 3-9). Single source of truth for tools/blender/validate_names.py and src/diorama/markers.ts.",
+  "spots": [
+    "SPOT_window", "SPOT_order_point", "SPOT_menuboard", "SPOT_counter", "SPOT_burner_1", "SPOT_burner_2", "SPOT_grill",
+    "SPOT_banhmi_board", "SPOT_rolls", "SPOT_drinks", "SPOT_pack", "SPOT_mailbox", "SPOT_carnation", "SPOT_sign",
+    "SPOT_ticket_001", "SPOT_offstage_staff", "SPOT_spawn_walk_E", "SPOT_spawn_walk_W"
+  ],
+  "seats": { "tables": 6, "minPerTable": 2 },
+  "paths": ["PATH_lane", "PATH_street_E", "PATH_street_W", "PATH_side_N", "PATH_patio_run"],
+  "lights": ["LIGHT_neon"],
+  "lightPrefixes": ["LIGHT_awning_", "LIGHT_string_"],
+  "nodes": [
+    "NAV_walkable", "SM_roof_cutaway", "SM_frontwall_cutaway", "SM_lid_1", "SM_lid_2", "SM_flipsign", "SM_sign_main",
+    "SM_neon_open", "SM_photo_frame", "SM_kitchen_stations", "SM_restaurant_body", "SM_ground"
+  ],
+  "prefixes": ["SM_", "SK_", "COL_", "NAV_", "SPOT_", "SEAT_", "PATH_", "LIGHT_"]
+}

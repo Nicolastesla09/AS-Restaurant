@@ -9,7 +9,9 @@
     "lint": "oxlint",
     "test": "node --test --experimental-strip-types \"tests/**/*.test.ts\"",
     "test:coverage": "node --test --experimental-strip-types --experimental-test-coverage --test-coverage-include=src/sim/scheduler.ts --test-coverage-include=src/sim/lane.ts --test-coverage-lines=90 \"tests/**/*.test.ts\"",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "assets:build": "python3 -I tools/blender/export_all.py && bash tools/gltf/optimize.sh && node tools/gltf/report.mjs",
+    "assets:validate": "python3 -I tools/blender/validate_names.py"
   },
   "dependencies": {
     "@types/three": "0.187.0",
@@ -20,6 +22,7 @@
     "three": "0.187.0"
   },
   "devDependencies": {
+    "@gltf-transform/cli": "^4.5.1",
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",

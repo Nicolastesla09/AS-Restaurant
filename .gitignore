@@ -26,3 +26,8 @@ dist-ssr
 # Private gift letter (never commit)
 src/story/giftLetter.local.json
 src/story/private/
+
+# Generated asset builds (tools/blender/export_all.py); optimized copies live in public/models/
+assets/build/
+__pycache__/
+*.pyc

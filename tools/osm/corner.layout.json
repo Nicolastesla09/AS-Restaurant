@@ -1,0 +1,469 @@
+{
+  "_comment": "Hand-authored, stylized Phoenix corner (plan 3.4). NOT OpenStreetMap data and NOT derived from any map product: it is an invented, plausible layout used until Son runs tools/osm/fetch_overpass.py and commits corner.osm.json. Metres, X east, Y north, origin = the restaurant lot reference point. tools/blender/build_corner.py prefers corner.osm.json when it exists.",
+  "version": 1,
+  "name": "Mini Phoenix stylized corner (layout fallback)",
+  "slab": {
+    "min": [-68, -70],
+    "max": [64, 60]
+  },
+  "streets": {
+    "sidewalk": 4,
+    "main": {
+      "name": "Main Street",
+      "axis": "EW",
+      "center": -40,
+      "width": 18,
+      "median": 5,
+      "rail": true,
+      "span": [-68, 64]
+    },
+    "side": {
+      "name": "Side Street",
+      "axis": "NS",
+      "center": -44,
+      "width": 10,
+      "span": [-70, 60]
+    }
+  },
+  "lot": {
+    "parcel": {
+      "min": [-35, -27],
+      "max": [34, 50]
+    },
+    "restaurant": {
+      "min": [-12, 8],
+      "max": [8, 17],
+      "wall_h": 3.4,
+      "parapet": 0.6,
+      "wall_t": 0.45,
+      "floor_z": 0.12
+    },
+    "door": {
+      "x": 0.5,
+      "w": 2.6
+    },
+    "walkup": {
+      "x0": 3.2,
+      "x1": 7.2
+    },
+    "window": {
+      "y": 12.2,
+      "w": 2.8
+    },
+    "back_door": {
+      "x": -9,
+      "w": 1.6
+    },
+    "stations": {
+      "_comment": "Left to right along the north wall (plan 3.5). x = station centre, w = width.",
+      "burner_1": {
+        "x": -9.6,
+        "w": 2.4
+      },
+      "burner_2": {
+        "x": -7.1,
+        "w": 2.4
+      },
+      "grill": {
+        "x": -4.3,
+        "w": 2.8
+      },
+      "banhmi_board": {
+        "x": -1.2,
+        "w": 3.2
+      },
+      "rolls": {
+        "x": 1.9,
+        "w": 2.8
+      },
+      "drinks": {
+        "x": 4.6,
+        "w": 2.4
+      },
+      "pack": {
+        "x": 6.4,
+        "w": 1.6
+      }
+    },
+    "staff_y": 14.2,
+    "patio": {
+      "min": [-23, -11],
+      "max": [7, 5.5],
+      "tables": [
+        {
+          "id": 1,
+          "pos": [-19, 1.5],
+          "seats": 2
+        },
+        {
+          "id": 2,
+          "pos": [-12, 1.5],
+          "seats": 4
+        },
+        {
+          "id": 3,
+          "pos": [-5, 1.5],
+          "seats": 2
+        },
+        {
+          "id": 4,
+          "pos": [-19, -5.5],
+          "seats": 4
+        },
+        {
+          "id": 5,
+          "pos": [-12, -5.5],
+          "seats": 2
+        },
+        {
+          "id": 6,
+          "pos": [-5, -5.5],
+          "seats": 4
+        }
+      ],
+      "sail": [
+        [-22, -1.5, 3.3],
+        [-9.5, -1.5, 3.0],
+        [-9.5, -9.5, 2.6],
+        [-22, -9.5, 2.9]
+      ],
+      "mist_y": -10.2
+    },
+    "front_path": {
+      "x": 0.5,
+      "w": 2.2
+    },
+    "lane": {
+      "width": 4.2,
+      "corner_radius": 6,
+      "pts": [
+        [34, -34.25],
+        [11.5, -34.25],
+        [11.5, 26],
+        [-41.5, 26],
+        [-41.5, 60]
+      ],
+      "order_y": 1.0,
+      "window_y": 12.2
+    },
+    "menuboard": {
+      "pos": [8.7, 0.9]
+    },
+    "parking": {
+      "x0": -33,
+      "y0": -24.5,
+      "stall_w": 2.8,
+      "stall_d": 5.5,
+      "count": 6,
+      "parked": {
+        "2": "sedan",
+        "5": "stationwagon"
+      }
+    },
+    "stop": {
+      "pos": [-11, -29.0]
+    },
+    "mailbox": {
+      "pos": [3.4, -18.5]
+    },
+    "street_furniture": {
+      "hydrant": [5.2, -27.6],
+      "newspaper_box": [-3.4, -27.8],
+      "bike_rack": [-16.5, 7.2],
+      "bench": [-8, -26.6],
+      "trash": [9.2, -26.8],
+      "streetlights": [
+        [-20, -27.3],
+        [18, -27.3],
+        [-37, -10],
+        [-37, 22]
+      ],
+      "traffic_light": [-34.6, -30.6]
+    },
+    "bougainvillea_pots": [
+      [-22.4, 5.0],
+      [-22.4, -10.4],
+      [6.6, -10.4],
+      [-1.8, 4.9]
+    ]
+  },
+  "neighbors": [
+    {
+      "id": "A",
+      "footprint": [
+        [-33, 5],
+        [-20, 5],
+        [-20, 12],
+        [-18.5, 12],
+        [-18.5, 19],
+        [-33, 19]
+      ],
+      "height": 3.2,
+      "sign": "laundromat",
+      "sign_x": -26.5,
+      "tone": "dusk1:6"
+    },
+    {
+      "id": "B",
+      "footprint": [
+        [18, -3],
+        [31, -3],
+        [31, 13],
+        [18, 13]
+      ],
+      "height": 3.0,
+      "sign": "boba",
+      "sign_x": 24.5,
+      "tone": "adobe:5"
+    },
+    {
+      "id": "C",
+      "footprint": [
+        [-12, 34],
+        [10, 34],
+        [10, 45],
+        [-12, 45]
+      ],
+      "height": 4.0,
+      "sign": "tire",
+      "sign_x": -1.0,
+      "tone": "adobe:4"
+    }
+  ],
+  "far_buildings": [
+    {
+      "footprint": [
+        [-34, -64],
+        [-12, -64],
+        [-12, -55],
+        [-34, -55]
+      ],
+      "height": 3.4,
+      "tone": "dusk2:6"
+    },
+    {
+      "footprint": [
+        [-6, -66],
+        [14, -66],
+        [14, -55],
+        [-6, -55]
+      ],
+      "height": 4.2,
+      "tone": "terra:5"
+    },
+    {
+      "footprint": [
+        [22, -63],
+        [44, -63],
+        [44, -55],
+        [22, -55]
+      ],
+      "height": 3.0,
+      "tone": "adobe:5"
+    },
+    {
+      "footprint": [
+        [-62, -64],
+        [-54, -64],
+        [-54, -56],
+        [-62, -56]
+      ],
+      "height": 3.6,
+      "tone": "adobe:6"
+    },
+    {
+      "footprint": [
+        [-64, 8],
+        [-55, 8],
+        [-55, 20],
+        [-64, 20]
+      ],
+      "height": 3.4,
+      "tone": "terra:6"
+    },
+    {
+      "footprint": [
+        [-62, 30],
+        [-54, 30],
+        [-54, 42],
+        [-62, 42]
+      ],
+      "height": 4.0,
+      "tone": "adobe:5"
+    },
+    {
+      "footprint": [
+        [16, 36],
+        [30, 36],
+        [30, 46],
+        [16, 46]
+      ],
+      "height": 3.2,
+      "tone": "dusk2:6"
+    },
+    {
+      "footprint": [
+        [34, 22],
+        [44, 22],
+        [44, 32],
+        [34, 32]
+      ],
+      "height": 2.8,
+      "tone": "adobe:4"
+    }
+  ],
+  "backdrop": {
+    "y": [62, 67, 72],
+    "half_width": 92,
+    "heights": [14, 20, 28],
+    "tones": [
+      "dusk2:5",
+      "dusk2:4",
+      "dusk2:3"
+    ]
+  },
+  "planting": [
+    {
+      "kind": "saguaro_L",
+      "at": [27, -14]
+    },
+    {
+      "kind": "saguaro_S",
+      "at": [32, -22]
+    },
+    {
+      "kind": "saguaro_M",
+      "at": [-31, -2]
+    },
+    {
+      "kind": "saguaro_L",
+      "at": [-29, -7.5]
+    },
+    {
+      "kind": "saguaro_L",
+      "at": [-31, 31]
+    },
+    {
+      "kind": "saguaro_M",
+      "at": [24, 36]
+    },
+    {
+      "kind": "saguaro_S",
+      "at": [-24, 28.5]
+    },
+    {
+      "kind": "saguaro_S",
+      "at": [16.5, 20]
+    },
+    {
+      "kind": "palo_verde",
+      "at": [22, -20]
+    },
+    {
+      "kind": "palo_verde",
+      "at": [-27, -10]
+    },
+    {
+      "kind": "palo_verde",
+      "at": [-20, 31]
+    },
+    {
+      "kind": "palo_verde",
+      "at": [20.5, 28.5]
+    },
+    {
+      "kind": "palo_verde",
+      "at": [14.8, 3.5]
+    },
+    {
+      "kind": "ocotillo",
+      "at": [30, -6]
+    },
+    {
+      "kind": "ocotillo",
+      "at": [-33.2, -12.5]
+    },
+    {
+      "kind": "ocotillo",
+      "at": [26, 30]
+    },
+    {
+      "kind": "ocotillo",
+      "at": [-16.5, 24.5]
+    },
+    {
+      "kind": "prickly_pear",
+      "at": [20, -8]
+    },
+    {
+      "kind": "prickly_pear",
+      "at": [24.5, -24.5]
+    },
+    {
+      "kind": "prickly_pear",
+      "at": [-24, -12.8]
+    },
+    {
+      "kind": "prickly_pear",
+      "at": [15.8, 14.5]
+    },
+    {
+      "kind": "prickly_pear",
+      "at": [-29, 25]
+    },
+    {
+      "kind": "prickly_pear",
+      "at": [29, -17]
+    },
+    {
+      "kind": "palm_A",
+      "at": [-30, -29]
+    },
+    {
+      "kind": "palm_B",
+      "at": [22, -29]
+    },
+    {
+      "kind": "palm_A",
+      "at": [14, 30.5]
+    },
+    {
+      "kind": "palm_B",
+      "at": [-37.4, 6]
+    },
+    {
+      "kind": "palm_A",
+      "at": [31.5, 18.5]
+    }
+  ],
+  "gravel_beds": [
+    {
+      "min": [14.5, -26.5],
+      "max": [33.5, -4.5]
+    },
+    {
+      "min": [-34.5, -10.5],
+      "max": [-23.5, 3.8]
+    },
+    {
+      "min": [-34.5, 20.5],
+      "max": [-14, 25]
+    },
+    {
+      "min": [-34.5, 27.8],
+      "max": [-14, 33]
+    },
+    {
+      "min": [14.5, 27.8],
+      "max": [33.5, 33]
+    },
+    {
+      "min": [14, 14.5],
+      "max": [17.5, 25]
+    },
+    {
+      "min": [14, -3.5],
+      "max": [17.5, 12.5]
+    }
+  ]
+}
