@@ -850,20 +850,20 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
             </div>
 
             {/* bottom bar: camera menu, rehearsal, log drawer, more */}
-            <div data-testid="fs-bottombar" className="absolute bottom-0 inset-x-0 z-40 h-14 px-2 flex items-center gap-1.5 bg-[#241916]/85">
-              <button type="button" onClick={() => { setCameraOpen((o) => !o); setMoreOpen(false); setLogOpen(false); }} aria-expanded={cameraOpen} aria-haspopup="true" className={`${BTN_PLAIN} flex-1 justify-center !px-1 !gap-1 !text-[13px] whitespace-nowrap`}>
+            <div data-testid="fs-bottombar" className="absolute bottom-0 inset-x-0 z-40 h-14 px-2 flex items-center justify-center gap-1.5 bg-[#241916]/85">
+              <button type="button" onClick={() => { setCameraOpen((o) => !o); setMoreOpen(false); setLogOpen(false); }} aria-expanded={cameraOpen} aria-haspopup="true" className={`${BTN_PLAIN} flex-1 max-w-[180px] justify-center !px-1 !gap-1 !text-[13px] whitespace-nowrap`}>
                 <Camera className="w-4 h-4" aria-hidden="true" />
                 {t.cameraMenu}
               </button>
-              <button type="button" disabled={!ready || !unlocked} onClick={() => setRehearsalOpen((o) => !o)} aria-expanded={rehearsalOpen} aria-controls="rehearsal-region" className={`${BTN_PLAIN} flex-1 justify-center !px-1 !gap-1 !text-[13px] whitespace-nowrap`}>
+              <button type="button" disabled={!ready || !unlocked} onClick={() => setRehearsalOpen((o) => !o)} aria-expanded={rehearsalOpen} aria-controls="rehearsal-region" className={`${BTN_PLAIN} flex-1 max-w-[180px] justify-center !px-1 !gap-1 !text-[13px] whitespace-nowrap`}>
                 <Dumbbell className="w-4 h-4" aria-hidden="true" />
                 {t.rehearse}
               </button>
-              <button type="button" onClick={() => { setLogOpen((o) => !o); setCameraOpen(false); setMoreOpen(false); }} aria-expanded={logOpen} aria-controls="log-drawer" className={`${BTN_PLAIN} flex-1 justify-center !px-1 !gap-1 !text-[13px] whitespace-nowrap`}>
+              <button type="button" onClick={() => { setLogOpen((o) => !o); setCameraOpen(false); setMoreOpen(false); }} aria-expanded={logOpen} aria-controls="log-drawer" className={`${BTN_PLAIN} flex-1 max-w-[180px] justify-center !px-1 !gap-1 !text-[13px] whitespace-nowrap`}>
                 <ScrollText className="w-4 h-4" aria-hidden="true" />
                 {t.logToggle}
               </button>
-              <button type="button" onClick={() => { setMoreOpen((o) => !o); setCameraOpen(false); setLogOpen(false); }} aria-expanded={moreOpen} aria-controls="more-sheet" className={`${BTN_PLAIN} flex-1 justify-center !px-1 !gap-1 !text-[13px] whitespace-nowrap`}>
+              <button type="button" onClick={() => { setMoreOpen((o) => !o); setCameraOpen(false); setLogOpen(false); }} aria-expanded={moreOpen} aria-controls="more-sheet" className={`${BTN_PLAIN} flex-1 max-w-[180px] justify-center !px-1 !gap-1 !text-[13px] whitespace-nowrap`}>
                 <MoreHorizontal className="w-4 h-4" aria-hidden="true" />
                 {t.moreMenu}
               </button>
