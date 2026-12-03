@@ -427,7 +427,7 @@ class MB:
     def build(self, mats, collection):
         if not self.f:
             return None
-        me = bpy.data.meshes.new(self.name)
+        me = bpy.data.meshes.new('geo_' + self.name)  # distinct from the node name: GLTFLoader would otherwise suffix the node with _1
         piv = self.pivot
         verts = [(x - piv.x, y - piv.y, z - piv.z) for (x, y, z) in self.v]
         me.from_pydata(verts, [], self.f)

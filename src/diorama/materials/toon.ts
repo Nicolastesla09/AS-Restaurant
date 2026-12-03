@@ -1,0 +1,166 @@
+// Shared toon material factory (plan 2.2, 2.3; .agents/rules/diorama-render.md).
+// Every scene material comes from here: a MeshToonMaterial with a 3-step gradient map, the colour-atlas texture from
+// the glb, and the plan palette for the few flat-colour cases. No ad-hoc MeshStandardMaterial.
+import {
+  Color,
+  DataTexture,
+  DoubleSide,
+  FrontSide,
+  LinearFilter,
+  Material,
+  MeshBasicMaterial,
+  MeshToonMaterial,
+  NearestFilter,
+  RedFormat,
+  SRGBColorSpace,
+  type Texture,
+} from 'three';
+
+/** Plan section 2.3 palette (sRGB hex). */
+export const PALETTE = {
+  adobe: '#E9C79A',
+  terracotta: '#C8643B',
+  saigonRed: '#B23A1A',
+  jade: '#3E8A6E',
+  saguaro: '#5C8F4A',
+  skyDusk1: '#F4A261',
+  skyDusk2: '#6D4C7D',
+  nightInk: '#2B2440',
+  lantern: '#FFD27A',
+  cream: '#FFF4DE',
+} as const;
+
+/** Names of the glTF materials written by tools/blender/common.py make_materials(). */
+export const MATERIAL_NAMES = ['M_atlas', 'M_signs', 'M_outline', 'M_glass', 'M_sail', 'M_glow', 'M_neon', 'M_photo'] as const;
+export type SceneMaterialName = (typeof MATERIAL_NAMES)[number];
+
+/** A 3-step gradient map (shadow, mid, light) for MeshToonMaterial. */
+export function createGradientMap(steps: readonly number[] = [96, 176, 255]): DataTexture {
+  const data = new Uint8Array(steps);
+  const tex = new DataTexture(data, steps.length, 1, RedFormat);
+  tex.minFilter = NearestFilter;
+  tex.magFilter = NearestFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export interface ToonFactory {
+  readonly gradientMap: DataTexture;
+  /** Shared replacement for a glTF material (by name). `vertexColors` selects the baked-AO variant. */
+  materialFor(source: Material, vertexColors: boolean): Material;
+  /** Day (0) to night (1): scales the emissive glow of lights and the neon sign. */
+  setNight(amount: number): void;
+  /** Independent copy with its own opacity, used by the cutaway nodes. */
+  fadeCopy(material: Material): Material;
+  /** Names of glTF materials that were not recognised (they fall back to a plain toon material). */
+  readonly unknown: ReadonlySet<string>;
+  dispose(): void;
+}
+
+function mapOf(source: Material): Texture | null {
+  return (source as { map?: Texture | null }).map ?? null;
+}
+
+function crisp(tex: Texture | null): Texture | null {
+  if (!tex) return null;
+  tex.colorSpace = SRGBColorSpace;
+  tex.magFilter = NearestFilter;
+  tex.minFilter = NearestFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export function createToonFactory(): ToonFactory {
+  const gradientMap = createGradientMap();
+  const cache = new Map<string, Material>();
+  const owned = new Set<Material>();
+  const unknown = new Set<string>();
+  const glowBase = new Color(PALETTE.lantern);
+  const glowMaterials: MeshBasicMaterial[] = [];
+  const neonMaterials: MeshBasicMaterial[] = [];
+
+  function make(source: Material, vertexColors: boolean): Material {
+    const name = source.name;
+    switch (name) {
+      case 'M_atlas': {
+        return new MeshToonMaterial({ map: crisp(mapOf(source)), gradientMap, vertexColors });
+      }
+      case 'M_signs': {
+        const tex = mapOf(source);
+        if (tex) {
+          tex.colorSpace = SRGBColorSpace;
+          tex.minFilter = LinearFilter;
+          tex.generateMipmaps = false;
+          tex.needsUpdate = true;
+        }
+        return new MeshToonMaterial({ map: tex, gradientMap });
+      }
+      case 'M_outline':
+        // Inverted hull: faces are authored flipped, so single-sided back-face culling shows only the rim.
+        return new MeshBasicMaterial({ color: new Color(PALETTE.nightInk), side: FrontSide });
+      case 'M_glass':
+        return new MeshToonMaterial({ color: new Color(PALETTE.jade).lerp(new Color(PALETTE.cream), 0.75), gradientMap, transparent: true, opacity: 0.35, depthWrite: false });
+      case 'M_sail':
+        return new MeshToonMaterial({ color: new Color(PALETTE.cream), gradientMap, transparent: true, opacity: 0.42, depthWrite: false, side: DoubleSide });
+      case 'M_glow': {
+        const m = new MeshBasicMaterial({ color: glowBase.clone().multiplyScalar(0.85) });
+        glowMaterials.push(m);
+        return m;
+      }
+      case 'M_neon': {
+        const m = new MeshBasicMaterial({ map: mapOf(source), color: new Color(0.55, 0.55, 0.55) });
+        if (m.map) m.map.colorSpace = SRGBColorSpace;
+        neonMaterials.push(m);
+        return m;
+      }
+      case 'M_photo':
+        return new MeshToonMaterial({ color: new Color(PALETTE.cream), gradientMap });
+      default: {
+        unknown.add(name || '(unnamed)');
+        const color = (source as { color?: Color }).color?.clone() ?? new Color(PALETTE.cream);
+        return new MeshToonMaterial({ color, map: mapOf(source), gradientMap, vertexColors });
+      }
+    }
+  }
+
+  return {
+    gradientMap,
+    unknown,
+    materialFor(source, vertexColors) {
+      const key = `${source.name}|${vertexColors ? 'vc' : 'plain'}`;
+      let m = cache.get(key);
+      if (!m) {
+        m = make(source, vertexColors);
+        m.name = source.name;
+        cache.set(key, m);
+        owned.add(m);
+      }
+      return m;
+    },
+    setNight(amount) {
+      const a = Math.min(1, Math.max(0, amount));
+      for (const m of glowMaterials) m.color.copy(glowBase).multiplyScalar(0.85 + 0.9 * a);
+      for (const m of neonMaterials) m.color.setScalar(0.55 + 0.45 * a);
+    },
+    fadeCopy(material) {
+      const copy = material.clone();
+      copy.transparent = true;
+      owned.add(copy);
+      return copy;
+    },
+    dispose() {
+      for (const m of owned) {
+        const map = (m as { map?: Texture | null }).map;
+        map?.dispose();
+        m.dispose();
+      }
+      owned.clear();
+      cache.clear();
+      glowMaterials.length = 0;
+      neonMaterials.length = 0;
+      gradientMap.dispose();
+    },
+  };
+}

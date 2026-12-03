@@ -8,6 +8,7 @@ import { FirstTicketModal } from './components/Simulator/FirstTicketModal.tsx';
 import { LunchRushRehearsal } from './components/Simulator/LunchRushRehearsal.tsx';
 import { MiniPhoenixView } from './components/Simulator/MiniPhoenixView.tsx';
 import { PhoenixSimCanvas } from './components/Simulator/PhoenixSimCanvas.tsx';
+import { SceneGuard } from './components/Simulator/SceneGuard.tsx';
 import { SHOP_CONFIG } from './config/shopConfig.ts';
 import { liveOrderService, type SubmitOrderResult } from './services/orderService.ts';
 import {
@@ -361,26 +362,28 @@ export function App() {
                 sceneMode === 'legacy' && openingStage === 'open' ? 'lg:col-span-7' : 'lg:col-span-12'
               }
             >
-              {sceneMode === 'mini' ? (
-                <MiniPhoenixView />
-              ) : (
-              <PhoenixSimCanvas
-                weather={weather}
-                openingStage={openingStage}
-                burnerCount={rehearsalInputs.burnerCount}
-                rehearsalBrbActive={
-                  openingStage === 'open' && rehearsalInputs.rehearsalBrbEnabled
-                }
-                speedMultiplier={speedMultiplier}
-                onOpenShop={handleOpenShop}
-                onServeFirstGuest={handleServeFirstGuest}
-                onOpenFirstTicket={() => setFirstTicketOpen(true)}
-                onMailboxOpen={() => setApologyOpen(true)}
-                onSkipToOpen={handleSkipToOpen}
-                onReplayOpening={handleReplayOpening}
-                onStatsChange={setSimStats}
-              />
-              )}
+              <SceneGuard>
+                {sceneMode === 'mini' ? (
+                  <MiniPhoenixView />
+                ) : (
+                <PhoenixSimCanvas
+                  weather={weather}
+                  openingStage={openingStage}
+                  burnerCount={rehearsalInputs.burnerCount}
+                  rehearsalBrbActive={
+                    openingStage === 'open' && rehearsalInputs.rehearsalBrbEnabled
+                  }
+                  speedMultiplier={speedMultiplier}
+                  onOpenShop={handleOpenShop}
+                  onServeFirstGuest={handleServeFirstGuest}
+                  onOpenFirstTicket={() => setFirstTicketOpen(true)}
+                  onMailboxOpen={() => setApologyOpen(true)}
+                  onSkipToOpen={handleSkipToOpen}
+                  onReplayOpening={handleReplayOpening}
+                  onStatsChange={setSimStats}
+                />
+                )}
+              </SceneGuard>
             </div>
 
             {sceneMode === 'legacy' && openingStage === 'open' && (
