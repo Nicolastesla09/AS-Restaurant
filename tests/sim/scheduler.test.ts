@@ -163,7 +163,7 @@ test('staff breaks: start when idle, end after their full length, can be ended e
   assert.equal(s.breaks[0].startSec, 80, 'a delayed break still lasts its full length');
   assert.deepEqual(updateBreaks(s, 179), []);
   assert.deepEqual(updateBreaks(s, 180), [{ staff: 'son', kind: 'ended' }]);
-  assert.equal(s.at, 'SPOT_window');
+  assert.equal(s.at, 'SPOT_counter_staff');
 
   addBreak(s, { staff: 'son', startSec: 200, durationSec: 60 });
   updateBreaks(s, 200);

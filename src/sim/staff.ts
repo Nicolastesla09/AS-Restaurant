@@ -29,8 +29,8 @@ export interface StaffState {
 
 /** The post a recipe step role belongs to ('any' belongs to whoever is free, front holder first). */
 export const POST_FOR_ROLE: Record<Exclude<StepRole, 'any'>, PostId> = { cook: 'kitchen', 'window': 'front' };
-const HOME_SLOT_FOR_POST: Record<PostId, string> = { kitchen: 'SPOT_stove', front: 'SPOT_window' };
-/** Where the two meet to swap (M12 adds the real marker; until then the renderer maps it to a midpoint). */
+const HOME_SLOT_FOR_POST: Record<PostId, string> = { kitchen: 'SPOT_stove', front: 'SPOT_counter_staff' };
+/** Where the two meet to swap (the SPOT_handoff marker at the pass gate). */
 export const HANDOFF_SLOT = 'SPOT_handoff';
 export function homeSlotFor(post: PostId): string {
   return HOME_SLOT_FOR_POST[post];

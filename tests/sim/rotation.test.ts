@@ -63,7 +63,7 @@ test('both people are busy for exactly walkSec + handoffSec, meet at the hand-ov
   assert.equal(after.staff.anh.post, 'front');
   assert.equal(after.staff.anh.role, 'owner');
   assert.equal(after.staff.son.role, 'cook');
-  assert.equal(after.staff.anh.at, 'SPOT_window');
+  assert.equal(after.staff.anh.at, 'SPOT_counter_staff');
   assert.equal(after.staff.son.at, 'SPOT_stove');
   assert.equal(after.rotation.count, 1);
   assert.equal(after.staff.anh.rotating, false);
@@ -75,7 +75,7 @@ test('the front role depends on the person: Son at the front is the cashier', ()
   assert.equal(s.staff.son.post, 'kitchen');
   assert.equal(s.staff.son.role, 'cook');
   assert.equal(s.staff.anh.role, 'owner');
-  assert.equal(s.staff.anh.at, 'SPOT_window');
+  assert.equal(s.staff.anh.at, 'SPOT_counter_staff');
 });
 
 test('a second rotate_now while a swap is requested or running is a no-op', () => {

@@ -417,7 +417,8 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     if (task.station) return SLOT_FOR_STATION[task.station];
     if (task.kind === 'take_order') {
       const g = guests.get(task.guestId!)!;
-      return g.channel === 'dine_in' ? 'SPOT_patio' : 'SPOT_window';
+      // cars are served at the window, everyone on foot at the cashier counter (dine-in guests order inside from M12)
+      return g.channel === 'drive_thru' ? 'SPOT_window' : 'SPOT_counter_staff';
     }
     return 'SPOT_patio';
   }

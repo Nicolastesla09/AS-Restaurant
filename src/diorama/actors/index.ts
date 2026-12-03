@@ -14,6 +14,7 @@ import { createVisualRng, type VisualRng } from '../visualRng.ts';
 import { createArcPath, DEFAULT_CAR, joinPoints, laneTargets, stepCar, subPath, type ArcPath, type CarKin, type LaneCar, type P3 } from './arcPath.ts';
 import { ACTOR_SCALE, loadCharacterKit, type CharacterKit } from './character.ts';
 import { createNav, createStraightNav, type Nav } from './crowd.ts';
+import { buildWaypointGraph, createWaypointNav } from './waypoints.ts';
 import type { CharacterLook } from './palette.ts';
 import { counterQueuePlacement, guestClip, guestFace, guestTarget, indexSnapshot, seatedPlacement, spotPlacement, staffPlacement, type GuestMode, type Placement } from './slots.ts';
 import { createTraffic, type Traffic } from './traffic.ts';
@@ -153,8 +154,11 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
 
   const [kit, fleet] = await Promise.all([loadCharacterKit(baseUrl, factory), loadFleet(baseUrl, factory)]);
   root.add(fleet.root);
-  const guestNav: Nav = await createNav(scene3d.root);
-  const staffNav: Nav = createStraightNav();
+  const graph = buildWaypointGraph(spots);
+  const navmeshNav: Nav = await createNav(scene3d.root);
+  // staff always follow the waypoint graph (pass gate, door); guests do so indoors only when the navmesh is missing
+  const guestNav: Nav & { setSpeedScale?: (k: number) => void } = navmeshNav.kind === 'straight' ? createWaypointNav(navmeshNav, graph, { indoorOnly: true }) : navmeshNav;
+  const staffNav = createWaypointNav(createStraightNav(), graph);
 
   // ---- paths
   const arc = (name: string): ArcPath => {
@@ -181,7 +185,7 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
     ch.group.name = `staff:${id}`;
     root.add(ch.group);
     // the opening layout (Loan Anh in the kitchen, Son at the window); the first snapshot places them by post
-    const home = staffPlacement(spots, id === 'anh' ? 'SPOT_stove' : 'SPOT_window');
+    const home = staffPlacement(spots, id === 'anh' ? 'SPOT_stove' : 'SPOT_counter_staff');
     const w = new Walker(ch, staffNav, home, { speed: 3.2 });
     w.setGoal(home, 'idle', true);
     staff.set(id, w);
@@ -204,7 +208,7 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
   const HANDOFF_APART_M = 0.7;
   const handoffPlacement = (post: PostId): Placement => {
     const stove = staffPlacement(spots, 'SPOT_stove');
-    const window = staffPlacement(spots, 'SPOT_window');
+    const window = staffPlacement(spots, 'SPOT_counter_staff');
     const marker = spots.spots[HANDOFF_SLOT];
     const mid = { x: marker.pos[0], y: marker.pos[1], z: marker.pos[2] };
     const len = Math.hypot(window.x - stove.x, window.z - stove.z) || 1;
@@ -660,6 +664,8 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
       }
       for (const w of staff.values()) w.update(dt, reduced);
       for (const a of [...guests.values()]) a.walker.update(dt, reduced);
+      // staff keep up with the game speed: 3.2 m/s at 15x, up to 4x faster
+      staffNav.setSpeedScale(Math.min(4, Math.max(1, bridge.speed / 15)));
       guestNav.update(dt);
       staffNav.update(dt);
       updateLaneCars(dt);
@@ -701,7 +707,7 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
       const a = staff.get(holderOf('kitchen'));
       const s = staff.get(holderOf('front'));
       if (!a || !s) return;
-      const home = staffPlacement(spots, 'SPOT_window');
+      const home = staffPlacement(spots, 'SPOT_counter_staff');
       // Anh walks over beside Son; both face each other and play high_five together
       const meet = { ...home, x: home.x - 1.3 };
       highFiveLeft = 4;
