@@ -27,6 +27,12 @@ import type { ToonFactory } from '../materials/toon.ts';
 import type { VisualRng } from '../visualRng.ts';
 import { applyRemap, buildRemap, faceUv, lookChannels, type CharacterLook, type CharLayout } from './palette.ts';
 
+/**
+ * Uniform exaggeration of every character (plan 2.4 allows it): at the default phone framing a 1.2 m chibi is only
+ * about 10 px tall, so people are scaled up together. Props already follow the 1.5x rule, so the ratio stays friendly.
+ */
+export const ACTOR_SCALE = 1.5;
+
 export type FaceState = 'neutral' | 'smile' | 'big_smile' | 'focus' | 'surprised' | 'tired' | 'blink' | 'talk';
 
 /** Props that appear in the hands while a clip plays: [prop, hand]. */
@@ -164,7 +170,7 @@ export async function loadCharacterKit(baseUrl: string, factory: ToonFactory, si
       mesh.bind(skeleton, body.bindMatrix);
       const sc = look.scale ?? 1;
       const w = look.wide ?? 1;
-      group.scale.set(sc * w, sc, sc * w);
+      group.scale.set(sc * w * ACTOR_SCALE, sc * ACTOR_SCALE, sc * w * ACTOR_SCALE);
       return new Character({ id, group, mesh, rootBone, uv, f0, f1, faceBase, layout, clips, props, rng: rng.fork(`char:${id}`), geometry: merged });
     },
     dispose() {

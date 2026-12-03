@@ -76,6 +76,9 @@ export interface SimBridge {
   setSpeed(speed: number): void;
   /** Called once per frame with the real elapsed time; ignored while the tab is hidden. */
   advance(realDtMs: number): void;
+  /** Runs `gameSec` game-seconds at once (dev hook, tests and "skip to the end"); not clamped like `advance`. */
+  fastForward(gameSec: number): void;
+  readonly speed: number;
   sample(wallMs?: number): SnapshotSample | null;
   readonly latest: SimSnapshot | null;
   /** Events received since the last call (each event is returned once). */
@@ -100,6 +103,7 @@ export function createBridge(options: BridgeOptions = {}): SimBridge {
   let ready = false;
   let error: string | null = null;
   let disposed = false;
+  let speed = 15;
 
   worker.onmessage = (e) => {
     if (disposed) return;
@@ -132,8 +136,22 @@ export function createBridge(options: BridgeOptions = {}): SimBridge {
     command(command) {
       worker.postMessage({ type: 'command', command });
     },
-    setSpeed(speed) {
-      worker.postMessage({ type: 'set_speed', speed });
+    setSpeed(next) {
+      speed = next;
+      worker.postMessage({ type: 'set_speed', speed: next });
+    },
+    get speed() {
+      return speed;
+    },
+    fastForward(gameSec) {
+      if (!(gameSec > 0) || speed <= 0) return;
+      // The worker turns real milliseconds into whole game-seconds at the current speed, at most 3600 per message.
+      let left = gameSec;
+      while (left > 0) {
+        const chunk = Math.min(left, 3000);
+        worker.postMessage({ type: 'advance', realDtMs: (chunk / speed) * 1000 + 1 });
+        left -= chunk;
+      }
     },
     advance(realDtMs) {
       if (vis?.hidden) return; // paused while the tab is hidden: game time does not run

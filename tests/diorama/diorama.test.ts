@@ -66,7 +66,7 @@ test('camera zoom clamps to 0.7-2.5 and the pan target stays inside bounds', () 
 });
 
 test('presets frame marker bounds computed from the data', () => {
-  for (const name of ['center', 'kitchen', 'lane'] as const) {
+  for (const name of ['center', 'kitchen', 'lane', 'wide'] as const) {
     const b = presetBounds(name, spots, paths);
     assert.ok(b, name);
     assert.ok(b.maxX > b.minX && b.maxZ > b.minZ);
@@ -75,7 +75,9 @@ test('presets frame marker bounds computed from the data', () => {
   }
   const k = presetBounds('kitchen', spots, paths)!;
   const c = presetBounds('center', spots, paths)!;
+  const w = presetBounds('wide', spots, paths)!;
   assert.ok(k.maxX - k.minX < c.maxX - c.minX, 'kitchen is tighter than center');
+  assert.ok(c.maxX - c.minX < w.maxX - w.minX, 'center is tighter than wide');
 });
 
 test('cutaway fades to 15% when close and steps with reduced motion', () => {

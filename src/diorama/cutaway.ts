@@ -49,8 +49,11 @@ export function createCutaway(nodes: readonly Object3D[], factory: ToonFactory):
       current = opacity;
       mats.forEach((m, i) => {
         m.opacity = base[i] * opacity;
-        m.transparent = opacity < 0.999 || base[i] < 0.999;
-        m.depthWrite = opacity >= 0.999 && base[i] >= 0.999;
+        const transparent = opacity < 0.999 || base[i] < 0.999;
+        // three compiles an OPAQUE define into opaque materials (alpha is forced to 1), so the flip needs a recompile.
+        if (m.transparent !== transparent) m.needsUpdate = true;
+        m.transparent = transparent;
+        m.depthWrite = !transparent;
       });
       return true;
     },

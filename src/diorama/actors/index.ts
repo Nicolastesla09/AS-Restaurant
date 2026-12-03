@@ -105,7 +105,13 @@ interface LaneCarActor {
   route: 'lane' | 'street';
   /** Jump to the target on the next update (cars already in the lane when the view starts). */
   snap: boolean;
+  /** Extra driver yaw toward the window while stopped at the speaker or the window, radians. */
+  look: number;
 }
+
+/** Driver offsets from the model's seat marker, metres (tuned in close-up screenshots with ACTOR_SCALE). */
+const DRIVER_DROP_M = 0.85;
+const DRIVER_SIDE_M = 0.22;
 
 const hashId = (id: string) => {
   let h = 0;
@@ -214,7 +220,7 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
     if (!inst) return;
     const path = route === 'lane' ? laneRoute : streetW;
     const s = atTarget ?? 0;
-    const car: LaneCarActor = { id, guestId, inst, kin: { s, v: 0, braking: false }, spin: 0, heading: path.sample(s).yaw, exiting: false, driver: null, route, snap: false };
+    const car: LaneCarActor = { id, guestId, inst, kin: { s, v: 0, braking: false }, spin: 0, heading: path.sample(s).yaw, exiting: false, driver: null, route, snap: false, look: 0 };
     if (g && countCharacters() < walkerBudget() + 2) {
       const ch = kit.spawn(lookFor(g.archetype, g.id), g.id, rng);
       root.add(ch.group);
@@ -424,10 +430,15 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
       car.inst.place(p.x, p.y, p.z, p.yaw, car.spin, car.kin.braking);
       if (car.driver) {
         car.inst.seatWorld(tmp);
-        car.driver.x = tmp.x;
-        car.driver.y = tmp.y - 0.35;
-        car.driver.z = tmp.z;
-        car.driver.yaw = p.yaw;
+        // Driver sits on the left (right-hand traffic: the window side), low enough that only head and shoulders clear the roof.
+        car.driver.x = tmp.x + Math.cos(p.yaw) * DRIVER_SIDE_M;
+        car.driver.y = tmp.y - DRIVER_DROP_M;
+        car.driver.z = tmp.z - Math.sin(p.yaw) * DRIVER_SIDE_M;
+        const state = snapshot?.cars.find((c) => c.id === id)?.state;
+        const toWindow = state === 'order_point' || state === 'window' ? Math.PI / 2 : 0;
+        // turn toward the speaker / window while stopped there (reduced motion: no turning animation)
+        car.look = reduced ? toWindow : car.look + (toWindow - car.look) * Math.min(1, dt * 6);
+        car.driver.yaw = p.yaw + car.look;
         car.driver.update(dt, reduced);
       }
       if (car.exiting && car.kin.s >= path.length - 0.2) {

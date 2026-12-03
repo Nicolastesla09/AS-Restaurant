@@ -49,6 +49,13 @@ export function patioWaitPlacement(spots: SpotsFile, index: number): Placement {
   return { x: base.x + Math.cos(a) * ring, y: base.y, z: base.z + Math.sin(a) * ring, yaw: Math.atan2(base.x - (base.x + Math.cos(a) * ring), base.z - (base.z + Math.sin(a) * ring)) };
 }
 
+/** A seated guest leans back a little from the SEAT_ marker so the body sits on the chair rather than against the table. */
+export const SEAT_BACKSET_M = 0.18;
+export function seatedPlacement(p: Placement | null): Placement | null {
+  if (!p) return null;
+  return { ...p, x: p.x - Math.sin(p.yaw) * SEAT_BACKSET_M, z: p.z - Math.cos(p.yaw) * SEAT_BACKSET_M };
+}
+
 export type GuestMode = 'car' | 'seat' | 'counter' | 'patio';
 
 export interface GuestTarget {
@@ -74,7 +81,7 @@ export function indexSnapshot(snap: SimSnapshot): SnapshotIndex {
 /** Where a guest should be, in mode terms. Drive-thru guests ride in their car (placement null: the car decides). */
 export function guestTarget(g: SnapshotGuest, spots: SpotsFile, index: SnapshotIndex): GuestTarget {
   if (g.vehicleId) return { mode: 'car', placement: null };
-  if (g.seatId) return { mode: 'seat', placement: spotPlacement(spots, g.seatId) };
+  if (g.seatId) return { mode: 'seat', placement: seatedPlacement(spotPlacement(spots, g.seatId)) };
   const c = index.counter.get(g.id);
   if (c !== undefined) return { mode: 'counter', placement: counterQueuePlacement(spots, c) };
   return { mode: 'patio', placement: patioWaitPlacement(spots, index.patio.get(g.id) ?? 0) };

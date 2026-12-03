@@ -8,10 +8,11 @@ import type { PathData, PathsFile, SpotsFile } from './loaders.ts';
 export const CAMERA_PITCH_DEG = 50;
 export const CAMERA_YAW_DEG = 0;
 export const ZOOM_MIN = 0.7;
-export const ZOOM_MAX = 2.5;
+/** Zoom is relative to the whole-lot ("wide") framing; the default framing sits at about 2x so people read on a phone. */
+export const ZOOM_MAX = 4;
 export const CAMERA_DISTANCE = 400;
 
-export type PresetName = 'center' | 'kitchen' | 'lane';
+export type PresetName = 'center' | 'kitchen' | 'lane' | 'wide';
 
 export interface Bounds {
   minX: number;
@@ -79,12 +80,17 @@ interface PresetRule {
   height: number;
 }
 const RULES: Record<PresetName, PresetRule> = {
-  center: { pad: [4, 4, 4, 4], height: 4 },
+  /** Default framing: the shop, the patio and the window, close enough that people read on a 390 px phone. */
+  center: { pad: [4.5, 2.5, 2.5, 3.5], height: 4 },
+  /** The whole lot including the lane approach (used for the golden-hour ease and as the zoom reference). */
+  wide: { pad: [4, 4, 4, 4], height: 4 },
   kitchen: { pad: [3, 2.2, 2.2, 3.2], height: 3.6 },
   lane: { pad: [3, 3, 3, 3], height: 2 },
 };
 const KITCHEN_SPOTS = ['SPOT_burner_1', 'SPOT_burner_2', 'SPOT_grill', 'SPOT_banhmi_board', 'SPOT_rolls', 'SPOT_drinks', 'SPOT_pack', 'SPOT_window', 'SPOT_counter_staff'];
-/** Spots that sit outside the playable lot and must not widen the default framing. */
+/** Spots the default framing keeps in view: shop front, kitchen, patio tables, the window and the order point. */
+const CENTER_SPOTS = [...KITCHEN_SPOTS, 'SPOT_sign', 'SPOT_door', 'SPOT_counter', 'SPOT_order_point', 'SPOT_window_car', 'SPOT_menuboard', 'SPOT_table_1', 'SPOT_table_2', 'SPOT_table_3', 'SPOT_table_4', 'SPOT_table_5', 'SPOT_table_6'];
+/** Spots that sit outside the playable lot and must not widen the wide framing. */
 const CENTER_EXCLUDE = /^SPOT_(spawn_|offstage|roof)/;
 /** The lane preset spans this many metres of PATH_lane before the order point and after the window. */
 export const LANE_BEFORE_ORDER_M = 30;
@@ -129,9 +135,14 @@ export function presetBounds(name: PresetName, spots: SpotsFile, paths: PathsFil
   const order = get('SPOT_order_point');
   const win = get('SPOT_window_car');
   const stretch = lane && order && win ? laneStretch(lane, order, win) : [];
-  if (name === 'center') {
+  if (name === 'wide') {
     for (const [n, s] of Object.entries(spots.spots)) if (!CENTER_EXCLUDE.test(n)) pts.push(s.pos);
     pts.push(...stretch);
+  } else if (name === 'center') {
+    for (const n of CENTER_SPOTS) {
+      const p = get(n);
+      if (p) pts.push(p);
+    }
   } else if (name === 'kitchen') {
     for (const n of KITCHEN_SPOTS) {
       const p = get(n);
@@ -221,12 +232,12 @@ export function createCameraRig(spots: SpotsFile, paths: PathsFile, sceneBounds:
       width = Math.max(1, w);
       height = Math.max(1, h);
       aspect = width / height;
-      const center = fitFor('center');
-      if (center) {
-        baseHalfH = center.halfH;
+      const wide = fitFor('wide');
+      if (wide) {
+        baseHalfH = wide.halfH;
         if (zoom === 1 && target.x === 0 && target.z === 0) {
-          target.x = center.x;
-          target.z = center.z;
+          target.x = wide.x;
+          target.z = wide.z;
         }
       }
       apply();

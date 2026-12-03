@@ -64,12 +64,16 @@ export interface MiniPhoenix {
   /** Sim controls (no-ops without `simulate`). */
   command(command: SimCommand): void;
   setSpeed(speed: number): void;
+  /** Runs game time forward at once (dev hook, tests). */
+  fastForward(gameSec: number): void;
   /** Highlights a guest, car or staff member and moves the camera to it; null clears the highlight. */
   focus(id: string | null): boolean;
   /** Quality override from the settings screen; 'auto' goes back to the frame-time measurement. */
   setQuality(tier: QualityTier | 'auto'): QualitySettings;
   readonly qualitySettings: QualitySettings;
   stats(): (ActorStats & { drawCalls: number; triangles: number; fps: number }) | null;
+  /** Dev/test hook: the three scene and the loaded markers (used by screenshot scripts, never by the app). */
+  readonly debug: { scene: Scene; loaded: LoadedScene | null; rig: CameraRig | null; snapshot: SimSnapshot | null; locate(id: string): { x: number; z: number } | null };
   dispose(): void;
 }
 
@@ -217,7 +221,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       });
       cutaway = createCutaway(scene3d.markers.cutaway, scene3d.factory);
       // Light the playable area: sun and a tight shadow frustum come from the "center" marker bounds.
-      const center = presetBounds('center', scene3d.spots, scene3d.paths);
+      const center = presetBounds('wide', scene3d.spots, scene3d.paths);
       const cx = center ? (center.minX + center.maxX) / 2 : 0;
       const cz = center ? (center.minZ + center.maxZ) / 2 : 0;
       const half = center ? Math.max(center.maxX - center.minX, center.maxZ - center.minZ) * 0.75 : 60;
@@ -266,6 +270,9 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     setSpeed(speed) {
       bridge?.setSpeed(speed);
     },
+    fastForward(gameSec) {
+      bridge?.fastForward(gameSec);
+    },
     focus(id) {
       actors?.highlight(id);
       if (!id || !actors || !rig) return false;
@@ -282,6 +289,9 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     },
     get qualitySettings() {
       return quality.settings;
+    },
+    get debug() {
+      return { scene, loaded, rig, snapshot: bridge?.latest ?? null, locate: (id: string) => actors?.locate(id) ?? null };
     },
     stats() {
       if (!actors) return null;
