@@ -1,10 +1,14 @@
+import { dialogueContent, guestsContent } from '../content/index.ts';
 import { MENU_ITEMS } from '../data/menuData.ts';
+import { recipeFromMenuTiming } from '../sim/recipes.ts';
+import { runScenario, type SimContent } from '../sim/engine.ts';
+import { DEFAULT_SIM_INPUTS } from '../sim/scenario.ts';
+import type { LimitingResourceId, SimInputs } from '../sim/types.ts';
 import type {
   CustomerArchetype,
   LimitingResource,
   RehearsalArrival,
   RehearsalInputs,
-  RehearsalPreparedPortions,
   RehearsalRunResult,
   RehearsalTicketResult,
 } from '../types/index.ts';
@@ -86,26 +90,6 @@ export function generateArrivalCohort(
   });
 }
 
-function nextHandsSlot(
-  earliestStart: number,
-  duration: number,
-  breakStart: number,
-  breakEnd: number
-): { start: number; delayedByBreak: boolean } {
-  let start = earliestStart;
-  let delayedByBreak = false;
-
-  if (breakEnd > breakStart) {
-    // If hands action starts inside the break or overlaps the break window, wait until break ends
-    if (start < breakEnd && start + duration > breakStart) {
-      start = breakEnd;
-      delayedByBreak = true;
-    }
-  }
-
-  return { start, delayedByBreak };
-}
-
 export function formatLimitingResource(res: LimitingResource): string {
   switch (res) {
     case 'claypot_burners':
@@ -121,237 +105,149 @@ export function formatLimitingResource(res: LimitingResource): string {
   }
 }
 
+/**
+ * Compatibility layer: the original rehearsal API, now backed by src/sim.
+ *
+ * The cohort is replayed as scheduled walk-up arrivals. Each dish uses the minute-based timing in
+ * menuData (a burner dish needs a burner and Anh together to start and keeps the burner until it is
+ * served, v2 rule). Order taking, pack and hand-off are instant here because the original model had no
+ * window work; Son is present but never the limit. Patience is off, as it was in the original.
+ */
+const COMPAT_SEED = 2026;
+
+function buildCompatContent(): SimContent {
+  const dishes: SimContent['recipes']['dishes'] = {};
+  for (const item of MENU_ITEMS) {
+    if (item.timing) dishes[item.id] = recipeFromMenuTiming(item.timing);
+  }
+  const instant = (name: string, station: 'pack' | 'window' | null) => ({
+    name,
+    role: 'window' as const,
+    station,
+    handsSec: 0,
+    stationSec: 0,
+  });
+  return {
+    recipes: {
+      version: 1,
+      dishes,
+      service: {
+        takeOrder: [instant('take_order', null)],
+        handoff: [instant('pack', 'pack'), instant('hand_off', 'window')],
+        patioRun: [instant('run', null)],
+        bus: [{ ...instant('bus', null), role: 'any' }],
+      },
+    },
+    dialogue: dialogueContent,
+    guests: guestsContent,
+  };
+}
+
+function toLegacyResource(res: LimitingResourceId | 'none'): LimitingResource {
+  switch (res) {
+    case 'burner':
+      return 'claypot_burners';
+    case 'anh':
+    case 'son':
+      return 'anh_hands';
+    case 'break':
+      return 'break_window';
+    case 'portions':
+      return 'prepared_portions';
+    default:
+      return 'none';
+  }
+}
+
+const round1 = (n: number) => Number(n.toFixed(1));
+
 export function runLunchRushRehearsal(
   inputs: RehearsalInputs,
   cohort: RehearsalArrival[]
 ): RehearsalRunResult {
   const burnerCount = Math.max(1, Math.min(6, Math.round(inputs.burnerCount)));
-  const burnerFreeAt = Array.from({ length: burnerCount }, () => 0);
-  let anhFreeAt = 0;
-
   const breakStart = Math.max(0, inputs.breakStartMin);
-  const breakEnd =
-    inputs.breakDurationMin > 0 ? breakStart + inputs.breakDurationMin : breakStart;
-
-  const remaining: RehearsalPreparedPortions = { ...inputs.preparedPortions };
   const sortedCohort = [...cohort].sort((a, b) => a.arrivalMin - b.arrivalMin);
 
-  let firstLimitingResource: LimitingResource = 'none';
-  let firstLimitingAt = Number.POSITIVE_INFINITY;
-  let bottleneckDetail = 'All guests served smoothly without resource contention.';
-
-  const recordBottleneck = (
-    resource: LimitingResource,
-    atMin: number,
-    detail: string
-  ) => {
-    if (resource === 'none') return;
-    if (atMin < firstLimitingAt) {
-      firstLimitingAt = atMin;
-      firstLimitingResource = resource;
-      bottleneckDetail = detail;
-    }
+  const simInputs: SimInputs = {
+    ...DEFAULT_SIM_INPUTS,
+    burnerCount,
+    sonPresent: true,
+    crossCover: false,
+    breaks:
+      inputs.breakDurationMin > 0
+        ? [{ staff: 'anh', startSec: Math.round(breakStart * 60), durationSec: Math.round(inputs.breakDurationMin * 60) }]
+        : [],
+    arrivalRates: [],
+    channelSplit: null,
+    dishMix: null,
+    scheduledArrivals: sortedCohort.map((g) => ({
+      atSec: Math.round(g.arrivalMin * 60),
+      dishId: g.dishId,
+      archetype: g.archetype,
+      channel: 'walk_up' as const,
+    })),
+    quotedWindowSec: Math.round(inputs.quotedWindowMin * 60),
+    inventory: {
+      baguettes: inputs.preparedPortions.baguettes,
+      claypotPortions: inputs.preparedPortions.claypotPortions,
+      porkPortions: inputs.preparedPortions.porkPortions,
+      drinkPortions: inputs.preparedPortions.drinkPortions,
+    },
+    patienceEnabled: false,
+    limitGraceSec: 1,
   };
 
-  const tickets: RehearsalTicketResult[] = [];
+  const sim = runScenario(buildCompatContent(), simInputs, COMPAT_SEED);
+  const report = sim.report();
 
-  for (const guest of sortedCohort) {
+  // Guests are created in cohort order, so guest N is cohort entry N.
+  const byGuest = new Map(report.tickets.map((t) => [t.guestId, t]));
+  const tickets: RehearsalTicketResult[] = sortedCohort.map((guest, idx) => {
     const dish = MENU_ITEMS.find((m) => m.id === guest.dishId) ?? MENU_ITEMS[0];
+    const t = byGuest.get(`G${String(idx + 1).padStart(3, '0')}`);
+    const served = !!t && !t.stockedOut && t.readyAt !== null;
+    const waitMin = served ? round1((t!.readyAt! - t!.arrivedAt) / 60) : null;
+    return {
+      guestIndex: guest.guestIndex,
+      guestLabel: guest.guestLabel,
+      dishName: dish.nameEn,
+      category: dish.category,
+      arrivalMin: guest.arrivalMin,
+      startMin: served && t!.startedAt !== null ? round1(t!.startedAt / 60) : null,
+      readyMin: served ? round1(t!.readyAt! / 60) : null,
+      waitMin,
+      quotedWindowMin: inputs.quotedWindowMin,
+      withinQuoted: waitMin !== null && waitMin <= inputs.quotedWindowMin,
+      stockedOut: !!t?.stockedOut,
+      limitingFactor: t?.stockedOut ? 'prepared_portions' : toLegacyResource(t?.limiting ?? 'none'),
+    };
+  });
 
-    // Check prepared portions before scheduling
-    let missingPortion = false;
-    if (dish.category === 'banh_mi' && (remaining.baguettes <= 0 || remaining.porkPortions <= 0)) {
-      missingPortion = true;
-    } else if (dish.category === 'com_nieu' && remaining.claypotPortions <= 0) {
-      missingPortion = true;
-    } else if (dish.category === 'refreshers' && remaining.drinkPortions <= 0) {
-      missingPortion = true;
-    } else if (dish.category === 'favorites' && remaining.porkPortions <= 0) {
-      missingPortion = true;
-    }
-
-    if (missingPortion) {
-      recordBottleneck(
-        'prepared_portions',
-        guest.arrivalMin,
-        `${guest.guestLabel} could not get ${dish.nameEn} at ${guest.arrivalMin.toFixed(1)}m because prepared portions reached 0.`
-      );
-      tickets.push({
-        guestIndex: guest.guestIndex,
-        guestLabel: guest.guestLabel,
-        dishName: dish.nameEn,
-        category: dish.category,
-        arrivalMin: guest.arrivalMin,
-        startMin: null,
-        readyMin: null,
-        waitMin: null,
-        quotedWindowMin: inputs.quotedWindowMin,
-        withinQuoted: false,
-        stockedOut: true,
-        limitingFactor: 'prepared_portions',
-      });
-      continue;
-    }
-
-    // Consume prepared portions
-    if (dish.category === 'banh_mi') {
-      remaining.baguettes -= 1;
-      remaining.porkPortions -= 1;
-    } else if (dish.category === 'com_nieu') {
-      remaining.claypotPortions -= 1;
-    } else if (dish.category === 'refreshers') {
-      remaining.drinkPortions -= 1;
-    } else {
-      remaining.porkPortions -= 1;
-    }
-
-    const { handsPrepMin, burnerMin, handsFinishMin } = dish.timing;
-    let ticketLimiter: LimitingResource = 'none';
-
-    if (burnerMin > 0) {
-      // Claypot requires BOTH an available burner AND Anh's hands to begin
-      let earliestBurnerIdx = 0;
-      for (let i = 1; i < burnerFreeAt.length; i++) {
-        if (burnerFreeAt[i] < burnerFreeAt[earliestBurnerIdx]) {
-          earliestBurnerIdx = i;
-        }
-      }
-      const burnerReady = burnerFreeAt[earliestBurnerIdx];
-      const bothReady = Math.max(guest.arrivalMin, anhFreeAt, burnerReady);
-
-      const prepSlot = nextHandsSlot(bothReady, handsPrepMin, breakStart, breakEnd);
-      const startMin = prepSlot.start;
-      const prepEnd = startMin + handsPrepMin;
-      anhFreeAt = prepEnd;
-
-      if (burnerReady > guest.arrivalMin && burnerReady >= anhFreeAt - handsPrepMin) {
-        ticketLimiter = 'claypot_burners';
-        recordBottleneck(
-          'claypot_burners',
-          guest.arrivalMin,
-          `All ${burnerCount} claypot burners were busy when ${guest.guestLabel} ordered ${dish.nameEn} at ${guest.arrivalMin.toFixed(1)}m.`
-        );
-      } else if (prepSlot.delayedByBreak) {
-        ticketLimiter = 'break_window';
-        recordBottleneck(
-          'break_window',
-          bothReady,
-          `${guest.guestLabel}'s ${dish.nameEn} waited for Anh's ${inputs.breakDurationMin}-min break (${breakStart}–${breakEnd}m).`
-        );
-      } else if (anhFreeAt - handsPrepMin > guest.arrivalMin) {
-        ticketLimiter = 'anh_hands';
-        recordBottleneck(
-          'anh_hands',
-          guest.arrivalMin,
-          `Anh's hands were busy with another order when ${guest.guestLabel} arrived at ${guest.arrivalMin.toFixed(1)}m.`
-        );
-      }
-
-      const cookDone = prepEnd + burnerMin;
-      // Burner remains occupied until Anh's hands lift the lid & finish serving
-      const finishSlot = nextHandsSlot(Math.max(cookDone, anhFreeAt), handsFinishMin, breakStart, breakEnd);
-      const readyMin = Number((finishSlot.start + handsFinishMin).toFixed(1));
-      anhFreeAt = readyMin;
-      burnerFreeAt[earliestBurnerIdx] = readyMin;
-
-      if (finishSlot.delayedByBreak && ticketLimiter === 'none') {
-        ticketLimiter = 'break_window';
-        recordBottleneck(
-          'break_window',
-          cookDone,
-          `Claypot lid lift for ${guest.guestLabel} waited for Anh to return from her break at ${breakEnd}m.`
-        );
-      }
-
-      const waitMin = Number((readyMin - guest.arrivalMin).toFixed(1));
-      tickets.push({
-        guestIndex: guest.guestIndex,
-        guestLabel: guest.guestLabel,
-        dishName: dish.nameEn,
-        category: dish.category,
-        arrivalMin: guest.arrivalMin,
-        startMin: Number(startMin.toFixed(1)),
-        readyMin,
-        waitMin,
-        quotedWindowMin: inputs.quotedWindowMin,
-        withinQuoted: waitMin <= inputs.quotedWindowMin,
-        stockedOut: false,
-        limitingFactor: ticketLimiter,
-      });
-    } else {
-      const totalHands = handsPrepMin + handsFinishMin;
-      const earliest = Math.max(guest.arrivalMin, anhFreeAt);
-      const slot = nextHandsSlot(earliest, totalHands, breakStart, breakEnd);
-
-      if (slot.delayedByBreak) {
-        ticketLimiter = 'break_window';
-        recordBottleneck(
-          'break_window',
-          earliest,
-          `${guest.guestLabel}'s ${dish.nameEn} paused until Anh returned from break at ${breakEnd}m.`
-        );
-      } else if (anhFreeAt > guest.arrivalMin) {
-        ticketLimiter = 'anh_hands';
-        recordBottleneck(
-          'anh_hands',
-          guest.arrivalMin,
-          `Anh's hands were occupied when ${guest.guestLabel} arrived at ${guest.arrivalMin.toFixed(1)}m.`
-        );
-      }
-
-      const readyMin = Number((slot.start + totalHands).toFixed(1));
-      anhFreeAt = readyMin;
-      const waitMin = Number((readyMin - guest.arrivalMin).toFixed(1));
-
-      tickets.push({
-        guestIndex: guest.guestIndex,
-        guestLabel: guest.guestLabel,
-        dishName: dish.nameEn,
-        category: dish.category,
-        arrivalMin: guest.arrivalMin,
-        startMin: Number(slot.start.toFixed(1)),
-        readyMin,
-        waitMin,
-        quotedWindowMin: inputs.quotedWindowMin,
-        withinQuoted: waitMin <= inputs.quotedWindowMin,
-        stockedOut: false,
-        limitingFactor: ticketLimiter,
-      });
-    }
-  }
-
-  const servedTickets = tickets.filter((t) => !t.stockedOut && t.waitMin !== null);
-  const longestWaitMin =
-    servedTickets.length > 0
-      ? Math.max(...servedTickets.map((t) => t.waitMin ?? 0))
-      : 0;
+  const served = tickets.filter((t) => !t.stockedOut && t.waitMin !== null);
+  const longestWaitMin = served.length > 0 ? Math.max(...served.map((t) => t.waitMin ?? 0)) : 0;
   const averageWaitMin =
-    servedTickets.length > 0
-      ? Number(
-          (
-            servedTickets.reduce((sum, t) => sum + (t.waitMin ?? 0), 0) /
-            servedTickets.length
-          ).toFixed(1)
-        )
-      : 0;
-  const withinQuotedCount = servedTickets.filter((t) => t.withinQuoted).length;
+    served.length > 0 ? round1(served.reduce((sum, t) => sum + (t.waitMin ?? 0), 0) / served.length) : 0;
+  const first = report.limiting[0];
 
   return {
     simulated: true,
-    inputs: {
-      ...inputs,
-      preparedPortions: { ...inputs.preparedPortions },
-    },
+    inputs: { ...inputs, preparedPortions: { ...inputs.preparedPortions } },
     cohort: sortedCohort,
     tickets,
     longestWaitMin,
     averageWaitMin,
-    withinQuotedCount,
-    servedCount: servedTickets.length,
+    withinQuotedCount: served.filter((t) => t.withinQuoted).length,
+    servedCount: served.length,
     stockedOutCount: tickets.filter((t) => t.stockedOut).length,
     totalTickets: tickets.length,
-    firstLimitingResource,
-    bottleneckDetail,
-    remainingPortions: remaining,
+    firstLimitingResource: toLegacyResource(report.firstLimitingResource),
+    bottleneckDetail: first ? first.detail : 'All guests served smoothly without resource contention.',
+    remainingPortions: {
+      baguettes: report.remainingInventory.baguettes,
+      claypotPortions: report.remainingInventory.claypotPortions,
+      porkPortions: report.remainingInventory.porkPortions,
+      drinkPortions: report.remainingInventory.drinkPortions,
+    },
   };
 }
