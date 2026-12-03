@@ -1,11 +1,12 @@
 # AS restaurant — rules for coding agents
 
-You are working on **AS restaurant**, a private interactive gift for Anh plus a pickup-ordering app. The current goal is **Mini Phoenix**: a cozy, stylized 3D diorama of one Phoenix, AZ street corner where Anh cooks and Son works the drive-thru window.
+You are working on **AS restaurant**, a private interactive gift for Loan Anh (called "Anh" in older specs) plus a pickup-ordering app. The current goal is **Mini Phoenix**: a cozy, stylized 3D diorama of one Phoenix, AZ street corner where Loan Anh and Son take turns in the kitchen and at the front, guests eat in a small dining room, on the patio or come through the drive-thru, and the player can try any role.
 
 ## Read first
-1. `spec/as_restaurant_v4_full_plan.md` — the full plan. It wins over v3 for the scene, art, characters, traffic and pipeline.
-2. `spec/as_restaurant_v2_addendum.md` — still governs privacy, accessibility, live ordering, allergies, prep sheet, weather.
-3. `spec/tasks/README.md` — milestone order. Work on **one task file at a time**, in order, unless told otherwise.
+1. `spec/as_restaurant_v5_roles_plan.md` — staff rotation, the dining room, full screen, role play, legacy removal. **It wins over v4 wherever they conflict.**
+2. `spec/as_restaurant_v4_full_plan.md` — the full plan for everything v5 does not change (art bible, pipeline, budgets). It wins over v3.
+3. `spec/as_restaurant_v2_addendum.md` — still governs privacy, accessibility, live ordering, allergies, prep sheet, weather.
+4. `spec/tasks/README.md` — milestone order. Work on **one task file at a time**, in order, unless told otherwise.
 
 ## How to work
 - Before coding, restate the task's Definition of Done and list the files you will touch.
@@ -19,11 +20,12 @@ You are working on **AS restaurant**, a private interactive gift for Anh plus a 
 - **Maps:** never use Google Maps, Google 3D Tiles or Street View content as geometry, texture, tracing or position source. Use OpenStreetMap (credit "© OpenStreetMap contributors"). Blosm only in OSM mode.
 - **Art:** never copy, trace, recolor or import art, UI, sound or text from Hotpot Story or any other game. Match the feeling only.
 - **Licenses:** every third-party asset gets a line in `CREDITS.md` (name, author, URL, license) before it is committed. CC0 or MIT/BSD/Apache preferred.
-- **Simulation (`src/sim/`):** pure TypeScript. No DOM, no three, no React, no `Math.random`, no `Date.now`/`performance.now`. All randomness from the seeded RNG. Same seed + inputs ⇒ identical event log.
-- **Rendering (`src/diorama/`):** never hard-code scene coordinates. Read positions from glTF marker nodes (`SPOT_`, `SEAT_`, `PATH_`, `LIGHT_`) or `public/models/paths.json` / `spots.json`. Visual randomness uses its own RNG and never feeds back into the sim.
+- **Simulation (`src/sim/`):** pure TypeScript. No DOM, no three, no React, no `Math.random`, no `Date.now`/`performance.now`. All randomness from the seeded RNG. Player actions are `SimCommand`s applied at a game tick and recorded in the command log. Same seed + inputs + command log ⇒ identical event log.
+- **Rendering (`src/diorama/`):** never hard-code scene coordinates. Read positions from glTF marker nodes (`SPOT_`, `SEAT_`, `PATH_`, `LIGHT_`) or `public/models/paths.json` / `spots.json`; that includes camera anchors (`SPOT_cam_*`) and walking waypoints (`SPOT_way_*`). Visual randomness uses its own RNG and never feeds back into the sim. There is one scene (Mini Phoenix); the legacy scene and the `?scene=` switch are gone.
 - **Do not touch** kiosk, kitchen queue, order service, prep calculator or weather service unless the task says so. Rehearsal and story never change live order state.
-- **Accessibility:** every tappable thing in the scene also has a labeled button. Works with sound off. Reduced motion replaces continuous animation with discrete steps. Every bubble and event is mirrored in the `aria-live` activity log.
+- **Accessibility:** every tappable thing in the scene (including characters for role play) also has a labeled button or list entry. Works with sound off. Reduced motion replaces continuous animation with discrete steps (camera moves become cuts). Every bubble, event and player action is mirrored in the `aria-live` activity log. Full screen must fall back to the CSS fill mode when the Fullscreen API is refused.
 - **Language:** UI defaults to Vietnamese with an English toggle. Test diacritics with "Cơm niêu cháy giòn · Đơn đầu tiên · Ngon quá!".
+- **Names:** display names come only from `src/content/staff.json` ("Loan Anh", "Son") and role names from `src/content/roles.json`. Staff ids `anh` / `son` are code keys and are never shown.
 - **Performance budgets** (gift build, mid-range phone, low tier): ≥ 30 fps with 30 guests + 12 cars; ≤ 150 draw calls; ≤ 6 MB before first interactive frame.
 
 ## Stack (already installed)
@@ -31,4 +33,5 @@ React 19, three.js 0.187, Vite, TypeScript, Tailwind, lucide-react, oxlint. Test
 
 ## Naming
 - Existing dish IDs from `src/data/menuData.ts` are the only dish IDs.
-- glTF node prefixes: `SM_` static, `SK_` skinned, `COL_` collision, `NAV_` navmesh source, `SPOT_` interaction point, `SEAT_T<table>_<seat>`, `PATH_` curve, `LIGHT_` night light. Animation clip names match plan §4.2 / §4.4 exactly.
+- Staff ids stay `anh` and `son`; posts are `kitchen` and `front`; roles are `owner`, `cashier`, `cook`, `guest_walk`, `guest_car`.
+- glTF node prefixes: `SM_` static, `SK_` skinned, `COL_` collision, `NAV_` navmesh source, `SPOT_` interaction point, `SEAT_T<table>_<seat>`, `PATH_` curve, `LIGHT_` night light. Animation clip names match plan §4.2 / §4.4 exactly. Marker extras exported to `spots.json`: `hint`, `area` (`indoor`/`patio`), `links`, `pitch`, `fov`, `pivot`; mesh extras `zone` (`far`/`near`/`building`).
