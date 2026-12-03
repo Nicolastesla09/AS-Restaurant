@@ -49,7 +49,7 @@ class SceneErrorBoundary extends React.Component<{ children: React.ReactNode }, 
   }
 }
 
-/** Wrap a scene (legacy or Mini Phoenix): shows a short Vietnamese message when WebGL is missing or the scene throws. */
+/** Wrap a scene (Mini Phoenix): shows a short Vietnamese message when WebGL is missing or the scene throws. */
 export const SceneGuard: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const ok = React.useMemo(() => webglAvailable(), []);
   if (!ok) return <SceneFallback />;

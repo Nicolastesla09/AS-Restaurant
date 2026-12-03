@@ -113,7 +113,7 @@ test('first visit plays the opening, returning visits and ?opening=skip skip it,
   assert.equal(openingModeFor(false, ''), 'opening');
   assert.equal(openingModeFor(true, ''), 'skip');
   assert.equal(openingModeFor(false, '?opening=skip'), 'skip');
-  assert.equal(openingModeFor(true, '?scene=mini&opening=replay'), 'opening');
+  assert.equal(openingModeFor(true, '?opening=replay'), 'opening');
 });
 
 test('opening session inputs: 09:55, one scheduled cơm niêu guest, compliment guaranteed; after the opening ambient arrivals resume', () => {

@@ -39,7 +39,7 @@ export function ambientPatch(nowSec = 0, content: AmbientContent = ambientConten
   };
 }
 
-/** Sim defaults with the ambient shop on top: the story session of ?scene=mini after the first visit. */
+/** Sim defaults with the ambient shop on top: the story session of the Mini Phoenix scene after the first visit. */
 export function ambientInputs(base: SimInputs = DEFAULT_SIM_INPUTS): SimInputs {
   return mergeInputs(base, ambientPatch(0));
 }

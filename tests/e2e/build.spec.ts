@@ -5,6 +5,7 @@ import { mkdtempSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
+import { openScene } from './helpers.ts';
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const n of readdirSync(dir)) {
@@ -29,4 +30,14 @@ test('public build: relative base, OSM credit, no letter content, no absolute as
   // every shipped third-party library is named in CREDITS.md
   const credits = readFileSync('CREDITS.md', 'utf8');
   for (const lib of ['three', 'postprocessing', 'n8ao', 'three-mesh-bvh', 'recast', 'React']) expect(credits.toLowerCase()).toContain(lib.toLowerCase());
+});
+
+test('legacy scene code is gone from the bundle and ?scene=legacy shows Mini Phoenix', async ({ page }) => {
+  test.setTimeout(240_000);
+  const out = mkdtempSync(join(tmpdir(), 'as-dist-'));
+  execFileSync('npx', ['vite', 'build', '--base', './', '--outDir', out, '--emptyOutDir'], { stdio: 'pipe' });
+  const js = walk(out).filter((f) => /assets\/.*\.js$/.test(f)).map((f) => readFileSync(f, 'utf8')).join('\n');
+  for (const s of ['PhoenixDioramaController', 'LunchRushRehearsal', 'runLunchRushRehearsal']) expect(js).not.toContain(s);
+  await openScene(page, 'scene=legacy&opening=skip');
+  await expect(page.getByTestId('mini-phoenix-canvas')).toBeVisible();
 });

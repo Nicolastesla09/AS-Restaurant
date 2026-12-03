@@ -43,7 +43,7 @@ export type SceneStatus =
   | { phase: 'ready' }
   | { phase: 'error'; message: string; problems: string[] };
 
-/** Fixed seed of the default scenario shown by ?scene=mini (plan 6.2); same seed gives the same shop day. */
+/** Fixed seed of the default scenario shown by the Mini Phoenix scene (plan 6.2); same seed gives the same shop day. */
 export const DEFAULT_SEED = 2026;
 
 /** A tap closer than this to a hot spot (CSS px) counts as a tap on it. */
@@ -65,7 +65,7 @@ export interface SessionSpec {
 }
 
 export interface MiniPhoenixOptions {
-  /** Run the simulation, actors and traffic (the ?scene=mini view). Without it the scene is the static diorama. */
+  /** Run the simulation, actors and traffic (the Mini Phoenix scene). Without it the scene is the static diorama. */
   simulate?: boolean;
   /** Seed for the default scenario. */
   seed?: number;

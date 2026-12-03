@@ -6,7 +6,7 @@ import { fastForward, openScene } from './helpers.ts';
 for (const [name, viewport] of [['phone', { width: 390, height: 844 }], ['desktop', { width: 1280, height: 800 }]] as const) {
   test(`mid-rush at noon, centre preset (${name})`, async ({ page }) => {
     await page.setViewportSize(viewport);
-    await openScene(page, 'opening=skip&scene=mini');
+    await openScene(page, 'opening=skip');
     await page.getByRole('button', { name: 'Về giữa' }).click();
     // The shop opens at 11:00. Advance in small steps so the actors see every arrival, then freeze the sim at noon.
     for (let i = 0; i < 8; i++) {
