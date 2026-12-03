@@ -11,7 +11,8 @@ IN=assets/build
 OUT=public/models
 GT="npx --no-install gltf-transform"
 mkdir -p "$OUT"
-for name in env_corner restaurant props; do
+for name in env_corner restaurant props chars_base anims vehicles; do
+  [ -f "$IN/$name.glb" ] || { echo "skip $name (not built)"; continue; }
   $GT optimize "$IN/$name.glb" "$OUT/$name.glb" \
     --compress meshopt --meshopt-level high \
     --flatten false --join false --instance false --palette false --simplify false \
