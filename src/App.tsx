@@ -6,6 +6,7 @@ import { Navigation } from './components/Layout/Navigation.tsx';
 import { ApologyModal } from './components/Simulator/ApologyModal.tsx';
 import { FirstTicketModal } from './components/Simulator/FirstTicketModal.tsx';
 import { LunchRushRehearsal } from './components/Simulator/LunchRushRehearsal.tsx';
+import { MiniPhoenixView } from './components/Simulator/MiniPhoenixView.tsx';
 import { PhoenixSimCanvas } from './components/Simulator/PhoenixSimCanvas.tsx';
 import { SHOP_CONFIG } from './config/shopConfig.ts';
 import { liveOrderService, type SubmitOrderResult } from './services/orderService.ts';
@@ -92,6 +93,12 @@ function makeRequestId(): string {
 
 export function App() {
   const initialOpening = loadInitialOpeningStage();
+  // Scene switch (M0): ?scene=legacy (default) or ?scene=mini. Default flips to mini in M8.
+  const [sceneMode] = useState<'legacy' | 'mini'>(() =>
+    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('scene') === 'mini'
+      ? 'mini'
+      : 'legacy'
+  );
   const [activeTab, setActiveTab] = useState<TabId>('sim');
   const [openingStage, setOpeningStage] = useState<OpeningStage>(initialOpening.stage);
   const [openedAtLabel, setOpenedAtLabel] = useState<string | undefined>(
@@ -349,7 +356,14 @@ export function App() {
       <main className="flex-1 w-full max-w-6xl mx-auto px-4 pt-4 pb-6">
         {activeTab === 'sim' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            <div className={openingStage === 'open' ? 'lg:col-span-7' : 'lg:col-span-12'}>
+            <div
+              className={
+                sceneMode === 'legacy' && openingStage === 'open' ? 'lg:col-span-7' : 'lg:col-span-12'
+              }
+            >
+              {sceneMode === 'mini' ? (
+                <MiniPhoenixView />
+              ) : (
               <PhoenixSimCanvas
                 weather={weather}
                 openingStage={openingStage}
@@ -366,9 +380,10 @@ export function App() {
                 onReplayOpening={handleReplayOpening}
                 onStatsChange={setSimStats}
               />
+              )}
             </div>
 
-            {openingStage === 'open' && (
+            {sceneMode === 'legacy' && openingStage === 'open' && (
               <div className="lg:col-span-5 pb-20 sm:pb-0">
                 <LunchRushRehearsal
                   stats={simStats}
