@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "note": "Display names, owner flag and default skills. Internal staff ids ('anh', 'son') are code keys only and are never shown. skill is a hands-time multiplier per post (1.0 = as written in recipes.json).",
+  "staff": {
+    "anh": {
+      "name": "Loan Anh",
+      "owner": true,
+      "address": { "vi": "chị Loan Anh", "en": "Loan Anh" },
+      "skill": { "kitchen": 1.0, "front": 1.0 },
+      "apron": "anh"
+    },
+    "son": {
+      "name": "Son",
+      "owner": false,
+      "address": { "vi": "Son", "en": "Son" },
+      "skill": { "kitchen": 1.15, "front": 1.0 },
+      "apron": "son"
+    }
+  }
+}

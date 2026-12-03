@@ -43,7 +43,7 @@ const sources = files(SIM_DIR).map((f) => ({ name: relative(SIM_DIR, f), raw: re
 
 test('src/sim contains the expected modules', () => {
   const names = sources.map((s) => s.name);
-  for (const n of ['rng.ts', 'clock.ts', 'types.ts', 'recipes.ts', 'staff.ts', 'scheduler.ts', 'lane.ts', 'guests.ts', 'engine.ts', 'report.ts', 'worker.ts']) {
+  for (const n of ['rng.ts', 'clock.ts', 'types.ts', 'recipes.ts', 'staff.ts', 'scheduler.ts', 'lane.ts', 'guests.ts', 'engine.ts', 'report.ts', 'rotation.ts', 'worker.ts']) {
     assert.ok(names.includes(n), `missing ${n}`);
   }
 });

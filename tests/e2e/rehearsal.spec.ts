@@ -24,7 +24,7 @@ test('removing Son changes the limiting resource', async ({ page }) => {
   await quickRun(page);
   const withoutSon = await limiting(page);
   expect(withoutSon).not.toEqual(withSon);
-  expect(withoutSon).toMatch(/Tay Anh|Son ở cửa sổ/);
+  expect(withoutSon).toMatch(/Tay đầu bếp|Quầy trước/);
 });
 
 test('lane capacity 6, 20 arrivals per 10 minutes, 80 percent drive-thru: balked cars and a limiting lane', async ({ page }) => {

@@ -3,8 +3,8 @@
 //   2. customer-facing work: hand-offs and order taking
 //   3. the oldest ticket's next step
 //   4. bussing and restocking
-import { canStartTask, PRIMARY_ROLE, unavailableReason, type StaffState } from './staff.ts';
-import type { StaffId, StationId, StepRole } from './types.ts';
+import { canStartTask, POST_FOR_ROLE, unavailableReason, type StaffState } from './staff.ts';
+import type { PostId, StaffId, StationId, StepRole } from './types.ts';
 
 export type Priority = 1 | 2 | 3 | 4;
 
@@ -23,6 +23,8 @@ export interface SchedOptions {
   crossCover: boolean;
   /** Hands-time multiplier when a staff member covers the other role. */
   penalty: number;
+  /** Hands-time multiplier per person and post (1.0 = as written in recipes.json). Missing means 1.0. */
+  skill?: Record<StaffId, Record<PostId, number>>;
 }
 
 export interface StationGate<T extends SchedTask> {
@@ -41,6 +43,7 @@ export interface Assignment<T extends SchedTask> {
 export type BlockReason =
   | { kind: 'staff_busy'; staff: StaffId }
   | { kind: 'staff_break'; staff: StaffId }
+  | { kind: 'staff_rotation'; staff: StaffId }
   | { kind: 'no_staff' }
   | { kind: 'station'; station: StationId };
 
@@ -69,27 +72,37 @@ interface Candidate {
   penalized: boolean;
 }
 
-/** Staff who may take a task of `role`, primary people first, then cross-cover candidates. */
+/** Hands time after the person's skill at the task's post (their own post for 'any' work), before any cross-cover penalty. */
+export function skilledHands(handsSec: number, role: StepRole, person: StaffState, skill?: SchedOptions['skill']): number {
+  const post = role === 'any' ? person.post : POST_FOR_ROLE[role];
+  const mult = skill?.[person.id]?.[post] ?? 1;
+  return mult === 1 ? handsSec : Math.ceil(handsSec * mult);
+}
+
+/**
+ * Staff who may take a task of `role`: the holder of the matching post first, then cross-cover candidates.
+ * `posts` overrides the posts stored on the staff records (tests). 'any' work goes to the front holder first.
+ */
 export function candidatesFor(
   role: StepRole,
   staff: Record<StaffId, StaffState>,
-  options: Pick<SchedOptions, 'crossCover'>
+  options: Pick<SchedOptions, 'crossCover'> & { posts?: Record<StaffId, PostId> }
 ): Candidate[] {
+  const postOf = (id: StaffId): PostId => options.posts?.[id] ?? staff[id].post;
+  const holder = (post: PostId): StaffId => (postOf('anh') === post ? 'anh' : 'son');
   const out: Candidate[] = [];
   if (role === 'any') {
-    // Son's spare capacity is used first, so Anh stays on the cooking work.
-    for (const id of ['son', 'anh'] as const) {
+    // The front holder's spare capacity is used first, so the cook stays on the cooking work.
+    for (const id of [holder('front'), holder('kitchen')]) {
       if (staff[id].present) out.push({ staff: staff[id], penalized: false });
     }
     return out;
   }
-  for (const id of ['anh', 'son'] as const) {
-    if (PRIMARY_ROLE[id] === role && staff[id].present) out.push({ staff: staff[id], penalized: false });
-  }
-  const other = role === 'cook' ? staff.son : staff.anh;
-  // Without Son, Anh always covers the window; otherwise cross-cover is a toggle.
-  const soloWindow = role === 'window' && !staff.son.present;
-  if (other.present && (options.crossCover || soloWindow)) out.push({ staff: other, penalized: true });
+  const primary = staff[holder(POST_FOR_ROLE[role])];
+  const other = staff[primary.id === 'anh' ? 'son' : 'anh'];
+  if (primary.present) out.push({ staff: primary, penalized: false });
+  // Without the post holder the other person always covers; otherwise cross-cover is a toggle.
+  if (other.present && (options.crossCover || !primary.present)) out.push({ staff: other, penalized: true });
   return out;
 }
 
@@ -111,7 +124,8 @@ export function schedule<T extends SchedTask>(
     let reasonSet = false;
 
     for (const cand of candidates) {
-      const hands = cand.penalized ? penalizedHands(task.handsSec, options.penalty) : task.handsSec;
+      const skilled = skilledHands(task.handsSec, task.role, cand.staff, options.skill);
+      const hands = cand.penalized ? penalizedHands(skilled, options.penalty) : skilled;
       if (!taken.has(cand.staff.id) && canStartTask(cand.staff, options.now, hands)) {
         chosen = { cand, hands };
         break;
@@ -121,7 +135,9 @@ export function schedule<T extends SchedTask>(
         reason =
           why === 'busy'
             ? { kind: 'staff_busy', staff: cand.staff.id }
-            : { kind: 'staff_break', staff: cand.staff.id };
+            : why === 'rotation'
+              ? { kind: 'staff_rotation', staff: cand.staff.id }
+              : { kind: 'staff_break', staff: cand.staff.id };
         reasonSet = true;
       }
     }

@@ -1,48 +1,53 @@
 // Rehearsal report formatting (M7): turns a SimReport into plain Vietnamese (or English, M8) for the screen. Pure, so it is tested
 // without a browser. Every function takes an optional language and defaults to Vietnamese.
-import type { Channel, LimitingResourceId, SimReport, StationId } from '../sim/types.ts';
+import { staffName } from '../content/index.ts';
+import type { Channel, LimitingResourceId, PostId, SimReport, StaffId, StationId } from '../sim/types.ts';
 
 export type ReportLang = 'vi' | 'en';
 
 /** Names of the limiting resources, as the owner says them in the kitchen. */
 export const RESOURCE_NAME_EN: Record<LimitingResourceId, string> = {
   burner: 'Claypot burners',
-  anh: 'Anh’s hands',
-  son: 'Son at the window',
+  cook: 'Cook’s hands',
+  front: 'The front',
   lane: 'Lane full',
   seats: 'No free tables',
   portions: 'Out of ingredients',
   break: 'Break time',
+  rotation: 'Shift swap',
 };
 export const RESOURCE_NAME: Record<LimitingResourceId, string> = {
   burner: 'Lò niêu',
-  anh: 'Tay Anh',
-  son: 'Son ở cửa sổ',
+  cook: 'Tay đầu bếp',
+  front: 'Quầy trước',
   lane: 'Làn xe đầy',
   seats: 'Hết bàn',
   portions: 'Hết nguyên liệu',
   break: 'Giờ nghỉ',
+  rotation: 'Đang đổi ca',
 };
 
 /** One plain sentence per resource: what it means for the shop. */
 export const RESOURCE_PLAIN: Record<LimitingResourceId, string> = {
   burner: 'Cả hai lò niêu đều đang bận, đơn mới phải chờ lò trống.',
-  anh: 'Tay Anh không rảnh: Anh còn đang làm món khác nên đơn kế tiếp phải chờ.',
-  son: 'Son còn bận ở cửa sổ nên món đã xong phải chờ mới được đưa ra.',
+  cook: 'Tay đầu bếp không rảnh: người ở bếp còn đang làm món khác nên đơn kế tiếp phải chờ.',
+  front: 'Quầy trước còn bận nên món đã xong phải chờ mới được đưa ra.',
   lane: 'Làn xe đã đầy, xe mới không vào được hoặc bỏ đi.',
   seats: 'Hết bàn ở sân, khách ăn tại chỗ phải chờ hoặc bỏ về.',
   portions: 'Hết nguyên liệu nên có món không làm được.',
   break: 'Có người đang nghỉ nên bếp hoặc cửa sổ thiếu một tay.',
+  rotation: 'Hai người đang đi đổi ca và bàn giao nên đơn kế tiếp phải chờ.',
 };
 
 export const RESOURCE_PLAIN_EN: Record<LimitingResourceId, string> = {
   burner: 'Both claypot burners are busy, so new orders wait for a free burner.',
-  anh: 'Anh’s hands are full with another dish, so the next order has to wait.',
-  son: 'Son is still busy at the window, so finished food waits to be handed out.',
+  cook: 'The cook’s hands are full with another dish, so the next order has to wait.',
+  front: 'The front is still busy, so finished food waits to be handed out.',
   lane: 'The lane is full: new cars cannot get in, or drive away.',
   seats: 'No free tables on the patio: guests who eat in wait or leave.',
   portions: 'Ingredients ran out, so some dishes cannot be made.',
   break: 'Someone is on a break, so the kitchen or the window is a pair of hands short.',
+  rotation: 'Both people are walking over and handing the posts over, so the next order waits.',
 };
 
 export const CHANNEL_NAME: Record<Channel, string> = { drive_thru: 'Xe qua cửa sổ', walk_up: 'Khách đi bộ', dine_in: 'Ăn tại sân' };
@@ -93,9 +98,12 @@ export interface UtilizationRow {
 
 export function utilizationRows(report: SimReport, lang: ReportLang = 'vi'): UtilizationRow[] {
   const names = lang === 'vi' ? STATION_NAME : STATION_NAME_EN;
+  const postNames: Record<PostId, string> = lang === 'vi' ? { kitchen: 'Bếp', front: 'Quầy trước' } : { kitchen: 'Kitchen post', front: 'Front post' };
   const rows: UtilizationRow[] = [
-    { id: 'anh', label: lang === 'vi' ? 'Tay Anh' : 'Anh’s hands', pct: percent(report.staffUtilization.anh) },
-    { id: 'son', label: 'Son', pct: percent(report.staffUtilization.son) },
+    { id: 'post_kitchen', label: postNames.kitchen, pct: percent(report.postUtilization.kitchen) },
+    { id: 'post_front', label: postNames.front, pct: percent(report.postUtilization.front) },
+    { id: 'anh', label: staffName('anh', lang), pct: percent(report.staffUtilization.anh) },
+    { id: 'son', label: staffName('son', lang), pct: percent(report.staffUtilization.son) },
   ];
   for (const [id, v] of Object.entries(report.stationUtilization) as [StationId, number][]) {
     if (v === undefined) continue;
@@ -177,6 +185,35 @@ function headlineEn(report: SimReport): string {
   return `${parts.join(', ')}.${first}`;
 }
 
+export interface RotationBlock {
+  /** False when nobody swapped (rotation off or no swap needed); the UI still shows the block when it was requested. */
+  count: number;
+  skipped: number;
+  deferred: number;
+  handoff: string;
+  handoffMin: number;
+  crispLost: number;
+  /** Share of each person's time at each post, 0..100. */
+  people: { id: StaffId; name: string; kitchenPct: number; frontPct: number }[];
+  summary: string;
+}
+
+export function rotationBlock(report: SimReport, lang: ReportLang = 'vi'): RotationBlock {
+  const people = (['anh', 'son'] as const).map((id) => {
+    const k = report.staffPostSec[id].kitchen;
+    const f = report.staffPostSec[id].front;
+    const total = Math.max(1, k + f);
+    return { id, name: staffName(id, lang), kitchenPct: Math.round((k / total) * 100), frontPct: 100 - Math.round((k / total) * 100) };
+  });
+  const r = report.rotation;
+  const minutes = Math.round((r.handoffSec / 60) * 10) / 10;
+  const summary =
+    lang === 'vi'
+      ? `${r.count} lần đổi ca, ${minutes} phút bàn giao, ${r.crispLostNearRotation} niêu mất độ giòn gần lúc đổi ca.`
+      : `${r.count} shift swap${r.count === 1 ? '' : 's'}, ${minutes} min of hand-overs, ${r.crispLostNearRotation} claypot crust${r.crispLostNearRotation === 1 ? '' : 's'} lost near a swap.`;
+  return { count: r.count, skipped: r.skipped, deferred: r.deferred, handoff: formatDuration(r.handoffSec, lang), handoffMin: minutes, crispLost: r.crispLostNearRotation, people, summary };
+}
+
 export interface ReportView {
   headline: string;
   perfect: boolean;
@@ -189,6 +226,7 @@ export interface ReportView {
   complimentsText: string;
   channels: { channel: Channel; name: string; count: number; longest: string; average: string }[];
   longestWait: string;
+  rotation: RotationBlock;
 }
 
 export function formatReport(report: SimReport, lang: ReportLang = 'vi'): ReportView {
@@ -214,6 +252,7 @@ export function formatReport(report: SimReport, lang: ReportLang = 'vi'): Report
       average: formatDuration(c.averageWaitSec, lang),
     })),
     longestWait: formatDuration(report.longestWaitSec, lang),
+    rotation: rotationBlock(report, lang),
   };
 }
 
@@ -249,8 +288,10 @@ const METRICS: Metric[] = [
   { key: 'longest', label: 'Chờ lâu nhất', labelEn: 'Longest wait', value: (r) => r.longestWaitSec, format: dur, higherIsBetter: false },
   { key: 'handoff', label: 'Món xong chờ đưa ra', labelEn: 'Finished food waiting to be handed out', value: (r) => r.longestHandoffWaitSec, format: dur, higherIsBetter: false },
   { key: 'compliments', label: 'Lời khen', labelEn: 'Compliments', value: (r) => r.compliments, format: count, higherIsBetter: true },
-  { key: 'anh', label: 'Tay Anh bận', labelEn: 'Anh’s hands busy', value: (r) => percent(r.staffUtilization.anh), format: (n) => `${n}%`, higherIsBetter: false },
-  { key: 'son', label: 'Son bận', labelEn: 'Son busy', value: (r) => percent(r.staffUtilization.son), format: (n) => `${n}%`, higherIsBetter: false },
+  { key: 'anh', label: `${staffName('anh')} bận`, labelEn: `${staffName('anh')} busy`, value: (r) => percent(r.staffUtilization.anh), format: (n) => `${n}%`, higherIsBetter: false },
+  { key: 'son', label: `${staffName('son')} bận`, labelEn: `${staffName('son')} busy`, value: (r) => percent(r.staffUtilization.son), format: (n) => `${n}%`, higherIsBetter: false },
+  { key: 'swaps', label: 'Số lần đổi ca', labelEn: 'Shift swaps', value: (r) => r.rotation.count, format: count, higherIsBetter: false },
+  { key: 'handover', label: 'Phút bàn giao', labelEn: 'Hand-over minutes', value: (r) => Math.round((r.rotation.handoffSec / 60) * 10) / 10, format: (n, lang) => (lang === 'vi' ? `${n} phút` : `${n} min`), higherIsBetter: false },
 ];
 
 export function compareReports(a: SimReport, b: SimReport, lang: ReportLang = 'vi'): CompareRow[] {

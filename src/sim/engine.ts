@@ -16,11 +16,13 @@ import { createReportCollector, type ReportCollector } from './report.ts';
 import { createStreams, type Streams } from './rng.ts';
 import { DEFAULT_STATION_CAPACITY, mergeInputs } from './scenario.ts';
 import { schedule, type Assignment, type Blocked, type SchedTask, type StationGate } from './scheduler.ts';
+import { createRotation, isReserved, noteOpened, requestCommand, updateRotation, type RotationState } from './rotation.ts';
 import {
   addBreak,
   createStaff,
   endActiveBreak,
-  HOME_SLOT,
+  HANDOFF_SLOT,
+  homeSlotFor,
   OFFSTAGE_SLOT,
   updateBreaks,
   type StaffState,
@@ -29,6 +31,7 @@ import type {
   DialogueContent,
   GuestsContent,
   LimitingResourceId,
+  PostId,
   RecipeStep,
   RecipesContent,
   ScheduledArrival,
@@ -37,6 +40,8 @@ import type {
   SimInputs,
   SimReport,
   SimSnapshot,
+  SnapshotStaff,
+  StaffContent,
   StaffId,
   Station,
   StationId,
@@ -47,6 +52,8 @@ export interface SimContent {
   recipes: RecipesContent;
   dialogue: DialogueContent;
   guests: GuestsContent;
+  /** Display names and the owner flag, as data (the sim never hard-codes a person's name). */
+  staff: StaffContent;
 }
 
 export interface Sim {
@@ -151,10 +158,15 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     collector.onEvent(e);
   };
 
+  const firstCook = inputs.rotation.firstCook;
+  const postFor = (id: StaffId): PostId => (id === firstCook ? 'kitchen' : 'front');
   const staff: Record<StaffId, StaffState> = {
-    anh: createStaff('anh', true, inputs.breaks),
-    son: createStaff('son', inputs.sonPresent, inputs.breaks),
+    anh: createStaff('anh', true, inputs.breaks, postFor('anh')),
+    son: createStaff('son', inputs.sonPresent, inputs.breaks, postFor('son')),
   };
+  let rotation: RotationState = createRotation();
+  /** Game-second of the last rotation request, for the crisp-lost-near-rotation count. */
+  let lastRotationRequestAt: number | null = null;
 
   const stations = new Map<StationId, Station>();
   for (const [id, cap] of Object.entries(stationCapacities(inputs)) as [StationId, number][]) {
@@ -192,10 +204,12 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
 
   const carOf = (g: GuestRecord) => (g.vehicleId ? lane.get(g.vehicleId) : undefined);
 
+  const holderOf = (post: PostId): StaffId => (staff.anh.post === post ? 'anh' : 'son');
+  const nameOf = (id: StaffId): string => content.staff.staff[id].name;
+
   function resourceForStation(task: EngineTask, station: StationId): LimitingResourceId {
     if (station === 'burner') return 'burner';
-    if (task.step.role === 'cook') return 'anh';
-    return staff.son.present ? 'son' : 'anh';
+    return task.step.role === 'cook' ? 'cook' : 'front';
   }
 
   function releaseUnit(ticket: TicketRec) {
@@ -413,6 +427,8 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     person.busyUntil = now + a.handsSec;
     person.busySec += a.handsSec;
     person.at = slotFor(task);
+    person.task = task.step.name;
+    person.taskTicket = task.ticket?.id ?? null;
     if (task.kind === 'take_order') {
       const g = guests.get(task.guestId!)!;
       g.phase = 'ordering';
@@ -444,7 +460,11 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     if (t.status === 'placed' || t.status === 'accepted') t.status = 'in_progress';
     if (task.continuation && ts.phase === 'cook') {
       const late = now - ts.eligibleAt;
-      t.crispy = t.crispy !== false && late <= inputs.crustGraceSec;
+      const wasCrispy = t.crispy !== false;
+      t.crispy = wasCrispy && late <= inputs.crustGraceSec;
+      if (wasCrispy && !t.crispy && lastRotationRequestAt !== null && now - lastRotationRequestAt <= inputs.rotation.walkSec + inputs.rotation.handoffSec + inputs.crustGraceSec) {
+        collector.crispLostNearRotation();
+      }
     }
     const duration = Math.max(handsSec, ts.step.stationSec);
     if (task.station && unit !== null) {
@@ -592,6 +612,80 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     }
   }
 
+  // ---------- rotation ----------
+
+  function kitchenBacklog(): number {
+    let n = 0;
+    for (const t of tickets.values()) {
+      if (t.cancelled || t.running || t.cursor >= t.steps.length) continue;
+      const ts = t.steps[t.cursor];
+      if (ts.state === 'pending' && ts.step.role === 'cook' && ts.step.handsSec > 0) n += 1;
+    }
+    return n;
+  }
+
+  /** Seconds until a held burner needs a pair of hands for its next step (0 when it already does), null when none does. */
+  function continuationDueIn(now: number): number | null {
+    let best: number | null = null;
+    for (const t of tickets.values()) {
+      if (t.cancelled || t.held === null) continue;
+      let due: number | null = null;
+      if (!t.running) {
+        const ts = t.steps[t.cursor];
+        if (ts && ts.state === 'pending' && ts.step.station === t.held.station) due = 0;
+      } else {
+        const job = jobs.find((j) => j.kind === 'step' && j.ticket === t);
+        const next = t.steps[t.cursor + 1];
+        if (job && next && next.step.station === t.held.station) due = Math.max(0, job.finishAt - now);
+      }
+      if (due !== null && (best === null || due < best)) best = due;
+    }
+    return best;
+  }
+
+  function updateRotationState(now: number) {
+    const view = (id: StaffId) => ({ present: staff[id].present, onBreak: staff[id].onBreak, busyUntil: staff[id].busyUntil, post: staff[id].post });
+    const upd = updateRotation(rotation, {
+      now,
+      open,
+      policy: inputs.rotation,
+      staff: { anh: view('anh'), son: view('son') },
+      kitchenSkill: { anh: inputs.staffProfiles.anh.skill.kitchen, son: inputs.staffProfiles.son.skill.kitchen },
+      kitchenBacklog: kitchenBacklog(),
+      continuationDueIn: continuationDueIn(now),
+    });
+    rotation = upd.state;
+    if (upd.request) {
+      lastRotationRequestAt = now;
+      emit({ t: now, type: 'rotation_requested', reason: upd.request });
+    }
+    if (upd.skip) emit({ t: now, type: 'rotation_skipped', reason: upd.skip });
+    if (upd.defer) emit({ t: now, type: 'rotation_deferred', untilSec: upd.defer.untilSec });
+    if (upd.start) {
+      const sec = upd.start.endsAt - now;
+      for (const id of ['anh', 'son'] as const) {
+        staff[id].busyUntil = upd.start.endsAt;
+        staff[id].busySec += sec;
+        staff[id].at = HANDOFF_SLOT;
+        staff[id].task = 'rotate';
+        staff[id].taskTicket = null;
+      }
+      collector.handoff(sec);
+    }
+    if (upd.finish) {
+      for (const id of ['anh', 'son'] as const) {
+        staff[id].post = upd.finish.posts[id];
+        staff[id].at = homeSlotFor(staff[id].post);
+        staff[id].task = null;
+        staff[id].taskTicket = null;
+      }
+      emit({ t: now, type: 'staff_rotated', posts: { ...upd.finish.posts }, reason: upd.finish.reason });
+    }
+    const reserved = isReserved(rotation);
+    staff.anh.reserved = reserved;
+    staff.son.reserved = reserved;
+  }
+
   // ---------- tick ----------
 
   function tickOnce() {
@@ -604,11 +698,18 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     // 2. Staff: return home when free, breaks.
     for (const id of ['anh', 'son'] as const) {
       const p = staff[id];
-      if (p.present && !p.onBreak && p.busyUntil <= now) p.at = HOME_SLOT[id];
+      if (p.present && !p.onBreak && p.busyUntil <= now) {
+        p.at = homeSlotFor(p.post);
+        p.task = null;
+        p.taskTicket = null;
+      }
       for (const tr of updateBreaks(p, now)) {
         emit({ t: now, type: tr.kind === 'started' ? 'staff_break_started' : 'staff_break_ended', staff: tr.staff });
       }
     }
+
+    // 2b. Rotation: request, reserve, swap.
+    updateRotationState(now);
 
     // 3. Arrivals.
     if (open) {
@@ -640,6 +741,11 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     collector.sample({
       now,
       staffBusy: { anh: staff.anh.busyUntil > now, son: staff.son.busyUntil > now },
+      posts: { anh: staff.anh.present ? staff.anh.post : null, son: staff.son.present ? staff.son.post : null },
+      postBusy: {
+        kitchen: staff[holderOf('kitchen')].present && staff[holderOf('kitchen')].busyUntil > now,
+        front: staff[holderOf('front')].present && staff[holderOf('front')].busyUntil > now,
+      },
       stationBusy,
       lane: lane.occupancy(),
       counter,
@@ -667,7 +773,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     }
     const timed = tasks.filter((t) => !(t.kind === 'step' && t.handsSec === 0));
     claimedUnits.clear();
-    const result = schedule(timed, staff, { now, crossCover: inputs.crossCover, penalty: inputs.crossCoverPenalty }, gate);
+    const result = schedule(timed, staff, { now, crossCover: inputs.crossCover, penalty: inputs.crossCoverPenalty, skill: { anh: inputs.staffProfiles.anh.skill, son: inputs.staffProfiles.son.skill } }, gate);
     for (const a of result.assignments) {
       const unit = claimedUnits.get(a.task.key);
       if (unit !== undefined && a.task.station) {
@@ -691,13 +797,16 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
           resource = resourceForStation(task, b.reason.station);
           break;
         case 'staff_busy':
-          resource = b.reason.staff;
+          resource = staff[b.reason.staff].post === 'kitchen' ? 'cook' : 'front';
+          break;
+        case 'staff_rotation':
+          resource = 'rotation';
           break;
         case 'staff_break':
           resource = 'break';
           break;
         default:
-          resource = task.role === 'cook' ? 'anh' : 'son';
+          resource = task.role === 'cook' ? 'cook' : 'front';
       }
       const what = task.ticket ? `${task.ticket.id} (${task.ticket.dishId}) step ${task.step.name}` : task.guestId ? `${task.guestId} ordering` : `table ${task.tableIndex! + 1} bussing`;
       collector.blocked({
@@ -720,10 +829,12 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     switch (resource) {
       case 'burner':
         return `All ${inputs.burnerCount} burners were busy when ${what} needed one (${at}).`;
-      case 'anh':
-        return `Anh was busy when ${what} needed her (${at}).`;
-      case 'son':
-        return `Son was busy at the window when ${what} needed him (${at}).`;
+      case 'cook':
+        return `The kitchen post (${nameOf(holderOf('kitchen'))}) was busy when ${what} needed it (${at}).`;
+      case 'front':
+        return `The front post (${nameOf(holderOf('front'))}) was busy when ${what} needed it (${at}).`;
+      case 'rotation':
+        return `${what} waited for the shift swap (${at}).`;
       case 'break':
         return `${what} waited for a staff break to end (${at}).`;
       default:
@@ -750,7 +861,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     if (patch.sonPresent !== undefined) {
       staff.son.present = patch.sonPresent;
       if (!patch.sonPresent && !staff.son.onBreak) staff.son.at = staff.son.busyUntil > now ? staff.son.at : OFFSTAGE_SLOT;
-      if (patch.sonPresent && staff.son.busyUntil <= now && !staff.son.onBreak) staff.son.at = HOME_SLOT.son;
+      if (patch.sonPresent && staff.son.busyUntil <= now && !staff.son.onBreak) staff.son.at = homeSlotFor(staff.son.post);
     }
     if (patch.breaks) {
       for (const id of ['anh', 'son'] as const) {
@@ -766,6 +877,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       case 'open_shop':
         if (!open) {
           open = true;
+          rotation = noteOpened(rotation, now);
           emit({ t: now, type: 'shop_opened' });
         }
         break;
@@ -794,10 +906,30 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       case 'end_break':
         endActiveBreak(staff[cmd.staff], now);
         break;
+      case 'rotate_now':
+        rotation = requestCommand(rotation);
+        break;
     }
   }
 
   // ---------- public ----------
+
+  function snapshotStaff(id: StaffId, now: number): SnapshotStaff {
+    const p = staff[id];
+    const busy = p.busyUntil > now;
+    return {
+      present: p.present,
+      onBreak: p.onBreak,
+      post: p.post,
+      role: p.post === 'kitchen' ? 'cook' : inputs.staffProfiles[id].owner ? 'owner' : 'cashier',
+      at: p.at,
+      busy,
+      task: busy ? p.task : null,
+      ticketId: busy ? p.taskTicket : null,
+      reserved: p.reserved,
+      rotating: busy && p.task === 'rotate',
+    };
+  }
 
   function snapshot(): SimSnapshot {
     const now = clock.now;
@@ -831,6 +963,8 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       seats,
       staffAt: { anh: staff.anh.at, son: staff.son.at },
       staffBusy: { anh: staff.anh.busyUntil > now, son: staff.son.busyUntil > now },
+      staff: { anh: snapshotStaff('anh', now), son: snapshotStaff('son', now) },
+      rotation: { mode: inputs.rotation.mode, nextAtSec: rotation.nextAtSec, pending: rotation.phase !== 'idle', count: rotation.count },
       burners: {
         busy: burner.units.filter((u) => u.busyUntil > now).length,
         held: burner.units.filter((u) => u.heldBy !== null && u.busyUntil <= now).length,
@@ -870,7 +1004,8 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
         jobs.length === 0 &&
         ![...guests.values()].some((g) => g.phase !== 'done') &&
         lane.cars.length === 0 &&
-        !tables.some((t) => t.needsBussing)
+        !tables.some((t) => t.needsBussing) &&
+        rotation.phase !== 'swapping'
       );
     },
   };

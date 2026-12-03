@@ -71,7 +71,7 @@ test('a longer cook time slows the shop and the rerun keeps the same guests', ()
 });
 
 test('report formatting uses the plain Vietnamese resource names', () => {
-  assert.deepEqual(Object.values(RESOURCE_NAME), ['Lò niêu', 'Tay Anh', 'Son ở cửa sổ', 'Làn xe đầy', 'Hết bàn', 'Hết nguyên liệu', 'Giờ nghỉ']);
+  assert.deepEqual(Object.values(RESOURCE_NAME), ['Lò niêu', 'Tay đầu bếp', 'Quầy trước', 'Làn xe đầy', 'Hết bàn', 'Hết nguyên liệu', 'Giờ nghỉ', 'Đang đổi ca']);
   const f = defaultForm();
   f.arrivalsPer10Min = 10;
   f.burners = 1;

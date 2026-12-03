@@ -1,11 +1,28 @@
 // Typed, validated access to the JSON content files.
-import { parseDialogue, parseGuests, parseRecipes, parseSceneConfig } from '../sim/content.ts';
+import { parseDialogue, parseGuests, parseRecipes, parseRoles, parseSceneConfig, parseStaff } from '../sim/content.ts';
+import type { StaffId } from '../sim/types.ts';
 import dialogueJson from './dialogue.json' with { type: 'json' };
 import guestsJson from './guests.json' with { type: 'json' };
 import recipesJson from './recipes.json' with { type: 'json' };
+import rolesJson from './roles.json' with { type: 'json' };
 import sceneJson from './scene.config.json' with { type: 'json' };
+import staffJson from './staff.json' with { type: 'json' };
 
 export const recipesContent = parseRecipes(recipesJson);
 export const dialogueContent = parseDialogue(dialogueJson);
 export const guestsContent = parseGuests(guestsJson);
 export const sceneConfig = parseSceneConfig(sceneJson);
+export const staffContent = parseStaff(staffJson);
+export const rolesContent = parseRoles(rolesJson);
+
+type DisplayLang = 'vi' | 'en';
+
+/** The one place a person's display name comes from. Staff ids are code keys and are never shown. */
+export function staffName(id: StaffId, _lang?: DisplayLang): string {
+  return staffContent.staff[id].name;
+}
+
+/** How a person is addressed in a sentence ("chị Loan Anh" in Vietnamese). */
+export function staffAddress(id: StaffId, lang: DisplayLang): string {
+  return staffContent.staff[id].address[lang];
+}

@@ -1,4 +1,4 @@
-import { dialogueContent, guestsContent, recipesContent } from '../../src/content/index.ts';
+import { dialogueContent, guestsContent, recipesContent, staffContent } from '../../src/content/index.ts';
 import type { SimContent } from '../../src/sim/engine.ts';
 import { DEFAULT_SIM_INPUTS } from '../../src/sim/scenario.ts';
 import type { ScheduledArrival, SimEvent, SimInputs } from '../../src/sim/types.ts';
@@ -7,6 +7,7 @@ export const content: SimContent = {
   recipes: recipesContent,
   dialogue: dialogueContent,
   guests: guestsContent,
+  staff: staffContent,
 };
 
 export const SEED = 2026;

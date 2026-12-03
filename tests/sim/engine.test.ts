@@ -43,7 +43,7 @@ test('removing Son lengthens window waits and changes the first limiting resourc
   assert.ok(dt(noSon).longestWaitSec > dt(withSon).longestWaitSec, 'longest drive-thru wait grows');
   assert.ok(noSon.longestWaitSec > withSon.longestWaitSec, 'longest wait overall grows');
   assert.notEqual(noSon.firstLimitingResource, withSon.firstLimitingResource);
-  assert.equal(noSon.firstLimitingResource, 'anh', 'without Son, Anh is the limit');
+  assert.equal(noSon.firstLimitingResource, 'cook', 'without Son, the cook post is the limit');
   assert.equal(noSon.staffUtilization.son, 0);
   assert.ok(noSon.staffUtilization.anh > withSon.staffUtilization.anh, 'Anh works harder without Son');
   assert.ok(noSon.ticketsWithinQuote < withSon.ticketsWithinQuote);
@@ -113,7 +113,7 @@ test('burner wait: a claypot waits for a free burner and for Anh (v2 rule)', () 
   const rollsDone = eventsOf(blog, 'step_finished').find((e) => e.ticketId === 'T001' && e.step === 'roll')!;
   const prep = eventsOf(blog, 'step_started').find((e) => e.ticketId === 'T002' && e.step === 'prep')!;
   assert.ok(prep.t >= rollsDone.t, 'the claypot cannot start until Anh is free');
-  assert.ok(busy.report().limiting.some((l) => l.resource === 'anh'));
+  assert.ok(busy.report().limiting.some((l) => l.resource === 'cook'));
 });
 
 test('hands and stations are never double-booked', () => {

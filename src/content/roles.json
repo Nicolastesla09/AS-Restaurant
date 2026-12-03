@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "roles": {
+    "owner":      { "vi": "Chủ quán",      "en": "Owner",           "descVi": "Chào khách, xếp bàn, bưng món và hỏi thăm từng bàn.", "descEn": "Greet guests, seat them, bring the food and check on each table." },
+    "cashier":    { "vi": "Thu ngân",      "en": "Cashier",         "descVi": "Chào khách, nghe khách gọi món, chọn đúng món và thu tiền.", "descEn": "Greet guests, listen to their order, pick the right dish and take payment." },
+    "cook":       { "vi": "Đầu bếp",       "en": "Cook",            "descVi": "Làm từng bước món ăn; nhấc nắp niêu đúng lúc để cơm cháy giòn.", "descEn": "Cook each step; lift the claypot lid in time for a crispy crust." },
+    "guest_walk": { "vi": "Khách · đi bộ", "en": "Guest · on foot", "descVi": "Vào quán, gọi món, ăn tại quán hoặc mang đi.", "descEn": "Walk in, order, eat in or take it away." },
+    "guest_car":  { "vi": "Khách · ô tô",  "en": "Guest · by car",  "descVi": "Lái qua làn xe, gọi món ở loa, trả tiền và nhận món ở cửa sổ.", "descEn": "Drive through, order at the speaker, pay and pick up at the window." }
+  }
+}

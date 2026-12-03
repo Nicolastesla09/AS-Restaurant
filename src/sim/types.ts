@@ -5,6 +5,11 @@ export type Lang = 'vi' | 'en' | 'mix';
 export type Channel = 'drive_thru' | 'walk_up' | 'dine_in';
 export type StaffId = 'anh' | 'son';
 export type StepRole = 'cook' | 'window' | 'any';
+/** The two places a person can work. Recipe step roles map to posts: cook -> kitchen, window -> front. */
+export type PostId = 'kitchen' | 'front';
+/** Derived, never stored: kitchen -> cook; front -> owner (if the person is the owner) or cashier. */
+export type StaffRole = 'cook' | 'cashier' | 'owner';
+export type RotationReason = 'interval' | 'queue' | 'command';
 export type StationId =
   | 'burner'
   | 'grill'
@@ -67,6 +72,37 @@ export interface GuestArchetypeDef {
   langWeights: Record<Lang, number>;
   patienceSec: { base: number; spread: number };
   partySize: { min: number; max: number };
+}
+
+/** src/content/staff.json: display names live here, never in code. */
+export interface StaffContentEntry {
+  name: string;
+  owner: boolean;
+  address: { vi: string; en: string };
+  /** Hands-time multiplier per post (1.0 = as written in recipes.json). */
+  skill: Record<PostId, number>;
+  apron: string;
+}
+
+export interface StaffContent {
+  version: number;
+  note?: string;
+  staff: Record<StaffId, StaffContentEntry>;
+}
+
+export interface RoleText {
+  vi: string;
+  en: string;
+  descVi: string;
+  descEn: string;
+}
+
+export type RoleId = 'owner' | 'cashier' | 'cook' | 'guest_walk' | 'guest_car';
+
+/** src/content/roles.json (the `ui` and `reject` blocks arrive with role play, M14). */
+export interface RolesContent {
+  version: number;
+  roles: Record<RoleId, RoleText>;
 }
 
 export interface GuestsContent {
@@ -212,8 +248,33 @@ export interface ScheduledArrival {
   channel?: Channel;
 }
 
+export interface RotationPolicy {
+  /** off: posts never change. interval: swap every `everySec`. interval_or_queue: also swap early when the kitchen backs up. */
+  mode: 'off' | 'interval' | 'interval_or_queue';
+  /** Who holds the kitchen when the shop opens. */
+  firstCook: StaffId;
+  everySec: number;
+  /** Early swap: cook steps waiting (eligible, not running) at or above this count... */
+  queueThreshold: number;
+  /** ...only after the current cook has cooked at least this long, and only if the other person is the faster cook. */
+  minStintSec: number;
+  /** Walk to the meeting spot plus hand-over talk; both people are busy for walkSec + handoffSec. */
+  walkSec: number;
+  handoffSec: number;
+  /** A due swap waits while a held burner continuation step is due within walkSec + handoffSec, at most this long. */
+  maxDeferSec: number;
+}
+
+export interface StaffProfile {
+  /** Hands-time multiplier per post. */
+  skill: Record<PostId, number>;
+  owner: boolean;
+}
+
 export interface SimInputs {
   startLocalSec: number;
+  staffProfiles: Record<StaffId, StaffProfile>;
+  rotation: RotationPolicy;
   burnerCount: number;
   /** Capacity of every non-burner station; unspecified stations use the defaults in scenario.ts. */
   stationCapacity: Partial<Record<StationId, number>>;
@@ -248,7 +309,7 @@ export interface SimInputs {
 
 // ---------- Events ----------
 
-export type LimitingResourceId = 'burner' | 'anh' | 'son' | 'lane' | 'seats' | 'portions' | 'break';
+export type LimitingResourceId = 'burner' | 'cook' | 'front' | 'lane' | 'seats' | 'portions' | 'break' | 'rotation';
 export type AbandonReason = 'patience' | 'seats';
 
 interface EventBase {
@@ -295,7 +356,11 @@ export type SimEvent =
   | (EventBase & { type: 'compliment'; guestId: string; lineId: string; lang: Lang })
   | (EventBase & { type: 'guest_abandoned'; guestId: string; reason: AbandonReason })
   | (EventBase & { type: 'staff_break_started'; staff: StaffId })
-  | (EventBase & { type: 'staff_break_ended'; staff: StaffId });
+  | (EventBase & { type: 'staff_break_ended'; staff: StaffId })
+  | (EventBase & { type: 'rotation_requested'; reason: RotationReason })
+  | (EventBase & { type: 'rotation_deferred'; untilSec: number })
+  | (EventBase & { type: 'rotation_skipped'; reason: 'break' | 'absent' | 'closed' })
+  | (EventBase & { type: 'staff_rotated'; posts: Record<StaffId, PostId>; reason: RotationReason });
 
 export type SimEventType = SimEvent['type'];
 
@@ -307,7 +372,8 @@ export type SimCommand =
   | { type: 'lift_lid'; ticketId?: string }
   | { type: 'set_inputs'; inputs: Partial<SimInputs> }
   | { type: 'start_break'; staff: StaffId; durationSec: number }
-  | { type: 'end_break'; staff: StaffId };
+  | { type: 'end_break'; staff: StaffId }
+  | { type: 'rotate_now' };
 
 // ---------- Snapshot ----------
 
@@ -340,6 +406,29 @@ export interface SnapshotGuest {
   partySize: number;
 }
 
+export interface SnapshotStaff {
+  present: boolean;
+  onBreak: boolean;
+  post: PostId;
+  role: StaffRole;
+  at: string;
+  busy: boolean;
+  /** Step or task name being done (e.g. 'cook', 'take_order', 'rotate'), null when idle. */
+  task: string | null;
+  ticketId: string | null;
+  /** Held back from new work because a swap is requested. */
+  reserved: boolean;
+  /** Walking to or talking at the hand-over spot. */
+  rotating: boolean;
+}
+
+export interface SnapshotRotation {
+  mode: RotationPolicy['mode'];
+  nextAtSec: number | null;
+  pending: boolean;
+  count: number;
+}
+
 export interface SimSnapshot {
   now: number;
   /** Phoenix local time, HH:MM. */
@@ -354,8 +443,11 @@ export interface SimSnapshot {
   guests: SnapshotGuest[];
   /** Seat ID to guest ID (null when free). */
   seats: Record<string, string | null>;
+  /** Derived from `staff` (kept for the actors). */
   staffAt: Record<StaffId, string>;
   staffBusy: Record<StaffId, boolean>;
+  staff: Record<StaffId, SnapshotStaff>;
+  rotation: SnapshotRotation;
   burners: { busy: number; held: number; total: number };
   tickets: SnapshotTicket[];
   counts: { arrived: number; served: number; balked: number; abandoned: number; compliments: number };
@@ -394,6 +486,16 @@ export interface TicketReport {
   limiting: LimitingResourceId | 'none';
 }
 
+export interface RotationReport {
+  count: number;
+  skipped: number;
+  deferred: number;
+  /** Total game-seconds both people spent walking and talking at hand-overs (summed over swaps, one person's time). */
+  handoffSec: number;
+  /** Crisp steps that lost the flag within walkSec + handoffSec + crustGraceSec after a rotation request. */
+  crispLostNearRotation: number;
+}
+
 export interface SimReport {
   durationSec: number;
   quotedWindowSec: number;
@@ -412,6 +514,11 @@ export interface SimReport {
   firstLimitingResource: LimitingResourceId | 'none';
   limiting: LimitingEntry[];
   staffUtilization: Record<StaffId, number>;
+  /** Share of the run each post was busy (0..1). */
+  postUtilization: Record<PostId, number>;
+  /** Seconds each person held each post while present (sampled every game-second). */
+  staffPostSec: Record<StaffId, Record<PostId, number>>;
+  rotation: RotationReport;
   stationUtilization: Partial<Record<StationId, number>>;
   /** One entry per game-minute. */
   queueByMinute: { minute: number; lane: number; counter: number; openTickets: number }[];

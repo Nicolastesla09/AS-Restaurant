@@ -5,6 +5,7 @@ import type {
   ChannelWait,
   LimitingEntry,
   LimitingResourceId,
+  PostId,
   SimEvent,
   SimReport,
   StaffId,
@@ -17,6 +18,10 @@ const CHANNELS: readonly Channel[] = ['drive_thru', 'walk_up', 'dine_in'];
 export interface TickSample {
   now: number;
   staffBusy: Record<StaffId, boolean>;
+  /** The post each present person holds this tick (absent people are null). */
+  posts: Record<StaffId, PostId | null>;
+  /** Whether the holder of each post is busy (a post nobody holds counts as not busy). */
+  postBusy: Record<PostId, boolean>;
   /** Units of each station that are running a step this tick. */
   stationBusy: Partial<Record<StationId, number>>;
   lane: number;
@@ -54,6 +59,10 @@ export interface ReportCollector {
     detail: () => string;
     ticketId?: string | null;
   }): void;
+  /** One finished hand-over of `sec` seconds (walk plus talk). */
+  handoff(sec: number): void;
+  /** A crisp step lost its flag shortly after a rotation request. */
+  crispLostNearRotation(): void;
   /** An instantaneous limit (lane full, stocked out). */
   limit(resource: LimitingResourceId, now: number, detail: string): void;
   build(now: number): Omit<SimReport, 'remainingInventory'>;
@@ -80,6 +89,9 @@ export function createReportCollector(opts: {
   let longestHandoffWaitSec = 0;
   let ticks = 0;
   const staffBusySec: Record<StaffId, number> = { anh: 0, son: 0 };
+  const postBusySec: Record<PostId, number> = { kitchen: 0, front: 0 };
+  const staffPostSec: Record<StaffId, Record<PostId, number>> = { anh: { kitchen: 0, front: 0 }, son: { kitchen: 0, front: 0 } };
+  const rotation = { count: 0, skipped: 0, deferred: 0, handoffSec: 0, crispLostNearRotation: 0 };
   const stationBusySec: Partial<Record<StationId, number>> = {};
   const queueByMinute: SimReport['queueByMinute'] = [];
 
@@ -161,6 +173,15 @@ export function createReportCollector(opts: {
         case 'guest_abandoned':
           abandoned += 1;
           break;
+        case 'staff_rotated':
+          rotation.count += 1;
+          break;
+        case 'rotation_skipped':
+          rotation.skipped += 1;
+          break;
+        case 'rotation_deferred':
+          rotation.deferred += 1;
+          break;
         default:
           break;
       }
@@ -168,13 +189,26 @@ export function createReportCollector(opts: {
 
     sample(s) {
       ticks += 1;
-      for (const id of ['anh', 'son'] as const) if (s.staffBusy[id]) staffBusySec[id] += 1;
+      for (const id of ['anh', 'son'] as const) {
+        if (s.staffBusy[id]) staffBusySec[id] += 1;
+        const post = s.posts[id];
+        if (post) staffPostSec[id][post] += 1;
+      }
+      for (const post of ['kitchen', 'front'] as const) if (s.postBusy[post]) postBusySec[post] += 1;
       for (const [station, n] of Object.entries(s.stationBusy) as [StationId, number][]) {
         stationBusySec[station] = (stationBusySec[station] ?? 0) + n;
       }
       if (s.now % 60 === 0) {
         queueByMinute.push({ minute: s.now / 60, lane: s.lane, counter: s.counter, openTickets: s.openTickets });
       }
+    },
+
+    handoff(sec) {
+      rotation.handoffSec += sec;
+    },
+
+    crispLostNearRotation() {
+      rotation.crispLostNearRotation += 1;
     },
 
     blocked({ resource, since, now, detail, ticketId }) {
@@ -257,6 +291,15 @@ export function createReportCollector(opts: {
           anh: Math.round((staffBusySec.anh / denom) * 1000) / 1000,
           son: Math.round((staffBusySec.son / denom) * 1000) / 1000,
         },
+        postUtilization: {
+          kitchen: Math.round((postBusySec.kitchen / denom) * 1000) / 1000,
+          front: Math.round((postBusySec.front / denom) * 1000) / 1000,
+        },
+        staffPostSec: {
+          anh: { ...staffPostSec.anh },
+          son: { ...staffPostSec.son },
+        },
+        rotation: { ...rotation },
         stationUtilization,
         queueByMinute: [...queueByMinute],
         tickets: ticketReports,

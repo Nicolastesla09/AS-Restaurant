@@ -1,11 +1,11 @@
 // Headless rehearsal run ("Chạy nhanh"): the pure sim in its own instance, so it can never touch the story session.
-import { dialogueContent, guestsContent, recipesContent } from '../content/index.ts';
+import { dialogueContent, guestsContent, recipesContent, staffContent } from '../content/index.ts';
 import { runScenario, type SimContent } from '../sim/engine.ts';
 import type { SimReport } from '../sim/types.ts';
 import { applyRecipeEdits, formToInputs, rehearsalDurationSec, sanitizeForm, type RecipeEdits, type RehearsalForm } from './form.ts';
 
 export function rehearsalContent(edits: RecipeEdits): SimContent {
-  return { recipes: applyRecipeEdits(recipesContent, edits), dialogue: dialogueContent, guests: guestsContent };
+  return { recipes: applyRecipeEdits(recipesContent, edits), dialogue: dialogueContent, guests: guestsContent, staff: staffContent };
 }
 
 export function runRehearsalReport(form: RehearsalForm, edits: RecipeEdits): SimReport {

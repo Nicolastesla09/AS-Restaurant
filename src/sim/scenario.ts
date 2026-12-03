@@ -1,5 +1,5 @@
 // Default scenario (the "v3 default scenario": two people, two burners, six-car lane, lunch rush).
-import type { Channel, SimInputs, StationId } from './types.ts';
+import type { Channel, RotationPolicy, SimInputs, StaffProfile, StationId } from './types.ts';
 
 export const DEFAULT_STATION_CAPACITY: Record<StationId, number> = {
   burner: 2,
@@ -17,8 +17,27 @@ export const DEFAULT_CHANNEL_SPLIT: Record<Channel, number> = {
   dine_in: 0.25,
 };
 
+export const DEFAULT_ROTATION: RotationPolicy = {
+  mode: 'off',
+  firstCook: 'anh',
+  everySec: 3600,
+  queueThreshold: 6,
+  minStintSec: 1200,
+  walkSec: 20,
+  handoffSec: 10,
+  maxDeferSec: 120,
+};
+
+/** All skills 1.0 keeps the M2 numbers and the golden log; the app builds real skills from staff.json. */
+export const DEFAULT_STAFF_PROFILES: Record<'anh' | 'son', StaffProfile> = {
+  anh: { skill: { kitchen: 1, front: 1 }, owner: true },
+  son: { skill: { kitchen: 1, front: 1 }, owner: false },
+};
+
 export const DEFAULT_SIM_INPUTS: SimInputs = {
   startLocalSec: 11 * 3600,
+  staffProfiles: DEFAULT_STAFF_PROFILES,
+  rotation: DEFAULT_ROTATION,
   burnerCount: 2,
   stationCapacity: {
     grill: 2,
@@ -72,5 +91,14 @@ export function mergeInputs(base: SimInputs, patch: Partial<SimInputs>): SimInpu
     ...patch,
     stationCapacity: { ...base.stationCapacity, ...(patch.stationCapacity ?? {}) },
     inventory: { ...base.inventory, ...(patch.inventory ?? {}) },
+    rotation: { ...base.rotation, ...(patch.rotation ?? {}) },
+    staffProfiles: {
+      anh: mergeProfile(base.staffProfiles.anh, patch.staffProfiles?.anh),
+      son: mergeProfile(base.staffProfiles.son, patch.staffProfiles?.son),
+    },
   };
+}
+
+function mergeProfile(base: StaffProfile, patch: Partial<StaffProfile> | undefined): StaffProfile {
+  return { ...base, ...(patch ?? {}), skill: { ...base.skill, ...(patch?.skill ?? {}) } };
 }

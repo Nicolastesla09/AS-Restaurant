@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "note": "Every line is editable by Son and Anh. {dish} is replaced by the dish name in the guest's language. trigger: greet_window, order, compliment, wait_long, farewell, first_ticket.",
+  "note": "Every line is editable by Son and Anh. {dish} is replaced by the dish name in the guest's language. trigger: greet_window, order, compliment, wait_long, farewell, first_ticket, rotation_handoff, rotation_reply. {to} is the display name of the person taking over (from staff.json).",
   "lines": [
     {
       "id": "greet-vi-1",
@@ -313,6 +313,90 @@
       "lang": "vi",
       "text": "Đơn đầu tiên",
       "trigger": "first_ticket"
+    },
+    {
+      "id": "rotation-handoff-vi-1",
+      "lang": "vi",
+      "text": "{to} ơi, tới lượt nấu nha. Niêu bên trái sắp cháy giòn đó!",
+      "trigger": "rotation_handoff"
+    },
+    {
+      "id": "rotation-handoff-vi-2",
+      "lang": "vi",
+      "text": "Bếp giao lại cho {to} nè, cố lên!",
+      "trigger": "rotation_handoff"
+    },
+    {
+      "id": "rotation-handoff-vi-3",
+      "lang": "vi",
+      "text": "{to} vào bếp nha, ra quầy đây.",
+      "trigger": "rotation_handoff"
+    },
+    {
+      "id": "rotation-handoff-en-1",
+      "lang": "en",
+      "text": "Your turn at the stove, {to}. Left pot's almost crispy!",
+      "trigger": "rotation_handoff"
+    },
+    {
+      "id": "rotation-handoff-en-2",
+      "lang": "en",
+      "text": "Kitchen's yours, {to}!",
+      "trigger": "rotation_handoff"
+    },
+    {
+      "id": "rotation-handoff-mix-1",
+      "lang": "mix",
+      "text": "{to} ơi, bếp của em nha. Good luck!",
+      "trigger": "rotation_handoff"
+    },
+    {
+      "id": "rotation-handoff-mix-2",
+      "lang": "mix",
+      "text": "Your turn nha {to}!",
+      "trigger": "rotation_handoff"
+    },
+    {
+      "id": "rotation-reply-vi-1",
+      "lang": "vi",
+      "text": "Ok, để đó em lo!",
+      "trigger": "rotation_reply"
+    },
+    {
+      "id": "rotation-reply-vi-2",
+      "lang": "vi",
+      "text": "Dạ, giao cho em!",
+      "trigger": "rotation_reply"
+    },
+    {
+      "id": "rotation-reply-vi-3",
+      "lang": "vi",
+      "text": "Ra quầy vui nha!",
+      "trigger": "rotation_reply"
+    },
+    {
+      "id": "rotation-reply-en-1",
+      "lang": "en",
+      "text": "Got it!",
+      "trigger": "rotation_reply"
+    },
+    {
+      "id": "rotation-reply-en-2",
+      "lang": "en",
+      "text": "On it!",
+      "trigger": "rotation_reply"
+    },
+    {
+      "id": "rotation-reply-mix-1",
+      "lang": "mix",
+      "text": "Ok, em lo nha!",
+      "trigger": "rotation_reply"
+    },
+    {
+      "id": "rotation-reply-mix-2",
+      "lang": "mix",
+      "text": "No problem, để em!",
+      "trigger": "rotation_reply"
     }
   ]
 }

@@ -1,5 +1,6 @@
-// Staff as separate resources: Anh (cook) and Son (window), each with their own breaks.
-import type { Break, StaffId, StepRole } from './types.ts';
+// Staff as separate resources with their own breaks. Each present person holds one post (kitchen or front);
+// the posts can be swapped by rotation.ts.
+import type { Break, PostId, StaffId, StepRole } from './types.ts';
 
 export type BreakState = 'pending' | 'active' | 'done';
 
@@ -14,23 +15,40 @@ export interface StaffState {
   onBreak: boolean;
   busyUntil: number;
   busySec: number;
+  /** The post the person holds right now. */
+  post: PostId;
+  /** Held back from new work because a swap is requested or running. */
+  reserved: boolean;
+  /** Name of the step or task in progress (null when idle) and its ticket. */
+  task: string | null;
+  taskTicket: string | null;
   /** Abstract slot the person is standing at (mapped to a SPOT_ marker by the renderer). */
   at: string;
   breaks: ScheduledBreak[];
 }
 
-export const PRIMARY_ROLE: Record<StaffId, StepRole> = { anh: 'cook', son: 'window' };
-export const HOME_SLOT: Record<StaffId, string> = { anh: 'SPOT_stove', son: 'SPOT_window' };
+/** The post a recipe step role belongs to ('any' belongs to whoever is free, front holder first). */
+export const POST_FOR_ROLE: Record<Exclude<StepRole, 'any'>, PostId> = { cook: 'kitchen', 'window': 'front' };
+const HOME_SLOT_FOR_POST: Record<PostId, string> = { kitchen: 'SPOT_stove', front: 'SPOT_window' };
+/** Where the two meet to swap (M12 adds the real marker; until then the renderer maps it to a midpoint). */
+export const HANDOFF_SLOT = 'SPOT_handoff';
+export function homeSlotFor(post: PostId): string {
+  return HOME_SLOT_FOR_POST[post];
+}
 export const OFFSTAGE_SLOT = 'OFFSTAGE';
 
-export function createStaff(id: StaffId, present: boolean, breaks: readonly Break[]): StaffState {
+export function createStaff(id: StaffId, present: boolean, breaks: readonly Break[], post: PostId): StaffState {
   return {
     id,
     present,
     onBreak: false,
     busyUntil: 0,
     busySec: 0,
-    at: present ? HOME_SLOT[id] : OFFSTAGE_SLOT,
+    post,
+    reserved: false,
+    task: null,
+    taskTicket: null,
+    at: present ? homeSlotFor(post) : OFFSTAGE_SLOT,
     breaks: breaks
       .filter((b) => b.staff === id && b.durationSec > 0)
       .map((b) => ({ ...b, state: 'pending' as const }))
@@ -48,13 +66,14 @@ export function wouldCrossBreak(staff: StaffState, now: number, durationSec: num
 }
 
 export function canStartTask(staff: StaffState, now: number, durationSec: number): boolean {
-  return isIdle(staff, now) && !wouldCrossBreak(staff, now, durationSec);
+  return isIdle(staff, now) && !staff.reserved && !wouldCrossBreak(staff, now, durationSec);
 }
 
 /** Why a present staff member cannot start a task right now. */
-export function unavailableReason(staff: StaffState, now: number): 'busy' | 'break' {
+export function unavailableReason(staff: StaffState, now: number): 'busy' | 'break' | 'rotation' {
   if (staff.onBreak) return 'break';
-  if (staff.busyUntil > now) return 'busy';
+  if (staff.busyUntil > now) return staff.task === 'rotate' ? 'rotation' : 'busy';
+  if (staff.reserved) return 'rotation';
   return 'break';
 }
 
@@ -72,7 +91,7 @@ export function updateBreaks(staff: StaffState, now: number): BreakTransition[] 
   if (active && now >= active.startSec + active.durationSec) {
     active.state = 'done';
     staff.onBreak = false;
-    staff.at = HOME_SLOT[staff.id];
+    staff.at = homeSlotFor(staff.post);
     out.push({ staff: staff.id, kind: 'ended' });
   }
   if (!staff.onBreak && staff.present && staff.busyUntil <= now) {

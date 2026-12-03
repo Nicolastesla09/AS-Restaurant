@@ -10,7 +10,12 @@ import type {
   Lang,
   RecipeStep,
   RecipesContent,
+  PostId,
+  RoleId,
+  RolesContent,
   SceneConfig,
+  StaffContent,
+  StaffId,
   StationId,
   StepRole,
 } from './types.ts';
@@ -171,4 +176,51 @@ export function parseSceneConfig(raw: unknown): SceneConfig {
     rotation_deg: num(o.rotation_deg, 'scene.rotation_deg', -360),
     name: str(o.name, 'scene.name'),
   };
+}
+
+const STAFF_IDS: readonly StaffId[] = ['anh', 'son'];
+const POSTS: readonly PostId[] = ['kitchen', 'front'];
+const ROLE_IDS: readonly RoleId[] = ['owner', 'cashier', 'cook', 'guest_walk', 'guest_car'];
+
+export function parseStaff(raw: unknown): StaffContent {
+  const o = obj(raw, 'staff');
+  const staff = obj(o.staff, 'staff.staff');
+  for (const k of Object.keys(staff)) if (!(STAFF_IDS as readonly string[]).includes(k)) fail(`staff.staff.${k}`, 'is not a staff id (anh, son)');
+  const out = {} as StaffContent['staff'];
+  let owners = 0;
+  for (const id of STAFF_IDS) {
+    const p = `staff.staff.${id}`;
+    const e = obj(staff[id], p);
+    const addr = obj(e.address, `${p}.address`);
+    const skill = obj(e.skill, `${p}.skill`);
+    const sk = {} as Record<PostId, number>;
+    for (const post of POSTS) {
+      const v = num(skill[post], `${p}.skill.${post}`, 0.5);
+      if (v > 2) fail(`${p}.skill.${post}`, 'must be a number <= 2');
+      sk[post] = v;
+    }
+    if (typeof e.owner !== 'boolean') fail(`${p}.owner`, 'must be true or false');
+    if (e.owner) owners++;
+    out[id] = {
+      name: str(e.name, `${p}.name`),
+      owner: e.owner,
+      address: { vi: str(addr.vi, `${p}.address.vi`), en: str(addr.en, `${p}.address.en`) },
+      skill: sk,
+      apron: str(e.apron, `${p}.apron`),
+    };
+  }
+  if (owners !== 1) fail('staff.staff', 'must have exactly one owner');
+  return { version: num(o.version, 'staff.version'), note: typeof o.note === 'string' ? o.note : undefined, staff: out };
+}
+
+export function parseRoles(raw: unknown): RolesContent {
+  const o = obj(raw, 'roles');
+  const roles = obj(o.roles, 'roles.roles');
+  const out = {} as RolesContent['roles'];
+  for (const id of ROLE_IDS) {
+    const p = `roles.roles.${id}`;
+    const r = obj(roles[id], p);
+    out[id] = { vi: str(r.vi, `${p}.vi`), en: str(r.en, `${p}.en`), descVi: str(r.descVi, `${p}.descVi`), descEn: str(r.descEn, `${p}.descEn`) };
+  }
+  return { version: num(o.version, 'roles.version'), roles: out };
 }

@@ -15,7 +15,7 @@ import type { StaffId, StepRole } from '../../src/sim/types.ts';
 const opts = (patch: Partial<SchedOptions> = {}): SchedOptions => ({ now: 100, crossCover: false, penalty: 1.4, ...patch });
 
 function crew(sonPresent = true): Record<StaffId, StaffState> {
-  return { anh: createStaff('anh', true, []), son: createStaff('son', sonPresent, []) };
+  return { anh: createStaff('anh', true, [], 'kitchen'), son: createStaff('son', sonPresent, [], 'front') };
 }
 
 let n = 0;
@@ -153,7 +153,7 @@ test('staff on break cannot start work; a task that would run into a break waits
 });
 
 test('staff breaks: start when idle, end after their full length, can be ended early', () => {
-  const s = createStaff('son', true, [{ staff: 'son', startSec: 50, durationSec: 100 }, { staff: 'anh', startSec: 0, durationSec: 10 }]);
+  const s = createStaff('son', true, [{ staff: 'son', startSec: 50, durationSec: 100 }, { staff: 'anh', startSec: 0, durationSec: 10 }], 'front');
   assert.equal(s.breaks.length, 1, 'only this person\'s breaks are kept');
   s.busyUntil = 80; // still working when the break is due
   assert.deepEqual(updateBreaks(s, 60), []);
@@ -173,7 +173,7 @@ test('staff breaks: start when idle, end after their full length, can be ended e
 });
 
 test('a person who is not in the scenario never starts a break or a task', () => {
-  const s = createStaff('son', false, [{ staff: 'son', startSec: 0, durationSec: 60 }]);
+  const s = createStaff('son', false, [{ staff: 'son', startSec: 0, durationSec: 60 }], 'front');
   assert.equal(s.at, 'OFFSTAGE');
   assert.deepEqual(updateBreaks(s, 10), []);
   assert.equal(canStartTask(s, 10, 5), false);

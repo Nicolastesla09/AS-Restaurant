@@ -11,7 +11,7 @@ import {
   Vector3,
   WebGLRenderer,
 } from 'three';
-import { dialogueContent, guestsContent, recipesContent, sceneConfig } from '../content/index.ts';
+import { dialogueContent, guestsContent, recipesContent, sceneConfig, staffContent } from '../content/index.ts';
 import { DEFAULT_SIM_INPUTS } from '../sim/scenario.ts';
 import type { SimContent } from '../sim/engine.ts';
 import type { SimCommand, SimEvent, SimInputs, SimReport, SimSnapshot } from '../sim/types.ts';
@@ -367,7 +367,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       if (bridgeOf() === b) director?.onEvents(events);
       options.onEvents?.(events, kind);
     });
-    const content: SimContent = { recipes: spec.recipes ?? recipesContent, dialogue: dialogueContent, guests: guestsContent };
+    const content: SimContent = { recipes: spec.recipes ?? recipesContent, dialogue: dialogueContent, guests: guestsContent, staff: staffContent };
     b.start(content, spec.inputs, spec.seed ?? DEFAULT_SEED);
     b.setSpeed(spec.speed ?? 15);
     if (spec.open) b.command({ type: 'open_shop' });
