@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BookHeart, DoorClosed, DoorOpen, Dumbbell, Flame, Home, Mailbox, Receipt, Settings, Timer } from 'lucide-react';
+import { DoorOpen, Flame } from 'lucide-react';
 import { dialogueContent, recipesContent } from '../../content/index.ts';
 import { createMiniPhoenix, type HotspotId, type MiniPhoenix, type PresetName, type SceneStatus, type SessionKind } from '../../diorama/index.ts';
 import type { PhoenixDate } from '../../diorama/sky.ts';
@@ -21,29 +21,30 @@ import {
   type OpeningState,
 } from '../../story/opening.ts';
 import { ApologyModal } from './ApologyModal.tsx';
-import { archetypeName, describeEvent, railTickets, ticketLabel } from './activityLog.ts';
+import { archetypeName, describeEvent, railTickets } from './activityLog.ts';
 import { FirstTicketModal } from './FirstTicketModal.tsx';
+import { ActivityLog } from './Hud/ActivityLog.tsx';
+import { CameraBar, type CameraButtonKey } from './Hud/CameraBar.tsx';
+import { ClockBar } from './Hud/ClockBar.tsx';
 import { CreditsPanel } from './Hud/CreditsPanel.tsx';
 import { JournalPanel } from './Hud/JournalPanel.tsx';
 import { loadPrefs, savePrefs, type Prefs } from './Hud/prefs.ts';
 import { RehearsalPanel } from './Hud/RehearsalPanel.tsx';
 import { RehearsalReport } from './Hud/RehearsalReport.tsx';
+import { SceneHeader } from './Hud/SceneHeader.tsx';
 import { SettingsPanel } from './Hud/SettingsPanel.tsx';
+import { BTN_PRIMARY } from './Hud/styles.ts';
+import { StoryControls } from './Hud/StoryControls.tsx';
+import { TicketRail } from './Hud/TicketRail.tsx';
 import { HUD_TEXT, type Lang } from './Hud/text.ts';
 
-type ButtonKey = keyof (typeof HUD_TEXT)['vi']['buttons'];
-const ORDER: ButtonKey[] = ['zoomIn', 'zoomOut', 'center', 'kitchen', 'lane'];
+type ButtonKey = CameraButtonKey;
 const PRESETS: Record<'center' | 'kitchen' | 'lane', PresetName> = { center: 'center', kitchen: 'kitchen', lane: 'lane' };
 const MAX_LOG = 14;
 /** The ambient shop of the gift scene (busier than the rehearsal default; see src/content/ambient.json). */
 const STORY_BASE = ambientInputs();
 /** A BRB lasts five game minutes unless Anh or Son comes back earlier. */
 const BRB_SEC = 5 * 60;
-
-const BTN =
-  'min-h-[44px] px-3 rounded-xl border text-sm font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#C24522]';
-const BTN_PLAIN = `${BTN} border-[#5E463E]/20 text-[#5E463E] bg-white`;
-const BTN_PRIMARY = `${BTN} border-[#C24522] bg-[#C24522] text-[#FFFDF9]`;
 
 /** `?date=YYYY-MM-DD` sets the calendar day of the sun (screenshots, tests); otherwise today in Phoenix. */
 function dateFromQuery(query: string): PhoenixDate | undefined {
@@ -506,20 +507,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
 
   return (
     <section className="rounded-2xl border border-[#5E463E]/20 bg-[#FFFDF9] overflow-hidden flex flex-col" aria-label={t.scene} lang={lang}>
-      <header className="flex items-center justify-between gap-3 px-4 py-3 border-b border-[#5E463E]/15">
-        <div>
-          <h2 className="font-display text-lg font-bold text-[#241916]">{t.title}</h2>
-          <p className="text-xs text-[#5E463E]">{t.subtitle}</p>
-        </div>
-        <button
-          type="button"
-          onClick={() => setLang((l) => (l === 'vi' ? 'en' : 'vi'))}
-          aria-label={t.toggleLangLabel}
-          className="min-h-[44px] px-3 rounded-full border border-[#C24522]/30 text-sm font-semibold text-[#C24522]"
-        >
-          {t.toggleLang}
-        </button>
-      </header>
+      <SceneHeader t={t} onToggleLang={() => setLang((l) => (l === 'vi' ? 'en' : 'vi'))} />
 
       <div ref={containerRef} className="relative w-full h-[62vh] min-h-[360px] max-h-[760px] bg-[#F6E3C2]" data-testid="mini-phoenix-canvas">
         {status.phase === 'loading' && !errorText && (
@@ -577,114 +565,32 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
         </div>
       )}
 
-      <div className="px-4 pt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#5E463E]" aria-label={t.clock}>
-        <span>
-          {t.clock}: <strong>{snapshot?.localTime ?? '--:--'}</strong>
-        </span>
-        <span>
-          {t.served}: <strong>{snapshot?.counts.served ?? 0}</strong>
-        </span>
-        {unlocked && (
-          <>
-            <label className="flex items-center gap-2">
-              {t.speed}
-              <select
-                value={speed}
-                onChange={(e) => changeSpeed(Number(e.target.value))}
-                className="min-h-[36px] rounded-lg border border-[#5E463E]/20 bg-white px-2"
-              >
-                <option value={0}>{t.pause}</option>
-                <option value={15}>×15</option>
-                <option value={30}>×30</option>
-                <option value={60}>×60</option>
-                <option value={120}>×120</option>
-                <option value={300}>×300</option>
-              </select>
-            </label>
-          </>
-        )}
-      </div>
+      <ClockBar t={t} localTime={snapshot?.localTime} served={snapshot?.counts.served ?? 0} unlocked={unlocked} speed={speed} onSpeed={changeSpeed} />
 
-      {unlocked && (
-        <div className="px-4 pt-2">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-[#5E463E] mb-1">{t.rail}</h3>
-          {tickets.length === 0 ? (
-            <p className="text-xs text-[#5E463E]/80">{t.railEmpty}</p>
-          ) : (
-            <ul className="flex gap-2 overflow-x-auto pb-1" aria-label={t.rail}>
-              {tickets.map((ticket) => (
-                <li key={ticket.id} className="shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => focusTicket(ticket.guestId)}
-                    aria-pressed={focused === ticket.guestId}
-                    aria-label={`${ticketLabel(ticket, archetypeOf(ticket.guestId), lang)}. ${t.railTap}`}
-                    className={`min-h-[44px] max-w-[15rem] px-3 py-1 rounded-xl border text-left text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#C24522] ${
-                      focused === ticket.guestId ? 'border-[#C24522] bg-[#FFF4DE]' : 'border-[#5E463E]/20 bg-white'
-                    }`}
-                  >
-                    {ticketLabel(ticket, archetypeOf(ticket.guestId), lang)}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
+      {unlocked && <TicketRail t={t} lang={lang} tickets={tickets} focused={focused} archetypeOf={archetypeOf} onFocus={focusTicket} />}
 
       {/* the control bar: every tappable thing in the scene is also a labeled button here */}
       {unlocked && (
-        <nav className="flex flex-wrap gap-2 px-4 pt-3" aria-label={t.scene} data-testid="story-controls">
-          {shopOpen ? (
-            <button type="button" disabled={!ready} onClick={doCloseShop} className={BTN_PLAIN}>
-              <DoorClosed className="w-4 h-4" />
-              {t.closeShop}
-            </button>
-          ) : (
-            <button type="button" disabled={!ready} onClick={doOpenShop} className={BTN_PRIMARY}>
-              <DoorOpen className="w-4 h-4" />
-              {t.openShop}
-            </button>
-          )}
-          <button type="button" disabled={!ready} onClick={doLiftLid} className={BTN_PLAIN}>
-            <Flame className="w-4 h-4" />
-            {t.liftLid}
-          </button>
-          <button type="button" disabled={!ready} onClick={doMailbox} className={BTN_PLAIN}>
-            <Mailbox className="w-4 h-4" />
-            {t.mailbox}
-          </button>
-          {opening.ticketVisible && (
-            <button type="button" disabled={!ready} onClick={doTicket} className={BTN_PLAIN}>
-              <Receipt className="w-4 h-4" />
-              {t.firstTicket}
-            </button>
-          )}
-          <button type="button" disabled={!ready} onClick={doJournal} aria-expanded={journalOpen} className={BTN_PLAIN}>
-            <BookHeart className="w-4 h-4" />
-            {t.journal}
-            <span className="tabular-nums text-xs text-[#C24522]">{journalEntries.length}</span>
-          </button>
-          <button type="button" disabled={!ready} onClick={() => setRehearsalOpen((o) => !o)} aria-expanded={rehearsalOpen} aria-controls="rehearsal-region" className={BTN_PLAIN}>
-            <Dumbbell className="w-4 h-4" />
-            {t.rehearse}
-          </button>
-          {session === 'rehearsal' && (
-            <button type="button" onClick={endRehearsalSession} className={BTN_PRIMARY}>
-              <Home className="w-4 h-4" />
-              {t.backToShop}
-            </button>
-          )}
-          {(['anh', 'son'] as const).map((who) => {
-            const away = breaking.includes(who);
-            return (
-              <button key={who} type="button" disabled={!ready} onClick={() => doBrb(who)} aria-pressed={away} className={BTN_PLAIN}>
-                <Timer className="w-4 h-4" />
-                {who === 'anh' ? (away ? t.backAnh : t.brbAnh) : away ? t.backSon : t.brbSon}
-              </button>
-            );
-          })}
-        </nav>
+        <StoryControls
+          t={t}
+          ready={ready}
+          shopOpen={shopOpen}
+          ticketVisible={opening.ticketVisible}
+          journalOpen={journalOpen}
+          journalCount={journalEntries.length}
+          rehearsalOpen={rehearsalOpen}
+          rehearsing={session === 'rehearsal'}
+          breaking={breaking}
+          onOpenShop={doOpenShop}
+          onCloseShop={doCloseShop}
+          onLiftLid={doLiftLid}
+          onMailbox={doMailbox}
+          onTicket={doTicket}
+          onJournal={doJournal}
+          onToggleRehearsal={() => setRehearsalOpen((o) => !o)}
+          onBackToShop={endRehearsalSession}
+          onBrb={doBrb}
+        />
       )}
 
       <div id="rehearsal-region">
@@ -707,17 +613,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
         {unlocked && report && <RehearsalReport lang={lang} report={report} baseline={baseline} seed={reportSeed} handedOff={handedOff} onHandoff={doHandoff} onClose={() => setReport(null)} />}
       </div>
 
-      <nav className="flex flex-wrap gap-2 px-4 py-3 border-t border-[#5E463E]/15 mt-3" aria-label={t.scene}>
-        {ORDER.map((key) => (
-          <button key={key} type="button" disabled={!ready} onClick={() => run(key)} className={BTN_PLAIN}>
-            {t.buttons[key]}
-          </button>
-        ))}
-        <button type="button" onClick={() => setSettingsOpen((o) => !o)} aria-expanded={settingsOpen} aria-controls="settings-region" className={BTN_PLAIN} data-testid="open-settings">
-          <Settings className="w-4 h-4" aria-hidden="true" />
-          {t.settings}
-        </button>
-      </nav>
+      <CameraBar t={t} ready={ready} settingsOpen={settingsOpen} onCamera={run} onToggleSettings={() => setSettingsOpen((o) => !o)} />
 
       <div id="settings-region">
         <SettingsPanel
@@ -737,17 +633,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
 
       <div className="px-4 pb-4">
         <h3 className="text-xs font-bold uppercase tracking-wider text-[#5E463E] mb-1">{t.log}</h3>
-        <div role="log" aria-live="polite" aria-label={t.log} className="min-h-[56px] rounded-xl bg-[#F3EAE0]/70 px-3 py-2 text-sm text-[#5E463E]">
-          {log.length === 0 ? (
-            <span className="sr-only">{t.logEmpty}</span>
-          ) : (
-            <ul>
-              {log.map((line, i) => (
-                <li key={`${i}-${line}`}>{line}</li>
-              ))}
-            </ul>
-          )}
-        </div>
+        <ActivityLog t={t} lines={log} />
       </div>
 
       <FirstTicketModal open={ticketOpen} openedAtLabel={openedAtLabel} onClose={() => setTicketOpen(false)} />
