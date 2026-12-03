@@ -13,6 +13,15 @@ function underKept(o: Object3D, root: Object3D): boolean {
   return false;
 }
 
+/** The `zone` extra of a node or its nearest ancestor ('far', 'near', 'building'), if any. */
+export function zoneOf(o: Object3D): string | null {
+  for (let n: Object3D | null = o; n; n = n.parent) {
+    const z = n.userData?.zone;
+    if (typeof z === 'string') return z;
+  }
+  return null;
+}
+
 function shown(o: Object3D): boolean {
   for (let n: Object3D | null = o; n; n = n.parent) if (!n.visible) return false;
   return true;
@@ -32,7 +41,7 @@ export interface MergeResult {
 
 export function mergeStaticMeshes(root: Object3D): MergeResult {
   root.updateMatrixWorld(true);
-  const groups = new Map<string, { material: Material; cast: boolean; receive: boolean; order: number; meshes: Mesh[] }>();
+  const groups = new Map<string, { zone: 'far' | 'other'; material: Material; cast: boolean; receive: boolean; order: number; meshes: Mesh[] }>();
   root.traverse((o) => {
     const m = o as Mesh;
     if (!m.isMesh || (m as unknown as { isSkinnedMesh?: boolean }).isSkinnedMesh || (m as unknown as { isBatchedMesh?: boolean }).isBatchedMesh) return;
@@ -40,9 +49,11 @@ export function mergeStaticMeshes(root: Object3D): MergeResult {
     const mat = m.material;
     if (mat.name !== 'M_atlas' && mat.name !== 'M_outline') return;
     if (!REQUIRED.every((a) => m.geometry.getAttribute(a))) return;
-    const key = `${mat.uuid}|${m.castShadow}|${m.receiveShadow}|${m.renderOrder}`;
+    // far ground and planting merge apart from the lot so the interior view can hide them with one flag
+    const zone = zoneOf(m) === 'far' ? 'far' : 'other';
+    const key = `${mat.uuid}|${m.castShadow}|${m.receiveShadow}|${m.renderOrder}|${zone}`;
     let g = groups.get(key);
-    if (!g) groups.set(key, (g = { material: mat, cast: m.castShadow, receive: m.receiveShadow, order: m.renderOrder, meshes: [] }));
+    if (!g) groups.set(key, (g = { zone, material: mat, cast: m.castShadow, receive: m.receiveShadow, order: m.renderOrder, meshes: [] }));
     g.meshes.push(m);
   });
 
@@ -67,7 +78,8 @@ export function mergeStaticMeshes(root: Object3D): MergeResult {
     merged.computeBoundingSphere();
     merged.computeBoundingBox();
     const mesh = new Mesh(merged, g.material);
-    mesh.name = `merged:${(g.material as Material).name}${g.cast ? ':shadow' : ''}`;
+    mesh.name = `merged:${(g.material as Material).name}${g.cast ? ':shadow' : ''}${g.zone === 'far' ? ':far' : ''}`;
+    mesh.userData.zone = g.zone;
     mesh.castShadow = g.cast;
     mesh.receiveShadow = g.receive;
     mesh.renderOrder = g.order;

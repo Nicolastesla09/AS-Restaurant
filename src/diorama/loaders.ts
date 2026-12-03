@@ -1,7 +1,7 @@
 // Loads the Mini Phoenix glTF scenes (GLTFLoader + Meshopt), paths.json and spots.json, restyles materials with the
 // shared toon factory and indexes the marker nodes (plan 8.3, 8.4; spec/tasks/M1.md step 5).
 import { Box3, Group, Material, Mesh, type BufferGeometry, type Object3D, type Texture } from 'three';
-import { mergeStaticMeshes } from './merge.ts';
+import { mergeStaticMeshes, zoneOf } from './merge.ts';
 import { createGlbLoader } from './meshopt.ts';
 import { indexMarkers, MarkerError, REQUIRED_NAMES, type MarkerIndex, type RequiredNames } from './markers.ts';
 import { createToonFactory, type ToonFactory } from './materials/toon.ts';
@@ -25,6 +25,14 @@ export interface SpotEntry {
   rotY?: number;
   facing?: [number, number];
   hint?: string;
+  /** Seat or table area ('patio' | 'indoor'). */
+  area?: string;
+  /** Neighbouring waypoints (SPOT_way_* only). */
+  links?: string[];
+  /** Camera markers: pitch and vertical field of view in degrees, and the marker it looks at. */
+  pitch?: number;
+  fov?: number;
+  pivot?: string;
 }
 export interface SpotsFile {
   version: number;
@@ -37,6 +45,8 @@ export interface LoadedScene {
   paths: PathsFile;
   spots: SpotsFile;
   factory: ToonFactory;
+  /** Static content by distance from the lot, for the interior view and the camera (merged meshes carry `userData.zone`). */
+  zones: { far: Object3D[]; other: Object3D[] };
   /** Bounding box of the ground slab (pan limits). */
   bounds: Box3;
   dispose(): void;
@@ -138,11 +148,16 @@ export async function loadScene(opts: LoadOptions = {}): Promise<LoadedScene> {
     if (merged.before > 0) console.debug(`Mini Phoenix: merged ${merged.before} static meshes into ${merged.after}`);
     if (factory.unknown.size > 0) console.warn(`Mini Phoenix: unrecognised glTF materials ${[...factory.unknown].join(', ')}; using plain toon fallback`);
     root.updateMatrixWorld(true);
-    const ground = markers.get('SM_ground');
     const bounds = new Box3();
-    if (ground) bounds.setFromObject(ground);
+    const grounds = ['SM_ground', 'SM_ground_far'].map((n) => markers.get(n)).filter((g): g is Object3D => !!g);
+    if (grounds.length > 0) for (const g of grounds) bounds.expandByObject(g);
     else bounds.setFromObject(root);
-    return { root, markers, paths, spots, factory, bounds, dispose };
+    const zones: LoadedScene['zones'] = { far: [], other: [] };
+    root.traverse((o) => {
+      if (!(o as Mesh).isMesh) return;
+      (zoneOf(o) === 'far' ? zones.far : zones.other).push(o);
+    });
+    return { root, markers, paths, spots, factory, zones, bounds, dispose };
   } catch (e) {
     dispose();
     throw e;

@@ -200,18 +200,13 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
   };
   const ownerId: StaffId = staffContent.staff.anh.owner ? 'anh' : 'son';
 
-  // Where the two meet to swap: SPOT_handoff when the markers have it, otherwise the midpoint of the stove and the window.
-  let warnedHandoff = false;
+  // Where the two meet to swap: either side of SPOT_handoff, along the line from the stove to the window.
   const HANDOFF_APART_M = 0.7;
   const handoffPlacement = (post: PostId): Placement => {
     const stove = staffPlacement(spots, 'SPOT_stove');
     const window = staffPlacement(spots, 'SPOT_window');
     const marker = spots.spots[HANDOFF_SLOT];
-    if (!marker && !warnedHandoff) {
-      warnedHandoff = true;
-      console.warn('Mini Phoenix: spots.json has no SPOT_handoff, the staff swap at the midpoint of the stove and the window');
-    }
-    const mid = marker ? { x: marker.pos[0], y: marker.pos[1], z: marker.pos[2] } : { x: (stove.x + window.x) / 2, y: (stove.y + window.y) / 2, z: (stove.z + window.z) / 2 };
+    const mid = { x: marker.pos[0], y: marker.pos[1], z: marker.pos[2] };
     const len = Math.hypot(window.x - stove.x, window.z - stove.z) || 1;
     const ux = (window.x - stove.x) / len;
     const uz = (window.z - stove.z) / len;
