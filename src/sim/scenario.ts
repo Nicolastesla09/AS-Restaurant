@@ -1,0 +1,76 @@
+// Default scenario (the "v3 default scenario": two people, two burners, six-car lane, lunch rush).
+import type { Channel, SimInputs, StationId } from './types.ts';
+
+export const DEFAULT_STATION_CAPACITY: Record<StationId, number> = {
+  burner: 2,
+  grill: 2,
+  banh_mi_board: 1,
+  rolls: 1,
+  drinks: 4,
+  pack: 1,
+  'window': 1,
+};
+
+export const DEFAULT_CHANNEL_SPLIT: Record<Channel, number> = {
+  drive_thru: 0.5,
+  walk_up: 0.25,
+  dine_in: 0.25,
+};
+
+export const DEFAULT_SIM_INPUTS: SimInputs = {
+  startLocalSec: 11 * 3600,
+  burnerCount: 2,
+  stationCapacity: {
+    grill: 2,
+    banh_mi_board: 1,
+    rolls: 1,
+    drinks: 4,
+    pack: 1,
+    'window': 1,
+  },
+  sonPresent: true,
+  crossCover: false,
+  crossCoverPenalty: 1.4,
+  breaks: [
+    { staff: 'anh', startSec: 50 * 60, durationSec: 5 * 60 },
+    { staff: 'son', startSec: 70 * 60, durationSec: 5 * 60 },
+  ],
+  laneCapacity: 6,
+  arrivalRates: [
+    { fromSec: 0, toSec: 30 * 60, perHour: 16 },
+    { fromSec: 30 * 60, toSec: 90 * 60, perHour: 24 },
+    { fromSec: 90 * 60, toSec: 120 * 60, perHour: 14 },
+  ],
+  channelSplit: { ...DEFAULT_CHANNEL_SPLIT },
+  dishMix: {
+    'cn-thit-kho': 0.2,
+    'bm-bbq-pork': 0.3,
+    'fav-goi-cuon': 0.15,
+    'ref-ca-phe-sua-da': 0.35,
+  },
+  scheduledArrivals: null,
+  quotedWindowSec: 20 * 60,
+  tables: [2, 2, 4, 4],
+  eatSec: { base: 600, spread: 240 },
+  inventory: { baguettes: 60, claypotPortions: 40, porkPortions: 80, drinkPortions: 60 },
+  patienceEnabled: true,
+  ackWithinSec: 30,
+  ackBonusSec: 60,
+  crustGraceSec: 45,
+  limitGraceSec: 20,
+  complimentThreshold: 85,
+  complimentChance: 0.7,
+};
+
+export function withoutSon(inputs: SimInputs): SimInputs {
+  return { ...inputs, sonPresent: false, breaks: inputs.breaks.filter((b) => b.staff !== 'son') };
+}
+
+export function mergeInputs(base: SimInputs, patch: Partial<SimInputs>): SimInputs {
+  return {
+    ...base,
+    ...patch,
+    stationCapacity: { ...base.stationCapacity, ...(patch.stationCapacity ?? {}) },
+    inventory: { ...base.inventory, ...(patch.inventory ?? {}) },
+  };
+}
