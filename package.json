@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "test": "node --test --experimental-strip-types \"tests/**/*.test.ts\"",
+    "test:coverage": "node --test --experimental-strip-types --experimental-test-coverage --test-coverage-include=src/sim/scheduler.ts --test-coverage-include=src/sim/lane.ts --test-coverage-lines=90 \"tests/**/*.test.ts\"",
     "preview": "vite preview"
   },
   "dependencies": {
