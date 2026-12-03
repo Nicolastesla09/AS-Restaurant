@@ -26,9 +26,14 @@ export interface FeedbackLayerOptions {
 }
 
 export interface NameTag {
-  /** Actor id ('anh' or 'son'). */
+  /** Actor id the label follows. */
   id: string;
+  /** "Name · Role". */
   label: string;
+  /** Small key icon before the name. */
+  owner?: boolean;
+  /** Chip text after the label while a swap is coming (null or absent: none). */
+  chip?: string | null;
 }
 
 export interface TapHint {
@@ -47,8 +52,8 @@ export interface FeedbackLayer {
   setHints(hints: readonly TapHint[]): void;
   /** Sign-like chip anchored to a world point, e.g. the BRB sign. Null removes it. */
   setSign(text: string | null, world: WorldPoint | null): void;
-  /** Small name tags above actors (the heroes). An empty list removes them. */
-  setNameTags(tags: readonly NameTag[]): void;
+  /** Name labels above actors (the staff). An empty list removes them. */
+  setLabels(tags: readonly NameTag[]): void;
   update(nowMs: number): void;
   /** Removes every bubble, emote, hint and sign (session switch). */
   clear(): void;
@@ -62,6 +67,10 @@ const el = (tag: string, cls: string, html = ''): HTMLElement => {
   if (html) e.innerHTML = html;
   return e;
 };
+
+/** Owner mark (placeholder until Son decides): a small key. */
+const KEY_SVG =
+  '<svg class="mp-nametag-key" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/></svg>';
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
@@ -148,7 +157,7 @@ export function createFeedbackLayer(opts: FeedbackLayerOptions): FeedbackLayer {
         hintEls.set(h.id, { node, hint: h });
       }
     },
-    setNameTags(tags) {
+    setLabels(tags) {
       const keep = new Set(tags.map((t) => t.id));
       for (const [id, n] of tagEls) {
         if (!keep.has(id)) {
@@ -164,7 +173,12 @@ export function createFeedbackLayer(opts: FeedbackLayerOptions): FeedbackLayer {
           root.appendChild(n);
           tagEls.set(t.id, n);
         }
-        n.textContent = t.label;
+        const sig = `${t.owner ? 1 : 0}|${t.label}|${t.chip ?? ''}`;
+        if (n.dataset.sig === sig) continue;
+        n.dataset.sig = sig;
+        n.dataset.owner = t.owner ? 'true' : 'false';
+        n.dataset.soon = t.chip ? 'true' : 'false';
+        n.innerHTML = `${t.owner ? KEY_SVG : ''}<span class="mp-nametag-text">${escapeHtml(t.label)}</span>${t.chip ? `<span class="mp-nametag-chip">${escapeHtml(t.chip)}</span>` : ''}`;
       }
     },
     setSign(text, world) {

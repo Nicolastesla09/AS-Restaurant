@@ -2,7 +2,9 @@
 // All positions come from spots.json / paths.json. Visual randomness is the visual RNG only; nothing here writes to the sim.
 import { Group, Mesh, MeshBasicMaterial, RingGeometry, Vector3, Color, type Object3D } from 'three';
 import looksJson from '../../content/guestLooks.json' with { type: 'json' };
-import type { SimEvent, SimSnapshot, SnapshotGuest, StaffId } from '../../sim/types.ts';
+import type { PostId, SimEvent, SimSnapshot, SnapshotGuest, StaffId } from '../../sim/types.ts';
+import { HANDOFF_SLOT } from '../../sim/staff.ts';
+import { staffContent } from '../../content/index.ts';
 import type { SimBridge } from '../bridge.ts';
 import { presetBounds } from '../camera.ts';
 import type { LoadedScene } from '../loaders.ts';
@@ -178,11 +180,42 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
     const ch = kit.spawn(look, id, rng);
     ch.group.name = `staff:${id}`;
     root.add(ch.group);
+    // the opening layout (Loan Anh in the kitchen, Son at the window); the first snapshot places them by post
     const home = staffPlacement(spots, id === 'anh' ? 'SPOT_stove' : 'SPOT_window');
     const w = new Walker(ch, staffNav, home, { speed: 3.2 });
     w.setGoal(home, 'idle', true);
     staff.set(id, w);
   }
+
+  /** Who holds a post in the latest snapshot (the opening layout before the first one). */
+  const holderOf = (post: PostId): StaffId => {
+    const st = snapshot?.staff;
+    if (st) return st.anh.post === post ? 'anh' : 'son';
+    return post === 'kitchen' ? 'anh' : 'son';
+  };
+  const ownerId: StaffId = staffContent.staff.anh.owner ? 'anh' : 'son';
+
+  // Where the two meet to swap: SPOT_handoff when the markers have it, otherwise the midpoint of the stove and the window.
+  let warnedHandoff = false;
+  const HANDOFF_APART_M = 0.45;
+  const handoffPlacement = (post: PostId): Placement => {
+    const stove = staffPlacement(spots, 'SPOT_stove');
+    const window = staffPlacement(spots, 'SPOT_window');
+    const marker = spots.spots[HANDOFF_SLOT];
+    if (!marker && !warnedHandoff) {
+      warnedHandoff = true;
+      console.warn('Mini Phoenix: spots.json has no SPOT_handoff, the staff swap at the midpoint of the stove and the window');
+    }
+    const mid = marker ? { x: marker.pos[0], y: marker.pos[1], z: marker.pos[2] } : { x: (stove.x + window.x) / 2, y: (stove.y + window.y) / 2, z: (stove.z + window.z) / 2 };
+    const len = Math.hypot(window.x - stove.x, window.z - stove.z) || 1;
+    const ux = (window.x - stove.x) / len;
+    const uz = (window.z - stove.z) / len;
+    // the one who left the kitchen post stands on the stove side and looks toward the window side
+    const side = post === 'kitchen' ? -1 : 1;
+    const x = mid.x + ux * HANDOFF_APART_M * side;
+    const z = mid.z + uz * HANDOFF_APART_M * side;
+    return { x, y: mid.y, z, yaw: Math.atan2(-ux * side, -uz * side) };
+  };
 
   // ---- state
   const guests = new Map<string, GuestActor>();
@@ -275,19 +308,19 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
       case 'step_finished':
         break;
       case 'lid_lifted':
-        staff.get('anh')?.char.play('lift_lid');
+        staff.get(holderOf('kitchen'))?.char.play('lift_lid');
         break;
       case 'ticket_ready':
-        staff.get('son')?.char.play('ring_bell');
+        staff.get(holderOf('front'))?.char.play('ring_bell');
         break;
       case 'order_placed':
-        staff.get('son')?.char.play('take_payment');
+        staff.get(holderOf('front'))?.char.play('take_payment');
         break;
       case 'guest_acknowledged':
-        staff.get('son')?.char.play('wave');
+        staff.get(holderOf('front'))?.char.play('wave');
         break;
       case 'handed_off': {
-        staff.get(e.staff ?? 'son')?.char.play('hand_off');
+        staff.get(e.staff ?? holderOf('front'))?.char.play('hand_off');
         const a = guests.get(e.guestId);
         if (a) a.walker.char.play('nod');
         const car = [...cars.values()].find((c) => c.guestId === e.guestId);
@@ -298,7 +331,7 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
         break;
       }
       case 'table_bussed':
-        staff.get('son')?.char.play('wipe_table');
+        staff.get(holderOf('front'))?.char.play('wipe_table');
         break;
       case 'staff_break_started':
         // wave, then walk off at the next snapshot
@@ -306,10 +339,10 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
         staffHold.set(e.staff, 1.1);
         break;
       case 'compliment': {
-        const anh = staff.get('anh');
-        if (anh) {
-          anh.char.play('bow');
-          anh.char.setFace('smile', 3);
+        const owner = staff.get(ownerId);
+        if (owner) {
+          owner.char.play('bow');
+          owner.char.setFace('smile', 3);
         }
         const a = guests.get(e.guestId);
         a?.walker.char.setFace('big_smile', 3);
@@ -352,15 +385,25 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
     for (const id of ['anh', 'son'] as const) {
       const w = staff.get(id)!;
       if ((staffHold.get(id) ?? 0) > 0 || highFiveLeft > 0) continue;
+      const st = snap.staff[id];
       const slot = snap.staffAt[id];
-      const place = staffPlacement(spots, slot);
+      const swapping = slot === HANDOFF_SLOT;
+      const place = swapping ? handoffPlacement(st.post) : staffPlacement(spots, slot);
       const key = `${place.x.toFixed(2)},${place.z.toFixed(2)}`;
       if (w.slotKey !== key) {
         w.slotKey = key;
+        w.onArrive = null;
+        if (swapping) {
+          // both nod to each other when they meet (the reduced-motion snap arrives at once, so the nod is skipped)
+          w.onArrive = () => {
+            w.onArrive = null;
+            w.char.play('nod');
+          };
+        }
         w.setGoal(place, 'idle', firstSnapshot || reduced);
       }
-      const clip = snap.staffBusy[id] ? (staffStep.get(id) ?? 'idle') : 'idle';
-      if (!snap.staffBusy[id]) staffStep.set(id, null);
+      const clip = st.busy && st.task !== 'rotate' ? (staffStep.get(id) ?? 'idle') : 'idle';
+      if (!st.busy || st.task === 'rotate') staffStep.set(id, null);
       if (w.idleClip !== clip && !w.walking) w.setIdleClip(clip);
       else if (w.idleClip !== clip) w.idleClip = clip;
     }
@@ -650,8 +693,8 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
       return ok;
     },
     highFive() {
-      const a = staff.get('anh');
-      const s = staff.get('son');
+      const a = staff.get(holderOf('kitchen'));
+      const s = staff.get(holderOf('front'));
       if (!a || !s) return;
       const home = staffPlacement(spots, 'SPOT_window');
       // Anh walks over beside Son; both face each other and play high_five together

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, DoorOpen, Dumbbell, Flame, MoreHorizontal, ScrollText, Settings, UtensilsCrossed } from 'lucide-react';
-import { dialogueContent, recipesContent } from '../../content/index.ts';
+import { dialogueContent, recipesContent, rolesContent, staffContent } from '../../content/index.ts';
+import { staffLabels } from '../../diorama/labels.ts';
 import { createMiniPhoenix, type HotspotId, type MiniPhoenix, type PresetName, type SceneStatus, type SessionKind } from '../../diorama/index.ts';
 import type { PhoenixDate } from '../../diorama/sky.ts';
 import { applyRecipeEdits, defaultForm, formToInputs, newSeed, rehearsalPhase, sanitizeForm, type RecipeEdits, type RehearsalForm } from '../../rehearsal/form.ts';
@@ -28,6 +29,7 @@ import { ActivityLog } from './Hud/ActivityLog.tsx';
 import { CameraBar } from './Hud/CameraBar.tsx';
 import { CAMERA_ORDER, type CameraButtonKey } from './Hud/cameraKeys.ts';
 import { ClockBar } from './Hud/ClockBar.tsx';
+import { addSecondsToClock } from './Hud/clockText.ts';
 import { CreditsPanel } from './Hud/CreditsPanel.tsx';
 import { FullscreenButton } from './Hud/FullscreenButton.tsx';
 import { JournalPanel } from './Hud/JournalPanel.tsx';
@@ -511,6 +513,15 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
     setFocused(next);
     h.focus(next);
   };
+  const rot = snapshot?.rotation;
+  const swapText =
+    snapshot && rot && rot.mode !== 'off'
+      ? snapshot.staff.anh.rotating
+        ? ('now' as const)
+        : rot.nextAtSec !== null
+          ? addSecondsToClock(snapshot.localTime, rot.nextAtSec - snapshot.now)
+          : undefined
+      : undefined;
   const tickets = snapshot ? railTickets(snapshot.tickets) : [];
   const archetypeOf = (guestId: string) => snapshot?.guests.find((g) => g.id === guestId)?.archetype ?? archetypeNames[guestId];
   const breaking = onBreak[session];
@@ -881,7 +892,13 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
           {/* story status and the one big action of the opening */}
           {openingPanel}
 
-          <ClockBar t={t} localTime={snapshot?.localTime} served={snapshot?.counts.served ?? 0} unlocked={unlocked} speed={speed} onSpeed={changeSpeed} />
+          <ul className="sr-only" aria-label={t.staffRoles} data-testid="staff-roles">
+            {staffLabels(snapshot, staffContent.staff, rolesContent, lang).map((l) => (
+              <li key={l.id}>{l.text}</li>
+            ))}
+          </ul>
+
+          <ClockBar t={t} localTime={snapshot?.localTime} served={snapshot?.counts.served ?? 0} unlocked={unlocked} speed={speed} swap={swapText} onSpeed={changeSpeed} />
 
           {unlocked && <TicketRail t={t} lang={lang} tickets={tickets} focused={focused} archetypeOf={archetypeOf} onFocus={focusTicket} />}
 

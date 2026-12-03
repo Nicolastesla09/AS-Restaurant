@@ -8,13 +8,15 @@ interface ClockBarProps {
   /** Speed select is only shown once the opening has unlocked the controls. */
   unlocked: boolean;
   speed: number;
+  /** Shop-clock time of the next planned swap, or 'now' while they swap; undefined when rotation is off. */
+  swap?: string | 'now';
   onSpeed: (value: number) => void;
 }
 
 const SPEED_OPTIONS = [15, 30, 60, 120, 300] as const;
 
 /** Shop clock, served count and speed select. */
-export const ClockBar: React.FC<ClockBarProps> = ({ t, localTime, served, unlocked, speed, onSpeed }) => (
+export const ClockBar: React.FC<ClockBarProps> = ({ t, localTime, served, unlocked, speed, swap, onSpeed }) => (
   <div className="px-4 pt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#5E463E]" aria-label={t.clock}>
     <span>
       {t.clock}: <strong>{localTime ?? '--:--'}</strong>
@@ -22,6 +24,13 @@ export const ClockBar: React.FC<ClockBarProps> = ({ t, localTime, served, unlock
     <span>
       {t.served}: <strong>{served}</strong>
     </span>
+    {swap && (
+      <span data-testid="swap-at">
+        {swap === 'now' ? t.swapNow : t.swapAt}
+        {swap === 'now' ? '' : ' '}
+        {swap === 'now' ? null : <strong>{swap}</strong>}
+      </span>
+    )}
     {unlocked && (
       <label className="flex items-center gap-2">
         {t.speed}

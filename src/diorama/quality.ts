@@ -15,12 +15,14 @@ export interface QualitySettings {
   /** Extra ambient street vehicles on top of the lane cars (still within maxCars on low and medium). */
   ambientCars: number;
   maxPassers: number;
+  /** Most name labels drawn at once (the two staff first). */
+  maxLabels: number;
 }
 
 export const QUALITY: Record<QualityTier, QualitySettings> = {
-  low: { tier: 'low', maxPixelRatio: 1, ao: 'off', bloomAtNight: false, tiltShift: false, shadowMapSize: 1024, maxGuests: 15, maxCars: 8, ambientCars: 2, maxPassers: 2 },
-  medium: { tier: 'medium', maxPixelRatio: 1.5, ao: 'low', bloomAtNight: true, tiltShift: false, shadowMapSize: 2048, maxGuests: 25, maxCars: 12, ambientCars: 4, maxPassers: 4 },
-  high: { tier: 'high', maxPixelRatio: 2, ao: 'medium', bloomAtNight: true, tiltShift: true, shadowMapSize: 2048, maxGuests: 30, maxCars: 12, ambientCars: 8, maxPassers: 6 },
+  low: { tier: 'low', maxPixelRatio: 1, ao: 'off', bloomAtNight: false, tiltShift: false, shadowMapSize: 1024, maxGuests: 15, maxCars: 8, ambientCars: 2, maxPassers: 2, maxLabels: 8 },
+  medium: { tier: 'medium', maxPixelRatio: 1.5, ao: 'low', bloomAtNight: true, tiltShift: false, shadowMapSize: 2048, maxGuests: 25, maxCars: 12, ambientCars: 4, maxPassers: 4, maxLabels: 12 },
+  high: { tier: 'high', maxPixelRatio: 2, ao: 'medium', bloomAtNight: true, tiltShift: true, shadowMapSize: 2048, maxGuests: 30, maxCars: 12, ambientCars: 8, maxPassers: 6, maxLabels: 16 },
 };
 
 export const MEASURE_SECONDS = 5;

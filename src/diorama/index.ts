@@ -11,7 +11,8 @@ import {
   Vector3,
   WebGLRenderer,
 } from 'three';
-import { dialogueContent, guestsContent, recipesContent, sceneConfig, staffContent } from '../content/index.ts';
+import { dialogueContent, guestsContent, recipesContent, rolesContent, sceneConfig, staffContent } from '../content/index.ts';
+import { capLabels, staffLabels } from './labels.ts';
 import { DEFAULT_SIM_INPUTS } from '../sim/scenario.ts';
 import type { SimContent } from '../sim/engine.ts';
 import type { SimCommand, SimEvent, SimInputs, SimReport, SimSnapshot } from '../sim/types.ts';
@@ -121,7 +122,7 @@ export interface MiniPhoenix {
   endRehearsal(): void;
   /** Report of the active session so far (rehearsal report). */
   requestReport(): Promise<SimReport>;
-  /** Name tags ("Anh", "Son") above the two heroes; a Settings toggle. */
+  /** Name and role labels ("Loan Anh · Đầu bếp") above the two staff; a Settings toggle. */
   setNameTags(on: boolean): void;
   /** Quality override from the settings screen; 'auto' goes back to the frame-time measurement. */
   setQuality(tier: QualityTier | 'auto'): QualitySettings;
@@ -283,7 +284,25 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
   };
 
   let nameTagsOn = true;
-  const applyNameTags = () => feedback?.setNameTags(nameTagsOn ? [{ id: 'anh', label: 'Anh' }, { id: 'son', label: 'Son' }] : []);
+  let lastSnapshot: SimSnapshot | null = null;
+  let labelSig = '';
+  const SOON_CHIP = { vi: 'Sắp đổi ca', en: 'Swap soon' } as const;
+  const applyNameTags = () => {
+    if (!feedback) return;
+    const lang = document.documentElement.lang === 'en' ? 'en' : 'vi';
+    const list = nameTagsOn
+      ? capLabels(staffLabels(lastSnapshot, staffContent.staff, rolesContent, lang), quality.settings.maxLabels).map((l) => ({
+          id: l.id,
+          label: l.text,
+          owner: l.owner,
+          chip: l.soon ? SOON_CHIP[lang] : null,
+        }))
+      : [];
+    const sig = JSON.stringify(list);
+    if (sig === labelSig) return;
+    labelSig = sig;
+    feedback.setLabels(list);
+  };
   let needsDraw = true;
   let tapStart: { x: number; y: number; t: number; id: number } | null = null;
   const draw = (ts?: number) => {
@@ -359,7 +378,11 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     const b = createBridge();
     b.onSnapshot((snap) => {
       if (disposed) return;
-      if (bridgeOf() === b) director?.onSnapshot(snap);
+      if (bridgeOf() === b) {
+        director?.onSnapshot(snap);
+        lastSnapshot = snap;
+        applyNameTags();
+      }
       options.onSnapshot?.(snap, kind);
     });
     b.onEvents((events) => {
@@ -397,12 +420,14 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       reduced: () => reduced,
       lang: () => (document.documentElement.lang === 'en' ? 'en' : 'vi'),
     });
+    labelSig = '';
     applyNameTags();
     director = createDirector({
       feedback,
       fx,
       dialogue: dialogueContent,
       rng: vrng.fork('director'),
+      staffName: (id) => staffContent.staff[id].name,
       nowMs: () => performance.now(),
       reduced: () => reduced,
       session: () => active,

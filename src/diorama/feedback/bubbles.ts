@@ -6,7 +6,7 @@ import type { DialogueLine, Lang } from '../../sim/types.ts';
 export const MAX_BUBBLES = 4;
 export const BUBBLE_FADE_MS = 350;
 
-export type BubbleKind = 'order' | 'greet' | 'compliment' | 'wait' | 'farewell' | 'story';
+export type BubbleKind = 'order' | 'greet' | 'compliment' | 'wait' | 'farewell' | 'story' | 'swap';
 
 export interface BubbleSpec {
   /** Unique id (used for the DOM node and for tests). */
@@ -34,6 +34,11 @@ export interface ActiveBubble {
 /** How long a bubble stays: long enough to read, never more than seven seconds. */
 export function bubbleTtlMs(text: string): number {
   return Math.min(7000, 2200 + text.length * 70);
+}
+
+/** Replaces {to} in a swap line with the display name of the person taking over. */
+export function fillTo(text: string, name: string): string {
+  return text.replace(/\{to\}/g, name);
 }
 
 /** Replaces {dish} in a line with the dish name. */

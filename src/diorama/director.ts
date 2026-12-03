@@ -1,7 +1,7 @@
 // Director: turns sim events and snapshots into bubbles, emotes, shop effects and staff reactions (spec/tasks/M6.md steps 1-4, 6).
 // It only reads the sim; all randomness is the visual RNG, so nothing it draws can change the simulation.
-import type { DialogueContent, Lang, SimEvent, SimSnapshot } from '../sim/types.ts';
-import { fillLine, pickLine, type BubbleSpec } from './feedback/bubbles.ts';
+import type { DialogueContent, Lang, PostId, SimEvent, SimSnapshot, StaffId } from '../sim/types.ts';
+import { fillLine, fillTo, pickLine, type BubbleSpec } from './feedback/bubbles.ts';
 import { reactionEmote, REACTION_MS, showsWaitEmote, waitEmote } from './feedback/emotes.ts';
 import type { FeedbackLayer } from './feedback/layer.ts';
 import { dishNameFor } from './feedback/text.ts';
@@ -31,6 +31,8 @@ export interface DirectorOptions {
   /** Which session the events belong to right now. */
   session(): SessionKind;
   mistOn(): boolean;
+  /** Display name of a person (from staff.json). */
+  staffName(id: StaffId): string;
   onBubble?(spec: BubbleSpec, session: SessionKind): void;
   onCompliment?(info: ComplimentInfo): void;
 }
@@ -52,6 +54,11 @@ export function createDirector(o: DirectorOptions): Director {
   const onBreak = new Set<string>();
   let seq = 0;
   let firstSnapshot = true;
+  /** Who stands at each post right now (updated from snapshots; the opening layout until the first one). */
+  const holders: Record<PostId, StaffId> = { kitchen: 'anh', front: 'son' };
+  let wasRotating = false;
+  let replyAt: { atMs: number; speaker: StaffId; lang: Lang } | null = null;
+  const REPLY_DELAY_MS = 1600;
   const BRB_SIGN = 'Quay lại ngay · Be right back';
 
   const say = (spec: Omit<BubbleSpec, 'id'>) => {
@@ -71,6 +78,10 @@ export function createDirector(o: DirectorOptions): Director {
       for (const id of waitingEmote) o.feedback.setWaitEmote(id, null);
       waitingEmote.clear();
       firstSnapshot = true;
+      wasRotating = false;
+      replyAt = null;
+      holders.kitchen = 'anh';
+      holders.front = 'son';
     },
     onEvents(events) {
       for (const e of events) {
@@ -104,7 +115,7 @@ export function createDirector(o: DirectorOptions): Director {
             const g = guests.get(e.guestId);
             if (!g || !e.withinWindow) break;
             const line = pickLine(o.dialogue.lines, 'greet_window', g.lang, o.rng.next());
-            if (line) say({ anchor: 'son', text: line.text, lang: line.lang, kind: 'greet', speaker: 'son' });
+            if (line) say({ anchor: holders.front, text: line.text, lang: line.lang, kind: 'greet', speaker: holders.front });
             break;
           }
           case 'step_started':
@@ -124,7 +135,7 @@ export function createDirector(o: DirectorOptions): Director {
             const g = guests.get(e.guestId);
             const line = o.dialogue.lines.find((l) => l.id === e.lineId);
             if (!line) break;
-            say({ anchor: e.guestId, text: line.text, lang: line.lang, kind: 'compliment', aimAt: 'anh', speaker: e.guestId });
+            say({ anchor: e.guestId, text: line.text, lang: line.lang, kind: 'compliment', aimAt: holders.kitchen, speaker: e.guestId });
             o.onCompliment?.({ session: o.session(), guestId: e.guestId, lineId: e.lineId, text: line.text, lang: line.lang, archetype: g?.archetype ?? '', dishId: g?.dishId, t: e.t });
             break;
           }
@@ -146,6 +157,25 @@ export function createDirector(o: DirectorOptions): Director {
         o.fx.setOpen(snap.open, false);
         firstSnapshot = false;
       }
+      for (const id of ['anh', 'son'] as const) holders[snap.staff[id].post] = id;
+      // swap talk: the cook says "your turn" as they start toward the hand-over spot; the other answers a moment later
+      const rotating = snap.staff.anh.rotating && snap.staff.son.rotating;
+      if (rotating && !wasRotating) {
+        const from = holders.kitchen;
+        const to = holders.front;
+        const lang: Lang = typeof document !== 'undefined' && document.documentElement.lang === 'en' ? 'en' : 'vi';
+        const line = pickLine(o.dialogue.lines, 'rotation_handoff', lang, o.rng.next());
+        if (line) say({ anchor: from, text: fillTo(line.text, o.staffName(to)), lang: line.lang, kind: 'swap', speaker: from });
+        // reduced motion has no walking to wait for: the reply follows at once
+        replyAt = { atMs: o.nowMs() + (o.reduced() ? 0 : REPLY_DELAY_MS), speaker: to, lang };
+      }
+      wasRotating = rotating;
+      if (replyAt && o.nowMs() >= replyAt.atMs) {
+        const r = replyAt;
+        replyAt = null;
+        const line = pickLine(o.dialogue.lines, 'rotation_reply', r.lang, o.rng.next());
+        if (line) say({ anchor: r.speaker, text: line.text, lang: line.lang, kind: 'swap', speaker: r.speaker });
+      }
       const present = new Set<string>();
       for (const g of snap.guests) {
         present.add(g.id);
@@ -155,7 +185,7 @@ export function createDirector(o: DirectorOptions): Director {
           if (g.patience < 0.4 && !reassured.has(g.id)) {
             reassured.add(g.id);
             const line = pickLine(o.dialogue.lines, 'wait_long', g.language, o.rng.next());
-            if (line) say({ anchor: 'son', text: line.text, lang: line.lang, kind: 'wait', speaker: 'son' });
+            if (line) say({ anchor: holders.front, text: line.text, lang: line.lang, kind: 'wait', speaker: holders.front });
           }
         } else if (waitingEmote.has(g.id)) {
           o.feedback.setWaitEmote(g.id, null);
