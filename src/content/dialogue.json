@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "note": "Every line is editable by Son and Anh. {dish} is replaced by the dish name in the guest's language. trigger: greet_window, order, compliment, wait_long, farewell, first_ticket, rotation_handoff, rotation_reply. {to} is the display name of the person taking over (from staff.json).",
+  "note": "Every line is editable by Son and Anh. {dish} is replaced by the dish name in the guest's language. trigger: greet_window, order, compliment, wait_long, farewell, first_ticket, rotation_handoff, rotation_reply, and the dining room lines greet_counter, order_counter, order_speaker, cashier_confirm, pay_prompt, order_correction, seat_offer, food_delivered, check_table, check_reply, window_pay. {price} is the dish price like $12.50. {to} is the display name of the person taking over (from staff.json).",
   "lines": [
     {
       "id": "greet-vi-1",
@@ -397,6 +397,468 @@
       "lang": "mix",
       "text": "No problem, để em!",
       "trigger": "rotation_reply"
+    },
+    {
+      "id": "greet-counter-vi-1",
+      "lang": "vi",
+      "text": "Dạ chào anh/chị, mình dùng gì ạ?",
+      "trigger": "greet_counter"
+    },
+    {
+      "id": "greet-counter-vi-2",
+      "lang": "vi",
+      "text": "Chào bạn, hôm nay ăn gì nè?",
+      "trigger": "greet_counter"
+    },
+    {
+      "id": "greet-counter-vi-3",
+      "lang": "vi",
+      "text": "Dạ mời anh/chị xem menu ạ.",
+      "trigger": "greet_counter"
+    },
+    {
+      "id": "greet-counter-en-1",
+      "lang": "en",
+      "text": "Hi there! What can I get started for you?",
+      "trigger": "greet_counter"
+    },
+    {
+      "id": "greet-counter-en-2",
+      "lang": "en",
+      "text": "Welcome in! Take your time.",
+      "trigger": "greet_counter"
+    },
+    {
+      "id": "greet-counter-mix-1",
+      "lang": "mix",
+      "text": "Hi anh/chị, hôm nay order gì ạ?",
+      "trigger": "greet_counter"
+    },
+    {
+      "id": "greet-counter-mix-2",
+      "lang": "mix",
+      "text": "Chào bạn, what sounds good?",
+      "trigger": "greet_counter"
+    },
+    {
+      "id": "order-counter-vi-1",
+      "lang": "vi",
+      "text": "Cho em một {dish} nha chị.",
+      "trigger": "order_counter"
+    },
+    {
+      "id": "order-counter-vi-2",
+      "lang": "vi",
+      "text": "Lấy mình một {dish}, ăn ở đây nha.",
+      "trigger": "order_counter"
+    },
+    {
+      "id": "order-counter-vi-3",
+      "lang": "vi",
+      "text": "Một {dish} mang về nha bạn.",
+      "trigger": "order_counter"
+    },
+    {
+      "id": "order-counter-en-1",
+      "lang": "en",
+      "text": "Could I get the {dish}, please?",
+      "trigger": "order_counter"
+    },
+    {
+      "id": "order-counter-en-2",
+      "lang": "en",
+      "text": "One {dish} for here, thanks!",
+      "trigger": "order_counter"
+    },
+    {
+      "id": "order-counter-mix-1",
+      "lang": "mix",
+      "text": "Cho mình một {dish}, for here nha.",
+      "trigger": "order_counter"
+    },
+    {
+      "id": "order-counter-mix-2",
+      "lang": "mix",
+      "text": "Một {dish} to go nha chị.",
+      "trigger": "order_counter"
+    },
+    {
+      "id": "order-speaker-vi-1",
+      "lang": "vi",
+      "text": "Cho anh một {dish} nha em.",
+      "trigger": "order_speaker"
+    },
+    {
+      "id": "order-speaker-vi-2",
+      "lang": "vi",
+      "text": "Dạ cho chị một {dish}, cảm ơn em.",
+      "trigger": "order_speaker"
+    },
+    {
+      "id": "order-speaker-vi-3",
+      "lang": "vi",
+      "text": "Một {dish} thôi em.",
+      "trigger": "order_speaker"
+    },
+    {
+      "id": "order-speaker-en-1",
+      "lang": "en",
+      "text": "Hi, can I get one {dish}?",
+      "trigger": "order_speaker"
+    },
+    {
+      "id": "order-speaker-en-2",
+      "lang": "en",
+      "text": "Yeah, just the {dish}, thanks.",
+      "trigger": "order_speaker"
+    },
+    {
+      "id": "order-speaker-mix-1",
+      "lang": "mix",
+      "text": "Hi em, cho anh một {dish} nha.",
+      "trigger": "order_speaker"
+    },
+    {
+      "id": "order-speaker-mix-2",
+      "lang": "mix",
+      "text": "One {dish} nha, cảm ơn!",
+      "trigger": "order_speaker"
+    },
+    {
+      "id": "cashier-confirm-vi-1",
+      "lang": "vi",
+      "text": "Dạ, một {dish}. Của anh/chị {price} ạ.",
+      "trigger": "cashier_confirm"
+    },
+    {
+      "id": "cashier-confirm-vi-2",
+      "lang": "vi",
+      "text": "Dạ em nhận rồi, {price} nha.",
+      "trigger": "cashier_confirm"
+    },
+    {
+      "id": "cashier-confirm-vi-3",
+      "lang": "vi",
+      "text": "Một {dish}, tổng cộng {price} ạ.",
+      "trigger": "cashier_confirm"
+    },
+    {
+      "id": "cashier-confirm-en-1",
+      "lang": "en",
+      "text": "One {dish}, that's {price}.",
+      "trigger": "cashier_confirm"
+    },
+    {
+      "id": "cashier-confirm-en-2",
+      "lang": "en",
+      "text": "Got it! {price}, please.",
+      "trigger": "cashier_confirm"
+    },
+    {
+      "id": "cashier-confirm-mix-1",
+      "lang": "mix",
+      "text": "Một {dish} nha, total {price} ạ.",
+      "trigger": "cashier_confirm"
+    },
+    {
+      "id": "cashier-confirm-mix-2",
+      "lang": "mix",
+      "text": "Ok, {price} nha anh/chị.",
+      "trigger": "cashier_confirm"
+    },
+    {
+      "id": "pay-prompt-vi-1",
+      "lang": "vi",
+      "text": "Anh/chị trả tiền mặt hay thẻ ạ?",
+      "trigger": "pay_prompt"
+    },
+    {
+      "id": "pay-prompt-vi-2",
+      "lang": "vi",
+      "text": "Mình quẹt thẻ hay tiền mặt nè?",
+      "trigger": "pay_prompt"
+    },
+    {
+      "id": "pay-prompt-vi-3",
+      "lang": "vi",
+      "text": "Dạ thanh toán sao ạ?",
+      "trigger": "pay_prompt"
+    },
+    {
+      "id": "pay-prompt-en-1",
+      "lang": "en",
+      "text": "Cash or card?",
+      "trigger": "pay_prompt"
+    },
+    {
+      "id": "pay-prompt-en-2",
+      "lang": "en",
+      "text": "How would you like to pay?",
+      "trigger": "pay_prompt"
+    },
+    {
+      "id": "pay-prompt-mix-1",
+      "lang": "mix",
+      "text": "Cash hay thẻ ạ?",
+      "trigger": "pay_prompt"
+    },
+    {
+      "id": "pay-prompt-mix-2",
+      "lang": "mix",
+      "text": "Card hay tiền mặt nè?",
+      "trigger": "pay_prompt"
+    },
+    {
+      "id": "order-correction-vi-1",
+      "lang": "vi",
+      "text": "Dạ không, mình gọi {dish} mà.",
+      "trigger": "order_correction"
+    },
+    {
+      "id": "order-correction-vi-2",
+      "lang": "vi",
+      "text": "Ủa, em nghe nhầm rồi, {dish} nha.",
+      "trigger": "order_correction"
+    },
+    {
+      "id": "order-correction-vi-3",
+      "lang": "vi",
+      "text": "Không phải đâu, {dish} cơ.",
+      "trigger": "order_correction"
+    },
+    {
+      "id": "order-correction-en-1",
+      "lang": "en",
+      "text": "Oh, sorry, I said the {dish}.",
+      "trigger": "order_correction"
+    },
+    {
+      "id": "order-correction-en-2",
+      "lang": "en",
+      "text": "Actually, it was the {dish}.",
+      "trigger": "order_correction"
+    },
+    {
+      "id": "order-correction-mix-1",
+      "lang": "mix",
+      "text": "Không phải, {dish} nha em.",
+      "trigger": "order_correction"
+    },
+    {
+      "id": "order-correction-mix-2",
+      "lang": "mix",
+      "text": "Sorry, {dish} mới đúng.",
+      "trigger": "order_correction"
+    },
+    {
+      "id": "seat-offer-vi-1",
+      "lang": "vi",
+      "text": "Mời anh/chị ngồi bàn này nha.",
+      "trigger": "seat_offer"
+    },
+    {
+      "id": "seat-offer-vi-2",
+      "lang": "vi",
+      "text": "Bàn trong này mát nè, mời mọi người.",
+      "trigger": "seat_offer"
+    },
+    {
+      "id": "seat-offer-vi-3",
+      "lang": "vi",
+      "text": "Dạ mời ngồi, món ra liền ạ.",
+      "trigger": "seat_offer"
+    },
+    {
+      "id": "seat-offer-en-1",
+      "lang": "en",
+      "text": "Right this way, this table's yours.",
+      "trigger": "seat_offer"
+    },
+    {
+      "id": "seat-offer-en-2",
+      "lang": "en",
+      "text": "Have a seat, food's coming soon.",
+      "trigger": "seat_offer"
+    },
+    {
+      "id": "seat-offer-mix-1",
+      "lang": "mix",
+      "text": "Mời ngồi đây nha, enjoy ạ!",
+      "trigger": "seat_offer"
+    },
+    {
+      "id": "seat-offer-mix-2",
+      "lang": "mix",
+      "text": "Bàn này nha, make yourself at home.",
+      "trigger": "seat_offer"
+    },
+    {
+      "id": "food-delivered-vi-1",
+      "lang": "vi",
+      "text": "Món của anh/chị đây ạ, chúc ngon miệng!",
+      "trigger": "food_delivered"
+    },
+    {
+      "id": "food-delivered-vi-2",
+      "lang": "vi",
+      "text": "Cơm niêu nóng hổi đây ạ.",
+      "trigger": "food_delivered"
+    },
+    {
+      "id": "food-delivered-vi-3",
+      "lang": "vi",
+      "text": "Dạ mời mọi người dùng bữa.",
+      "trigger": "food_delivered"
+    },
+    {
+      "id": "food-delivered-en-1",
+      "lang": "en",
+      "text": "Here you go, enjoy!",
+      "trigger": "food_delivered"
+    },
+    {
+      "id": "food-delivered-en-2",
+      "lang": "en",
+      "text": "Careful, it's hot!",
+      "trigger": "food_delivered"
+    },
+    {
+      "id": "food-delivered-mix-1",
+      "lang": "mix",
+      "text": "Đồ ăn tới rồi, enjoy nha!",
+      "trigger": "food_delivered"
+    },
+    {
+      "id": "food-delivered-mix-2",
+      "lang": "mix",
+      "text": "Here you go, ngon miệng nha!",
+      "trigger": "food_delivered"
+    },
+    {
+      "id": "check-table-vi-1",
+      "lang": "vi",
+      "text": "Món ăn vừa miệng không anh/chị?",
+      "trigger": "check_table"
+    },
+    {
+      "id": "check-table-vi-2",
+      "lang": "vi",
+      "text": "Mọi người cần thêm gì không ạ?",
+      "trigger": "check_table"
+    },
+    {
+      "id": "check-table-vi-3",
+      "lang": "vi",
+      "text": "Cơm cháy có giòn không nè?",
+      "trigger": "check_table"
+    },
+    {
+      "id": "check-table-en-1",
+      "lang": "en",
+      "text": "How's everything tasting?",
+      "trigger": "check_table"
+    },
+    {
+      "id": "check-table-en-2",
+      "lang": "en",
+      "text": "Can I get you anything else?",
+      "trigger": "check_table"
+    },
+    {
+      "id": "check-table-mix-1",
+      "lang": "mix",
+      "text": "Ngon không ạ? Need anything else?",
+      "trigger": "check_table"
+    },
+    {
+      "id": "check-table-mix-2",
+      "lang": "mix",
+      "text": "Everything ok không ạ?",
+      "trigger": "check_table"
+    },
+    {
+      "id": "check-reply-vi-1",
+      "lang": "vi",
+      "text": "Ngon lắm chị ơi!",
+      "trigger": "check_reply"
+    },
+    {
+      "id": "check-reply-vi-2",
+      "lang": "vi",
+      "text": "Dạ vừa lắm, cảm ơn chị.",
+      "trigger": "check_reply"
+    },
+    {
+      "id": "check-reply-vi-3",
+      "lang": "vi",
+      "text": "Cho thêm ly trà đá nha.",
+      "trigger": "check_reply"
+    },
+    {
+      "id": "check-reply-en-1",
+      "lang": "en",
+      "text": "Amazing, thank you!",
+      "trigger": "check_reply"
+    },
+    {
+      "id": "check-reply-en-2",
+      "lang": "en",
+      "text": "Perfect, thanks for checking.",
+      "trigger": "check_reply"
+    },
+    {
+      "id": "check-reply-mix-1",
+      "lang": "mix",
+      "text": "Ngon quá, so good!",
+      "trigger": "check_reply"
+    },
+    {
+      "id": "check-reply-mix-2",
+      "lang": "mix",
+      "text": "All good, cảm ơn nha!",
+      "trigger": "check_reply"
+    },
+    {
+      "id": "window-pay-vi-1",
+      "lang": "vi",
+      "text": "Dạ của anh/chị {price}, cảm ơn nhiều nha!",
+      "trigger": "window_pay"
+    },
+    {
+      "id": "window-pay-vi-2",
+      "lang": "vi",
+      "text": "Túi của anh/chị đây ạ.",
+      "trigger": "window_pay"
+    },
+    {
+      "id": "window-pay-vi-3",
+      "lang": "vi",
+      "text": "Lái xe cẩn thận nha!",
+      "trigger": "window_pay"
+    },
+    {
+      "id": "window-pay-en-1",
+      "lang": "en",
+      "text": "That's {price}. Thanks so much!",
+      "trigger": "window_pay"
+    },
+    {
+      "id": "window-pay-en-2",
+      "lang": "en",
+      "text": "Here's your bag, have a good one!",
+      "trigger": "window_pay"
+    },
+    {
+      "id": "window-pay-mix-1",
+      "lang": "mix",
+      "text": "{price} nha, thank you!",
+      "trigger": "window_pay"
+    },
+    {
+      "id": "window-pay-mix-2",
+      "lang": "mix",
+      "text": "Đồ ăn đây, drive safe nha!",
+      "trigger": "window_pay"
     }
   ]
 }

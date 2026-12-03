@@ -61,3 +61,20 @@ test('content parsers reject malformed input with a path in the message', () => 
   assert.throws(() => parseGuests({ version: 1, archetypes: [] }), /guests\.archetypes/);
   assert.throws(() => parseSceneConfig({ lat: 'x' }), /scene\.lat/);
 });
+
+test('dialogue.json: every dining-room trigger has at least 3 vi, 2 en and 2 mix lines', () => {
+  const triggers = ['greet_counter', 'order_counter', 'order_speaker', 'cashier_confirm', 'pay_prompt', 'order_correction', 'seat_offer', 'food_delivered', 'check_table', 'check_reply', 'window_pay'];
+  for (const t of triggers) {
+    const count = (lang: string) => dialogueContent.lines.filter((l) => l.trigger === t && l.lang === lang).length;
+    assert.ok(count('vi') >= 3, `${t} vi`);
+    assert.ok(count('en') >= 2, `${t} en`);
+    assert.ok(count('mix') >= 2, `${t} mix`);
+  }
+});
+
+test('recipes.json: the counter, seat and table-check service steps exist', () => {
+  const svc = recipesContent.service as unknown as Record<string, { label?: unknown }[]>;
+  for (const k of ['greet', 'seat', 'counterHandoff', 'checkTable']) {
+    assert.ok(Array.isArray(svc[k]) && svc[k].length > 0, k);
+  }
+});

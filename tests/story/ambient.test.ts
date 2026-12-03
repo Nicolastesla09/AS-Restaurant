@@ -9,19 +9,24 @@ import { content, SEED } from '../sim/helpers.ts';
 
 const spots = JSON.parse(readFileSync('public/models/spots.json', 'utf8')).spots as Record<string, unknown>;
 
-test('ambient.json tables follow the SEAT_T markers of the patio (seat counts per table)', () => {
-  const seats = new Map<number, number>();
-  for (const name of Object.keys(spots)) {
+test('ambient.json tables follow the SEAT_T markers: seat counts and area per table', () => {
+  const tables = new Map<number, { seats: number; area: unknown }>();
+  for (const [name, entry] of Object.entries(spots)) {
     const m = /^SEAT_T(\d+)_(\d+)$/.exec(name);
-    if (m && Number(m[1]) <= 6) seats.set(Number(m[1]), Math.max(seats.get(Number(m[1])) ?? 0, Number(m[2])));
+    if (!m) continue;
+    const t = Number(m[1]);
+    const cur = tables.get(t) ?? { seats: 0, area: (entry as { area?: unknown }).area };
+    cur.seats = Math.max(cur.seats, Number(m[2]));
+    tables.set(t, cur);
   }
-  const fromMarkers = [...seats.entries()].sort((a, b) => a[0] - b[0]).map(([, n]) => n);
+  const fromMarkers = [...tables.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => ({ seats: v.seats, area: v.area }));
+  assert.equal(fromMarkers.length, 11);
   assert.deepEqual(ambientContent.tables, fromMarkers);
 });
 
 test('ambient parser rejects bad content', () => {
   assert.throws(() => parseAmbient({}), /arrivals/);
-  assert.throws(() => parseAmbient({ arrivals: [{ fromMin: 5, toMin: 1, perHour: 3 }], channelSplit: {}, tables: [2] }), /fromMin/);
+  assert.throws(() => parseAmbient({ arrivals: [{ fromMin: 5, toMin: 1, perHour: 3 }], channelSplit: {}, tables: [{ seats: 2, area: 'patio' }] }), /fromMin/);
   assert.throws(() => parseAmbient({ arrivals: [{ fromMin: 0, toMin: 1, perHour: 3 }], channelSplit: { drive_thru: 1, walk_up: 1, dine_in: 1 }, tables: [] }), /tables/);
 });
 

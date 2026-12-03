@@ -3,12 +3,12 @@
 import ambientJson from '../content/ambient.json' with { type: 'json' };
 import { staffProfilesFromContent } from '../content/index.ts';
 import { DEFAULT_SIM_INPUTS, mergeInputs } from '../sim/scenario.ts';
-import type { Channel, RotationPolicy, SimInputs, SimInputsPatch } from '../sim/types.ts';
+import type { Channel, RotationPolicy, SimInputs, SimInputsPatch, TableSpec } from '../sim/types.ts';
 
 export interface AmbientContent {
   arrivals: { fromMin: number; toMin: number; perHour: number }[];
   channelSplit: Record<Channel, number>;
-  tables: number[];
+  tables: TableSpec[];
   /** Staff swap posts in the story shop; skills come from staff.json. */
   rotation: { mode: RotationPolicy['mode']; everyMin: number };
 }
@@ -25,8 +25,8 @@ export function parseAmbient(raw: unknown): AmbientContent {
   if (!split || !(['drive_thru', 'walk_up', 'dine_in'] as const).every((c) => typeof split[c] === 'number' && split[c] >= 0)) {
     throw new Error('content: ambient.json channelSplit needs drive_thru, walk_up and dine_in');
   }
-  if (!Array.isArray(o.tables) || o.tables.length === 0 || o.tables.some((n) => !Number.isInteger(n) || n < 1)) {
-    throw new Error('content: ambient.json tables must be a list of seat counts');
+  if (!Array.isArray(o.tables) || o.tables.length === 0 || o.tables.some((t) => !t || !Number.isInteger(t.seats) || t.seats < 1 || (t.area !== 'patio' && t.area !== 'indoor'))) {
+    throw new Error('content: ambient.json tables must be a list of { seats, area: patio | indoor }');
   }
   const r = o.rotation;
   if (!r || !(['off', 'interval', 'interval_or_queue'] as const).includes(r.mode) || typeof r.everyMin !== 'number' || r.everyMin < 15 || r.everyMin > 240) {
@@ -44,7 +44,7 @@ export function ambientPatch(nowSec = 0, content: AmbientContent = ambientConten
     rotation: { mode: content.rotation.mode, everySec: content.rotation.everyMin * 60 },
     arrivalRates: content.arrivals.map((a) => ({ fromSec: nowSec + a.fromMin * 60, toSec: nowSec + a.toMin * 60, perHour: a.perHour })),
     channelSplit: { ...content.channelSplit },
-    tables: [...content.tables],
+    tables: content.tables.map((t) => ({ ...t })),
   };
 }
 
