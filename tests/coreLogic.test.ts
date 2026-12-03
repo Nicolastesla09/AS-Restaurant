@@ -3,11 +3,6 @@ import test from 'node:test';
 import { MENU_ITEMS } from '../src/data/menuData.ts';
 import { createOrderService, estimatePickupWindow, type OrderStorageAdapter } from '../src/services/orderService.ts';
 import { calculateRecipePrepSheet, WORKED_EXAMPLE_PREP_STATE } from '../src/services/prepCalculator.ts';
-import {
-  DEFAULT_REHEARSAL_INPUTS,
-  generateArrivalCohort,
-  runLunchRushRehearsal,
-} from '../src/services/rehearsalEngine.ts';
 import { buildUnavailableWeatherState, fetchPhoenixLiveWeather } from '../src/services/weatherService.ts';
 import type { CartItem } from '../src/types/index.ts';
 
@@ -42,31 +37,6 @@ test('Worked 17-sandwich prep example matches exact recipe totals even when weat
   const baguetteRow = sheet.rows.find((r) => r.id === 'row-baguettes');
   assert.equal(baguetteRow?.baselineValue, 17);
   assert.equal(baguetteRow?.weatherAdjustedValue, 17);
-});
-
-test('Rehearsal models hands separately from burners and reruns deterministically on the same cohort', () => {
-  const cohort = generateArrivalCohort(
-    DEFAULT_REHEARSAL_INPUTS.guestCount,
-    DEFAULT_REHEARSAL_INPUTS.arrivalWindowMin,
-    2026
-  );
-  assert.equal(cohort.length, 8);
-
-  const baseRun = runLunchRushRehearsal(DEFAULT_REHEARSAL_INPUTS, cohort);
-  assert.equal(baseRun.simulated, true);
-  assert.equal(baseRun.totalTickets, 8);
-  assert.notEqual(baseRun.firstLimitingResource, 'none');
-
-  // Remove break and add a 3rd burner on the exact same cohort
-  const improvedRun = runLunchRushRehearsal(
-    {
-      ...DEFAULT_REHEARSAL_INPUTS,
-      burnerCount: 3,
-      breakDurationMin: 0,
-    },
-    cohort
-  );
-  assert.ok(improvedRun.longestWaitMin <= baseRun.longestWaitMin);
 });
 
 test('Live order service deduplicates double-submit and disconnect-after-accept retries', () => {

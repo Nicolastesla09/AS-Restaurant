@@ -3,12 +3,8 @@ import { PrepAdvisorView } from './components/Advisor/PrepAdvisorView.tsx';
 import { KioskView } from './components/Kiosk/KioskView.tsx';
 import { KitchenQueue } from './components/Kitchen/KitchenQueue.tsx';
 import { Navigation } from './components/Layout/Navigation.tsx';
-import { ApologyModal } from './components/Simulator/ApologyModal.tsx';
-import { FirstTicketModal } from './components/Simulator/FirstTicketModal.tsx';
 import type { PrepHandoff } from './rehearsal/report.ts';
-import { LunchRushRehearsal } from './components/Simulator/LunchRushRehearsal.tsx';
 import { MiniPhoenixView } from './components/Simulator/MiniPhoenixView.tsx';
-import { PhoenixSimCanvas } from './components/Simulator/PhoenixSimCanvas.tsx';
 import { SceneGuard } from './components/Simulator/SceneGuard.tsx';
 import { SHOP_CONFIG } from './config/shopConfig.ts';
 import { liveOrderService, type SubmitOrderResult } from './services/orderService.ts';
@@ -16,7 +12,6 @@ import {
   DEFAULT_PREP_SHEET_STATE,
   INITIAL_CLOSING_LOGS,
 } from './services/prepCalculator.ts';
-import { DEFAULT_REHEARSAL_INPUTS } from './services/rehearsalEngine.ts';
 import { soundService } from './services/soundService.ts';
 import {
   applyWeatherScenario,
@@ -29,34 +24,18 @@ import type {
   LiveOrder,
   LiveServiceSnapshot,
   MenuItem,
-  OpeningStage,
   OrderModifiers,
   PaymentStatus,
   PrepSheetState,
-  RehearsalInputs,
-  SimStats,
   TabId,
   WeatherScenarioId,
   WeatherState,
 } from './types/index.ts';
 
 const GIFT_STORAGE_KEYS = {
-  openedAt: 'as_gift_opened_at_v2',
   prepState: 'as_prep_sheet_state_v2',
   closingLogs: 'as_closing_shift_logs_v2',
 };
-
-function loadInitialOpeningStage(): { stage: OpeningStage; openedAtLabel?: string } {
-  try {
-    const saved = localStorage.getItem(GIFT_STORAGE_KEYS.openedAt);
-    if (saved) {
-      return { stage: 'open', openedAtLabel: saved };
-    }
-  } catch {
-    // ignore storage errors
-  }
-  return { stage: 'closed' };
-}
 
 function loadInitialPrepState(): PrepSheetState {
   try {
@@ -94,34 +73,7 @@ function makeRequestId(): string {
 }
 
 export function App() {
-  const initialOpening = loadInitialOpeningStage();
-  // Scene switch: Mini Phoenix is the default (M8); ?scene=legacy keeps the old simulator view.
-  const [sceneMode] = useState<'legacy' | 'mini'>(() =>
-    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('scene') === 'legacy'
-      ? 'legacy'
-      : 'mini'
-  );
   const [activeTab, setActiveTab] = useState<TabId>('sim');
-  const [openingStage, setOpeningStage] = useState<OpeningStage>(initialOpening.stage);
-  const [openedAtLabel, setOpenedAtLabel] = useState<string | undefined>(
-    initialOpening.openedAtLabel
-  );
-  const [firstTicketOpen, setFirstTicketOpen] = useState(false);
-  const [apologyOpen, setApologyOpen] = useState(false);
-
-  // Isolated Simulator / Rehearsal state (never mutates live shop status)
-  const [rehearsalInputs, setRehearsalInputs] = useState<RehearsalInputs>(
-    DEFAULT_REHEARSAL_INPUTS
-  );
-  const [speedMultiplier, setSpeedMultiplier] = useState<1 | 2>(1);
-  const [muted, setMuted] = useState(true);
-  const [simStats, setSimStats] = useState<SimStats>({
-    revenue: 15.5,
-    ordersServed: 1,
-    happyRate: 100,
-    qrOrdersCaptured: 0,
-  });
-
   // Live Pickup Order & Kitchen iPad shared service
   const [liveSnapshot, setLiveSnapshot] = useState<LiveServiceSnapshot>(() =>
     liveOrderService.getSnapshot()
@@ -218,39 +170,6 @@ export function App() {
       // ignore
     }
   }, [closingLogs]);
-
-  const handleToggleMute = () => {
-    const next = !muted;
-    setMuted(next);
-    soundService.setMuted(next);
-    if (!next) {
-      soundService.unlock();
-      soundService.playTapChime();
-    }
-  };
-
-  const handleOpenShop = () => {
-    setOpeningStage('first_guest');
-  };
-
-  const handleServeFirstGuest = () => {
-    const stamp = new Date().toLocaleDateString('vi-VN');
-    setOpeningStage('open');
-    setOpenedAtLabel(stamp);
-    try {
-      localStorage.setItem(GIFT_STORAGE_KEYS.openedAt, stamp);
-    } catch {
-      // ignore
-    }
-  };
-
-  const handleSkipToOpen = () => {
-    handleServeFirstGuest();
-  };
-
-  const handleReplayOpening = () => {
-    setOpeningStage('closed');
-  };
 
   const handleAddToCart = (
     menuItem: MenuItem,
@@ -358,56 +277,9 @@ export function App() {
 
       <main className="flex-1 w-full max-w-6xl mx-auto px-4 pt-4 pb-24 sm:pb-6">
         {activeTab === 'sim' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            <div
-              className={
-                sceneMode === 'legacy' && openingStage === 'open' ? 'lg:col-span-7' : 'lg:col-span-12'
-              }
-            >
-              <SceneGuard>
-                {sceneMode === 'mini' ? (
-                  <MiniPhoenixView onPrepHandoff={setRehearsalHandoff} />
-                ) : (
-                <PhoenixSimCanvas
-                  weather={weather}
-                  openingStage={openingStage}
-                  burnerCount={rehearsalInputs.burnerCount}
-                  rehearsalBrbActive={
-                    openingStage === 'open' && rehearsalInputs.rehearsalBrbEnabled
-                  }
-                  speedMultiplier={speedMultiplier}
-                  onOpenShop={handleOpenShop}
-                  onServeFirstGuest={handleServeFirstGuest}
-                  onOpenFirstTicket={() => setFirstTicketOpen(true)}
-                  onMailboxOpen={() => setApologyOpen(true)}
-                  onSkipToOpen={handleSkipToOpen}
-                  onReplayOpening={handleReplayOpening}
-                  onStatsChange={setSimStats}
-                />
-                )}
-              </SceneGuard>
-            </div>
-
-            {sceneMode === 'legacy' && openingStage === 'open' && (
-              <div className="lg:col-span-5 pb-20 sm:pb-0">
-                <LunchRushRehearsal
-                  stats={simStats}
-                  weather={weather}
-                  inputs={rehearsalInputs}
-                  speedMultiplier={speedMultiplier}
-                  muted={muted}
-                  onChangeInputs={setRehearsalInputs}
-                  onSelectWeatherScenario={(id) => {
-                    soundService.unlock();
-                    soundService.playTapChime();
-                    setScenarioId(id);
-                  }}
-                  onToggleSpeed={() => setSpeedMultiplier((s) => (s === 1 ? 2 : 1))}
-                  onToggleMute={handleToggleMute}
-                />
-              </div>
-            )}
-          </div>
+          <SceneGuard>
+            <MiniPhoenixView onPrepHandoff={setRehearsalHandoff} />
+          </SceneGuard>
         )}
 
         {activeTab === 'kiosk' && (
@@ -491,14 +363,6 @@ export function App() {
           />
         )}
       </main>
-
-      <FirstTicketModal
-        open={firstTicketOpen}
-        openedAtLabel={openedAtLabel}
-        onClose={() => setFirstTicketOpen(false)}
-      />
-
-      <ApologyModal open={apologyOpen} onClose={() => setApologyOpen(false)} />
     </div>
   );
 }
