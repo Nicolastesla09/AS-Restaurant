@@ -4,6 +4,7 @@
 **Precedence:** **this file supersedes `as_restaurant_v5_roles_plan.md` wherever the two conflict**, and v5 still supersedes v4. Everything in v5 that this file does not change still applies: names and labels (v5 §2, §8.3 as amended by the perf pass), rotation (§4), full screen (§5), dining room (§6, §7), role play (§8, §9), budgets (§12, including the perf-pass tiers), strict CSP (§13), privacy (§14). v2 still governs privacy (the letter), allergies, live ordering, prep sheet and weather.
 **Sections of v5 this file amends:** §1.2 non-goals ("free movement" and "one dish per guest" are relaxed, §1.2 below), §7.4 service steps (ID check, drinks), §8.1 step 5 (tapping a character while playing, §7.2 below), §8.2 cook and cashier (bánh mì bench, drinks tab, order options), §8.7 role HUDs (phone layout, objective chip, hints), §9.1 streams (`banhmi`, `drinks`, `couple`), §9.2 scope table (cashier gets drinks; roaming), §9.3 commands and reject reasons, §9.4 events, §9.5 snapshot, §10 content, §12 budgets (v6 additions), §16 acceptance (A30+ added, A1–A23 still hold).
 **Task files:** `spec/tasks/M16.md` … `spec/tasks/M22.md`.
+**Son's answers (2026-12-05):** the §17.2 answers on beer names, the signature bánh mì and "Ổ lớn", the closing hug, cheek kiss and walk home, and the curly hair are folded into this file and the task files (marked "v6.1"); details in `spec/as_restaurant_v6_1_weather_city_addendum.md` §2, which wins where the two differ.
 **State of `main` this plan was written against:** `13306e6` (v5 fully built: M9–M15 plus the perf pass: four quality tiers with Battery saver, phones capped at 30 fps, name-only labels outside role play). Golden fixture `tests/sim/fixtures/default-log.sha256` = `100cde48…35cc4f` (the M13 value).
 
 ---
@@ -37,7 +38,7 @@ Decisions this plan takes on Son's behalf are listed in §17.1; he may override 
 1. **A guided story per role.** Each role has a short chapter ("Ca bếp trưa", "Quầy thu ngân", …) of objectives with narration beats. A one-line objective chip says what to do next; the target glows. Players who ignore it lose nothing.
 2. **Tap to move.** In role play the player can tap the ground (or the floor inside) and the played character walks there. Taps on things (a pot, a tray, a guest, a table) do the matching action instead. Wandering never stalls the shop.
 3. **Hints when stuck.** Idle or confused players get a quiet ladder of hints (glow → one-line toast → a gentle note) that always arrives before the AI auto-assist acts.
-4. **A real bánh mì bench.** Every bánh mì order has a filling (thịt nướng, gà xé, đặc biệt, heo quay, chay), a bread size (thường / big bread) and toppings (pate, bơ, dưa leo, đồ chua, rau ngò, ớt, nước tương, trứng ốp la). Guests say what they like in their own words; the cashier writes it down; the cook builds it layer by layer; the guest reacts to how close it is.
+4. **A real bánh mì bench.** Every bánh mì order has a filling (thịt nướng, gà xé, đặc biệt, heo quay, chay), a bread size (thường / **ổ lớn**; v6.1: "big bread" is not used) and toppings (pate, bơ, dưa leo, đồ chua, rau ngò, ớt, nước tương, trứng ốp la). Guests say what they like in their own words; the cashier writes it down; the cook builds it layer by layer; the guest reacts to how close it is.
 5. **A fuller menu.** All cookable dishes of the real menu plus phở, bún bò Huế and cơm tấm; coffees, teas, juices, beer and wine as optional add-ons; alcohol only for eat-in guests and only after an ID check.
 6. **Loan Anh & Sơn moments.** Six kinds of short, warm moments between husband and wife that also happen while the player plays one of them, rate-limited so they stay special.
 7. **Sơn has curly hair**, built procedurally like every other character part.
@@ -50,7 +51,7 @@ Decisions this plan takes on Son's behalf are listed in §17.1; he may override 
 - Adding game-only items to the real kiosk menu (`src/data/menuData.ts`), the kitchen queue, order service or prep calculator. The kiosk keeps selling exactly what it sells today.
 - More than one alcoholic drink per guest, drinking games, drunk characters, bar crawls, any alcohol for drive-thru or take-away guests. No character is shown as underage near alcohol.
 - Voice lines, new sound files (the existing `soundService` cues are reused, untouched).
-- Romance beyond warm, everyday affection: no kissing, no innuendo. The tone is "cozy couple who run a shop together".
+- Romance beyond warm, everyday affection: the only kiss is the closing kiss on the cheek (Son, v6.1); no other kissing, no innuendo. The tone is "cozy couple who run a shop together".
 - Saving a role-play session or the story state of the sim across reloads (story *progress* — which objectives were done — is saved as a convenience, §6.7).
 - Any copying from Hotpot Story or another game (layouts, icons, text, flow diagrams). We keep the feel only.
 
@@ -83,19 +84,22 @@ The kiosk, kitchen queue, order service and prep calculator all read `src/data/m
     "beer_wine":{ "vi": "Bia & rượu",     "en": "Beer & wine" }
   },
   "items": [
-    { "id": "bm-bbq-pork", "kind": "main", "class": "banh_mi", "builder": "banh_mi", "filling": "thit_nuong", "portions": ["baguettes", "porkPortions"], "board": true, "mix": 0.14 },
-    { "id": "g-bm-ga-xe", "kind": "main", "class": "banh_mi", "builder": "banh_mi", "filling": "ga_xe",
+    { "id": "bm-bbq-pork", "kind": "main", "class": "banh_mi", "builder": "banh_mi", "filling": "thit_nuong", "signature": true,
+      "nameVi": "Bánh Mì Thịt Nướng Than", "nameEn": "Charcoal-grilled Pork Bánh Mì",
+      "portions": ["baguettes", "porkPortions"], "board": true, "mix": 0.18 },
+    { "id": "g-bm-ga-xe", "kind": "main", "class": "banh_mi", "builder": "banh_mi", "filling": "ga_xe", "signature": true,
       "nameVi": "Bánh Mì Gà Xé", "nameEn": "Shredded Chicken Bánh Mì", "priceUsd": 10.0, "placeholder": true,
-      "portions": ["baguettes", "chickenPortions"], "board": true, "mix": 0.10 },
-    { "id": "g-bia-saigon", "kind": "drink", "class": "beer_wine", "alcohol": true,
-      "nameVi": "Bia Sài Gòn (lon)", "nameEn": "Saigon beer (can)", "priceUsd": 5.0, "placeholder": true,
+      "portions": ["baguettes", "chickenPortions"], "board": true, "mix": 0.16 },
+    { "id": "g-bia-lon", "kind": "drink", "class": "beer_wine", "alcohol": true,
+      "nameVi": "Bia lon", "nameEn": "Beer (can)", "priceUsd": 5.0, "placeholder": true,
       "portions": ["barUnits"], "board": false, "weight": 1 }
   ]
 }
 ```
 
 Field rules (validated by `parseMenu` in `src/sim/content.ts`; errors name the path):
-- `id` exists in `menuData.ts` **or** starts with `g-` and then needs `nameVi`, `nameEn`, `priceUsd` (> 0, two decimals), `placeholder: true`.
+- `id` exists in `menuData.ts` **or** starts with `g-` and then needs `nameVi`, `nameEn`, `priceUsd` (> 0, two decimals), `placeholder: true`. For a `menuData` id, `nameVi` / `nameEn` are optional **game display overrides** (v6.1: `bm-bbq-pork` shows as "Bánh Mì Thịt Nướng Than"); prices are never copied and `menuData.ts` and the kiosk keep their own names.
+- `signature: true` (v6.1) marks the shop's two signature products, `bm-bbq-pork` and `g-bm-ga-xe` (exactly two; test): listed first with a star under **"Món đặc trưng" / "House specials"** on the Thực đơn panel and the indoor board.
 - `kind`: `main` | `drink`. `class`: a key of `classes`. `builder`: `banh_mi` (only for bánh mì mains) or absent. `filling`: a key of `banhmi.json` `fillings` when `builder` is set.
 - `alcohol: true` only with `class: beer_wine`. `portions`: keys of `Inventory` (§5.6). `board`: shown on the painted indoor menu board (≤ 12 items, §10.4). `mix`: default weight in the story/rehearsal dish mix (mains only). `weight`: weight inside its class when a guest picks a drink (drinks only).
 - Every `main` and `drink` must have a recipe in `recipes.json` (test).
@@ -105,11 +109,11 @@ Field rules (validated by `parseMenu` in `src/sim/content.ts`; errors name the p
 | Class | Item (vi / en) | Id | Price | Source | Recipe (stations) |
 | --- | --- | --- | --- | --- | --- |
 | Bánh mì | Bánh Mì Đặc Biệt / Saigon Classic | `bm-saigon-classic` | 10.50 | menuData | toast (oven) → assemble (board) |
-| Bánh mì | Bánh Mì Thịt Nướng / BBQ Grilled Pork | `bm-bbq-pork` | 10.50 | menuData | grill → toast → assemble |
+| Bánh mì | ★ **Bánh Mì Thịt Nướng Than / Charcoal-grilled Pork** (game display name; kiosk keeps "Bánh Mì Thịt Nướng") | `bm-bbq-pork` | 10.50 | menuData, **signature** | grill → toast → assemble |
 | Bánh mì | Bánh Mì Heo Quay / Crispy Pork Belly | `bm-crispy-pork-belly` | 11.50 | menuData | toast → assemble |
 | Bánh mì | Bánh Mì Chay / Lemongrass Tofu | `bm-lemongrass-tofu` | 9.50 | menuData | sear tofu (grill) → toast → assemble |
-| Bánh mì | **Bánh Mì Gà Xé / Shredded Chicken** | `g-bm-ga-xe` | 10.00 | new | toast → assemble |
-| Bánh mì add-on | **Big bread** (bánh lớn) | option | +2.00 | `banhmi.json` | toast 120 s instead of 90 s |
+| Bánh mì | ★ **Bánh Mì Gà Xé / Shredded Chicken** | `g-bm-ga-xe` | 10.00 | new, **signature** | toast → assemble |
+| Bánh mì add-on | **Ổ lớn / Large loaf** (v6.1: never "big bread") | option | +2.00 | `banhmi.json` | toast 120 s instead of 90 s |
 | Bánh mì add-on | **Thêm trứng ốp la / Fried egg** | option | +1.50 | `banhmi.json` | egg (grill) before build |
 | Cơm | Cơm Niêu Thịt Kho Trứng | `cn-thit-kho` | 15.50 | menuData | as today |
 | Cơm | Cơm Niêu Bò Lúc Lắc | `cn-shaking-beef` | 17.00 | menuData | claypot + sear (grill) |
@@ -132,20 +136,19 @@ Field rules (validated by `parseMenu` in `src/sim/content.ts`; errors name the p
 | Trà & nước ép | **Nước Ép Thơm / Pineapple juice** | `g-nuoc-ep-thom` | 5.50 | new | juice (drinks) |
 | Trà & nước ép | **Nước Mía / Sugarcane juice** | `g-nuoc-mia` | 5.25 | new | pour (bar fridge) |
 | Trà & nước ép | **Sinh Tố Bơ / Avocado smoothie** | `g-sinh-to-bo` | 6.50 | new | blend (drinks) |
-| Bia & rượu | **Bia Sài Gòn (lon) / Saigon beer (can)** | `g-bia-saigon` | 5.00 | new, alcohol | pour (bar) |
-| Bia & rượu | **Bia 333 (lon) / 333 beer (can)** | `g-bia-333` | 5.00 | new, alcohol | pour (bar) |
-| Bia & rượu | **Bia tươi / Draft lager (glass)** | `g-bia-tuoi` | 6.50 | new, alcohol | tap (bar) |
+| Bia & rượu | **Bia lon / Beer (can)** | `g-bia-lon` | 5.00 | new, alcohol | pour (bar) |
+| Bia & rượu | **Bia tươi / Draft beer (glass)** | `g-bia-tuoi` | 6.50 | new, alcohol | tap (bar) |
 | Bia & rượu | **Vang đỏ (ly) / Red wine (glass)** | `g-vang-do` | 9.00 | new, alcohol | pour (bar) |
 | Bia & rượu | **Rượu mơ (ly nhỏ) / Plum wine (small glass)** | `g-ruou-mo` | 7.00 | new, alcohol | pour (bar) |
 
-`ref-signature-combo` stays off the game menu (non-goal). Prices of new items are set to sit in the same band as the real menu (bánh mì $9.50–11.50, rice and noodle plates $13.50–17, small plates $7.50–9.50, coffee $4.75–6.25). Beer and wine names are placeholders (open question Q2).
+`ref-signature-combo` stays off the game menu (non-goal). Prices of new items are set to sit in the same band as the real menu (bánh mì $9.50–11.50, rice and noodle plates $13.50–17, small plates $7.50–9.50, coffee $4.75–6.25). **Beer and wine use generic names only** ("Bia" / "Beer", "Vang đỏ", "Rượu mơ"; Son, v6.1): no brand on any item, can, glass, board or line. v6.1 §4.5 later adds two hot drinks (`g-ca-phe-sua-nong`, `g-tra-nong`) for the weather; they are not part of M17/M18.
 
 ### 2.4 Stations and recipes (`recipes.json`, all numbers editable)
 New `StationId`s: **`oven`** (bánh mì toaster oven, capacity 2, slot `SPOT_oven`), **`soup`** (two stockpots for phở / bún bò, capacity 2, slot `SPOT_soup`), **`fryer`** (tabletop fryer, capacity 1, slot `SPOT_fryer`), **`bar`** (drink fridge + beer tower in the cashier zone, capacity 2, slot `SPOT_bar`). `DEFAULT_STATION_CAPACITY`, `SLOT_FOR_STATION`, `STATIONS` in `content.ts` and the rehearsal capacity fields gain them.
 
 | Dish | Steps (`name`: role, station, handsSec, stationSec, label vi) |
 | --- | --- |
-| bánh mì, every filling | [`grill`: cook, grill, 60, 240, "Nướng thịt" — thịt nướng only] [`sear`: cook, grill, 40, 120, "Áp chảo đậu hũ" — chay only] → `toast`: cook, oven, 10, 90 ("Nướng bánh"; **120 for big bread**) → [`egg`: cook, grill, 15, 90, "Chiên trứng" — when ordered] → `assemble`: cook, banh_mi_board, 70, 0, "Kẹp bánh mì" (the **builder step**, `"builder": true`; the step keeps its v5 name) |
+| bánh mì, every filling | [`grill`: cook, grill, 60, 240, "Nướng thịt than" — thịt nướng only] [`sear`: cook, grill, 40, 120, "Áp chảo đậu hũ" — chay only] → `toast`: cook, oven, 10, 90 ("Nướng bánh"; **120 for ổ lớn**) → [`egg`: cook, grill, 15, 90, "Chiên trứng" — when ordered] → `assemble`: cook, banh_mi_board, 70, 0, "Kẹp bánh mì" (the **builder step**, `"builder": true`; the step keeps its v5 name) |
 | claypots (thịt kho, cá kho, nấm đậu) | `prep` 60/0 board → `cook` 30/720 burner → `crisp` 30/180 burner → `plate` 60/0 board (as today) |
 | cơm niêu bò lúc lắc | as claypots, plus `sear`: cook, grill, 45, 90 before `plate` |
 | cơm tấm | `grill`: cook, grill, 45, 240 → `plate`: cook, board, 45 |
@@ -158,7 +161,7 @@ New `StationId`s: **`oven`** (bánh mì toaster oven, capacity 2, slot `SPOT_ove
 | trà tắc, juices, sinh tố | `mix` / `juice` / `blend`: any, drinks, 45, 30 |
 | beer, wine, rượu mơ | `pour` (cans, wine) any, bar, 10, 0; `tap` (draft) any, bar, 20, 0 |
 
-Optional steps come from the order, not the dish: `recipes.json` gains `"extras": { "egg": [step], "bigBread": { "toastSec": 120 } }` and each bánh mì recipe marks its `assemble` step with `"builder": true`. `stepsForDish(book, dishId, channel, order)` takes the order options (§3) and inserts `egg` before the builder step and sets the toast `stationSec`. With no options it returns exactly the recipe.
+Optional steps come from the order, not the dish: `recipes.json` gains `"extras": { "egg": [step], "bigBread": { "toastSec": 120 } }` and each bánh mì recipe marks its `assemble` step with `"builder": true`. `stepsForDish(book, dishId, channel, order)` takes the order options (§3) and inserts `egg` before the builder step and sets the toast `stationSec`. With no options it returns exactly the recipe. (v6.1: code keys such as `big` and `bigBread` are never shown and may stay; if M17/M18 already renamed them to `large` / `largeLoaf`, keep that. No shown string says "big bread" or "bánh lớn".)
 
 ### 2.5 Menu in the UI
 - **Thực đơn panel** (`Hud/MenuPanel.tsx`): tabs by `classes` (Bánh mì · Cơm · Phở & bún · Món nhỏ · Cà phê · Trà & nước ép · Bia & rượu), each item with icon, vi + en name, price, a "giá tạm" (placeholder price) badge for `placeholder` items, alcohol items marked "Chỉ phục vụ tại quán · cần xem ID" / "Dine-in only · ID required". A short "Bánh mì theo ý bạn" block lists the options with surcharges.
@@ -177,10 +180,10 @@ Optional steps come from the order, not the dish: `recipes.json` gains `"extras"
   "note": "Bánh mì options, guest preference profiles, spoken phrases and scoring (v6 3). All editable.",
   "breads": {
     "regular": { "vi": "Bánh thường", "en": "Regular", "priceAdd": 0 },
-    "big":     { "vi": "Bánh lớn (big bread)", "en": "Big bread", "priceAdd": 2.0 }
+    "big":     { "vi": "Ổ lớn", "en": "Large loaf", "priceAdd": 2.0 }
   },
   "fillings": {
-    "thit_nuong": { "vi": "Thịt nướng", "en": "Grilled pork",   "tray": "tray_thit_nuong" },
+    "thit_nuong": { "vi": "Thịt nướng than", "en": "Charcoal-grilled pork", "tray": "tray_thit_nuong" },
     "ga_xe":      { "vi": "Gà xé",      "en": "Shredded chicken","tray": "tray_ga_xe" },
     "dac_biet":   { "vi": "Đặc biệt (chả lụa, thịt nguội, xá xíu)", "en": "Special (pork roll, ham, char siu)", "tray": "tray_dac_biet" },
     "heo_quay":   { "vi": "Heo quay",   "en": "Crispy pork belly","tray": "tray_heo_quay" },
@@ -217,7 +220,7 @@ Optional steps come from the order, not the dish: `recipes.json` gains `"extras"
     }
   },
   "phrases": {
-    "big":       { "vi": "bánh lớn", "en": "big bread", "mix": "big bread" },
+    "big":       { "vi": "ổ lớn", "en": "large loaf", "mix": "ổ lớn" },
     "pate:true": { "vi": "thêm pate", "en": "with pâté", "mix": "thêm pate" },
     "pate:false":{ "vi": "không pate", "en": "no pâté", "mix": "no pate nha" },
     "chili:0":   { "vi": "không ớt", "en": "no chili", "mix": "no chili" },
@@ -243,12 +246,12 @@ Optional steps come from the order, not the dish: `recipes.json` gains `"extras"
 - `GuestRecord` gains `order: { dishId; spec: BanhMiSpec | null; drinkId: string | null; alcoholFallback: string | null } ` and `idCheck: 'none' | 'needed' | 'ok' | 'forgot'` (§4).
 
 ### 3.3 What the guest says (dialogue)
-- The order bubble names only what differs from the dish default, plus big bread and egg: "Cho em một bánh mì thịt nướng, bánh lớn, không pate, nhiều ớt nha." / "Could I get the grilled pork bánh mì, big bread, no pâté, extra chili?" / "Cho mình một bánh mì gà xé, big bread, no ngò nha." Built in `src/diorama/feedback/orderPhrase.ts` (pure, tested) from `banhmi.json` phrases: vi joins with ", ", en with ", " and " and " before the last, mix uses the mix phrases. If nothing differs: the v5 line ("Cho em một {dish} nha chị").
+- The order bubble names only what differs from the dish default, plus the large loaf and egg: "Cho em một bánh mì thịt nướng than, ổ lớn, không pate, nhiều ớt nha." / "Could I get the charcoal-grilled pork bánh mì, large loaf, no pâté, extra chili?" / "Cho mình một bánh mì gà xé, ổ lớn, no ngò nha." Built in `src/diorama/feedback/orderPhrase.ts` (pure, tested) from `banhmi.json` phrases: vi joins with ", ", en with ", " and " and " before the last, mix uses the mix phrases. If nothing differs: the v5 line ("Cho em một {dish} nha chị").
 - New `dialogue.json` triggers (min 3 vi + 2 en + 2 mix each): `order_counter_prefs` / `order_speaker_prefs` with `{dish}` and `{prefs}`; `order_with_drink` with `{drink}` ("…, thêm một ly {drink} nha."); `order_option_correction` with `{fix}` ("Dạ không, {fix} nha em." / "Sorry, {fix}, please."); `banhmi_perfect` ("Đúng ý luôn! Bánh giòn quá." / "Exactly how I like it!"), `banhmi_minor` with `{miss}` ("Hơi {miss} xíu, mà vẫn ngon." / "A little {miss}, still great."), `banhmi_wrong` with `{miss}` ("Ủa, mình dặn {miss} mà…" / "Oh, I asked for {miss}…"); `id_check_ask`, `id_check_show`, `id_forgot`, `drink_served`.
 - The snapshot exposes a guest's order to the HUD **only after it is spoken** (`SnapshotGuest.order` is null until the greeting for on-foot guests, until the car reaches the speaker for cars), so the cashier has to listen (v5 §8.2 rule kept).
 
 ### 3.4 The cashier writes it down (M19)
-- After **Chào**, the order tray opens with the dish pre-filtered to its class tab (the guest named it) but **not** pre-selected, and a pinned **"Khách nói" / "Guest said"** chip repeating the bubble text. Picking a bánh mì shows the options row preset to the dish defaults: Bánh thường / **Bánh lớn**, Pate ✓/✗, Bơ ✓/✗, Trứng +, Dưa leo, Đồ chua, Rau ngò (toggles), Ớt 0/1/2 (segmented), Nước tương. The price updates live ("$12.50").
+- After **Chào**, the order tray opens with the dish pre-filtered to its class tab (the guest named it) but **not** pre-selected, and a pinned **"Khách nói" / "Guest said"** chip repeating the bubble text. Picking a bánh mì shows the options row preset to the dish defaults: Bánh thường / **Ổ lớn**, Pate ✓/✗, Bơ ✓/✗, Trứng +, Dưa leo, Đồ chua, Rau ngò (toggles), Ớt 0/1/2 (segmented), Nước tương. The price updates live ("$12.50").
 - **Gửi đơn** (`take_order`) with `options` and `drinkId`. Validation: wrong dish → `wrong_dish` (v5: the guest corrects, `mistakePenaltySec` 8). Right dish but an option differs from what the guest said → new reject **`wrong_option`**: the guest corrects the **first** wrong part ("Dạ không pate nha em", `order_option_correction`), cost `mistakePenaltySec / 2` (4 s), the tray keeps the entries so the player fixes one toggle. Drinks the same way (`wrong_option` with part `drink`). So every ticket that leaves the cashier carries exactly what the guest wanted.
 - Leniency for older callers: `take_order` without `options` (v5 HUD, tests) fills the guest's spec silently. The M19 HUD always sends options.
 - AI cashier: writes the spec exactly (no mistakes), as today.
@@ -267,7 +270,7 @@ Optional steps come from the order, not the dish: `recipes.json` gains `"extras"
 ### 3.6 Bench UX (M19)
 
 **Desktop and tablet (≥ 640 px wide, not phone mode):** `Roles/BanhMiBench.tsx` opens as a card over the lower 55 % of the scene when the cook starts a build (or taps the board in the scene).
-- Top: **phiếu** strip with the ticket number and the spec as chips ("Thịt nướng · Bánh lớn · Không pate · Nhiều ớt · Không ngò"), the guest's words in small italics.
+- Top: **phiếu** strip with the ticket number and the spec as chips ("Thịt nướng than · Ổ lớn · Không pate · Nhiều ớt · Không ngò"), the guest's words in small italics.
 - Left: a 2D cross-section of the sandwich (inline SVG, layers drawn in canonical order: bread, pâté, butter, filling, egg, cucumber, pickles, herbs, chili, soy) that grows as parts are added; no external art.
 - Right: the **7-step stepper** (`banhmi.json` steps) with the suggested next step highlighted, and the trays for that step as 64 px buttons: step 2 Pate / Bơ; step 3 the five filling trays (only one is right) and Trứng; step 4 Dưa leo, Đồ chua, Rau ngò; step 5 ớt 0/1/2; step 6 Nước tương; step 7 **Gói xong** (`build_done`). Any tray can be toggled at any time (the stepper is a guide, not a lock).
 - Keyboard: digits 1–9 = trays of the current step, ←/→ = previous/next step, Enter = Gói xong, Escape = close the card (the build stays open; the card reopens from the board card). Every tray is a `<button aria-pressed>` with the vi/en name; the stepper is an ordered list; each add is announced in the log ("Thêm đồ chua").
@@ -382,7 +385,8 @@ export type RejectReason = /* v5 */ … | /* v6 */ 'wrong_option' | 'id_needed' 
 | { type: 'guest_reacted'; guestId: string; ticketId: string; verdict: 'perfect' | 'minor' | 'wrong'; mismatches: BanhMiPart[]; delta: number }
 | { type: 'player_moved'; target: ControlTarget; to: RoamTarget }
 | { type: 'roam_ended'; target: ControlTarget; reason: 'player' | 'work' | 'phase' }
-| { type: 'couple_moment'; id: string; kind: CoupleKind; speaker: StaffId; to: StaffId; lineId: string; lang: Lang; effect: 'none' | 'help' | 'rest' | 'share_drink'; awaitPlayer: boolean }
+| { type: 'couple_moment'; id: string; kind: CoupleKind; speaker: StaffId; to: StaffId; lineId: string; lang: Lang; effect: 'none' | 'help' | 'rest' | 'share_drink' | 'walk_home'; awaitPlayer: boolean }
+| { type: 'went_home'; staff: StaffId[] }                                  // v6.1: end of the closing walk
 | { type: 'couple_reply'; id: string; speaker: StaffId; lineId: string; lang: Lang; by: 'ai' | 'player'; accept: boolean | null }
 | { type: 'couple_help'; id: string; helper: StaffId; helped: StaffId; task: string; ticketId: string | null }
 | { type: 'staff_break_started'; staff: StaffId; reason?: 'couple' }      // reason omitted for scheduled breaks (keeps old logs)
@@ -396,8 +400,8 @@ Optional fields are omitted (not `undefined`) when absent so JSON of untouched e
 SnapshotTicket += { companionOf: string | null; spec: BanhMiSpec | null; drinkId: string | null; priceUsd: number;
                     build: { open: boolean; parts: Partial<BanhMiSpec>; since: number } | null }
 SnapshotGuest  += { order: OrderSpec | null /* null until spoken */; idCheck: 'none' | 'needed' | 'ok' | 'forgot'; roam: RoamTarget | null; reaction: 'perfect' | 'minor' | 'wrong' | null }
-SnapshotStaff  += { roam: RoamTarget | null; building: string | null; resting: boolean }
-SimSnapshot    += { couple: { open: { id: string; kind: CoupleKind; speaker: StaffId; to: StaffId; awaitPlayer: boolean; until: number } | null; count: number } }
+SnapshotStaff  += { roam: RoamTarget | null; building: string | null; resting: boolean; home: boolean /* v6.1: after went_home */ }
+SimSnapshot    += { couple: { open: { id: string; kind: CoupleKind; speaker: StaffId; to: StaffId; awaitPlayer: boolean; until: number | null /* null: closing, no reply window */ } | null; count: number } }
 PlayerPrompt.kind gains 'drink_step' | 'check_id' | 'build_start' | 'couple_say' | 'help_partner'
 ```
 
@@ -488,7 +492,7 @@ Predicates are a **closed registry** in `objectives.ts` (unknown keys fail `pars
 | --- | --- | --- | --- | --- |
 | `cook.walk` (optional) | — | Nhấn vào quầy bánh mì để đi tới đó | `player_moved` or any action | spot `SPOT_banhmi_board` |
 | `cook.first` | — | Có phiếu mới! Nhấn **Làm** trên phiếu đầu tiên | `player_action` cook_step / build_start | prompt `cook_step` |
-| `cook.toast` | first | Nướng bánh: phiếu ghi bánh thường hay bánh lớn? | `step_started{name:toast}` by player | prompt `cook_step` step toast |
+| `cook.toast` | first | Nướng bánh: phiếu ghi bánh thường hay ổ lớn? | `step_started{name:toast}` by player | prompt `cook_step` step toast |
 | `cook.build` | toast | Kẹp bánh mì đúng như phiếu (xem chip trên phiếu) | `banh_mi_built{by:player, accuracy:1}` | prompt `build_start`, then hud bench |
 | `cook.crisp` | first; available while a crisp prompt exists | Nhấc nắp niêu đúng lúc để cơm cháy giòn | crisp step by player with `crispy:true` | prompt `cook_step` urgent |
 | `cook.soup` (optional) | first; available when a phở/bún bò ticket exists | Trụng bánh phở rồi chan nước dùng | `step_done{name:bowl}` by player | prompt `cook_step` step blanch |
@@ -500,7 +504,7 @@ Predicates are a **closed registry** in `objectives.ts` (unknown keys fail `pars
 
 **Chủ quán — "Phòng ăn của Loan Anh"**: `owner.greet` (Chào khách ở cửa) → `owner.seat` (Xếp nhóm khách vào bàn vừa đủ chỗ: `guest_seated` by player, table seats ≥ party and ≤ party + 2) → `owner.run` (Bưng món ra bàn) → `owner.check` (Hỏi thăm một bàn) → `owner.bus` (Dọn một bàn) → `owner.moment` (optional, M21: Sơn có vẻ mệt, mời anh nghỉ xíu: `couple_moment{kind:rest}` started by player) → `owner.free`.
 
-**Khách · đi bộ — "Một bữa trưa ở AS"**: `walk.door` (Nhấn vào cửa quán để đi vào: guest reaches the queue; teaches tap to move) → `walk.order` (Gọi bánh mì theo ý bạn: thêm pate? bánh lớn? nhiều ớt?: `choose_order` with a bánh mì and ≥ 1 non-default part) → `walk.drink` (optional: Gọi thêm một ly nước) → `walk.eat` (Ăn và khen món nếu thích: `guest_said` or eating ≥ 50 %) → `walk.leave` (Ra về).
+**Khách · đi bộ — "Một bữa trưa ở AS"**: `walk.door` (Nhấn vào cửa quán để đi vào: guest reaches the queue; teaches tap to move) → `walk.order` (Gọi bánh mì theo ý bạn: thêm pate? ổ lớn? nhiều ớt?: `choose_order` with a bánh mì and ≥ 1 non-default part) → `walk.drink` (optional: Gọi thêm một ly nước) → `walk.eat` (Ăn và khen món nếu thích: `guest_said` or eating ≥ 50 %) → `walk.leave` (Ra về).
 
 **Khách · ô tô — "Ghé làn xe"**: `car.speaker` (Lái tới loa gọi món) → `car.order` (Gọi món ở loa) → `car.pay` (Trả tiền ở cửa sổ) → `car.leave` (Lái đi).
 
@@ -578,7 +582,7 @@ A list (in the role sheet / phone drawer) of the role's `story.json` `places` pl
 
 ### 8.1 Tone and rules
 - They are husband and wife running a shop together: warm, everyday, a little playful. Sơn speaks as **anh** and calls her **em**; Loan Anh speaks as **em** and calls him **anh**. They use pronouns rather than names (so the role-only labels while playing are never contradicted); a line may use `{to}` (the partner's `staff.json` address) at most in one line per moment kind.
-- Physical: shoulder pat, a hand on the arm, sharing a cup, a short side hug at closing. Heart emotes. Nothing more.
+- Physical: shoulder pat, a hand on the arm, sharing a cup, and at closing a short hug and one kiss on the cheek before they walk home together (Son, v6.1; v6.1 §2.2). Heart emotes. Nothing more.
 - Moments never interrupt a guest who is being served (the speaker must be idle), never happen during a swap or a scheduled break, and are short (one line + one reply).
 
 ### 8.2 The six kinds (content `src/content/couple.json`, logic `src/sim/couple.ts`)
@@ -590,7 +594,7 @@ A list (in the role sheet / phone drawer) of the role's `story.json` `places` pl
 | `handoff` | `staff_rotated`, with `chance` 0.5 | the outgoing cook → the incoming cook | none (replaces the generic `rotation_handoff` line that time) | both `nod`, then `high_five` (existing clip) |
 | `quiet` | open, no guest in the shop and no open ticket for `emptySec` (300) | alternates (couple stream) | **share_drink**: both get a `couple` job of `shareSec` (20) at `SPOT_handoff` (the scheduler treats them as busy, like a swap; a guest arriving waits at most 20 s) | `cheers_cup` (new) with `SM_prop_cup`; hearts |
 | `compliment` | a guest's `compliment` event about a cook's dish, `chance` 0.5 | the front person → the cook | none | heart over the cook |
-| `closing` | after `close_shop`, the shop becomes idle | alternates | none | `side_hug` (new, one-sided arm around the shoulder), two hearts |
+| `closing` | after `close_shop`, the shop becomes idle; once per day | alternates (the AI partner when one of them is played) | **walk_home** (v6.1): both get a `couple` job of `walkHomeSec` (60), then `went_home` | `hug` (both) then `cheek_kiss` (the speaker), two hearts; shop lights off; walk side by side along `PATH_walk_home` to `SPOT_home`; fade; day-end card (v6.1 §2.2) |
 
 Rate limits (all in `couple.json` `policy`, game seconds): global `minGapSec` 600 between moments; per-kind `cooldownSec` (help 900, rest 2700, quiet 1800, compliment 1200, handoff and closing 0 but once per swap / per day); `maxPerDay` 8. The director adds a **real-time** guard: at most one moment bubble per 45 real seconds; a moment that arrives sooner shows only its emote and a log line. Moments never play in reduced motion with animation (snap poses, emotes static) but always appear in the log.
 
@@ -607,7 +611,7 @@ Rate limits (all in `couple.json` `policy`, game seconds): global `minGapSec` 60
     "handoff":    { "cooldownSec": 0, "chance": 0.5, "effect": "none", "clip": "high_five", "emote": "heart" },
     "quiet":      { "cooldownSec": 1800, "emptySec": 300, "shareSec": 20, "effect": "share_drink", "clip": "cheers_cup", "emote": "cup" },
     "compliment": { "cooldownSec": 1200, "chance": 0.5, "effect": "none", "emote": "heart" },
-    "closing":    { "cooldownSec": 0, "effect": "none", "clip": "side_hug", "emote": "heart" }
+    "closing":    { "cooldownSec": 0, "effect": "walk_home", "clips": ["hug", "cheek_kiss"], "emote": "heart", "walkHomeSec": 60, "reofferSec": 600, "noReplyWindow": true }
   },
   "lines": [
     { "id": "help-son-open-1", "moment": "help", "part": "open", "speaker": "son",
@@ -634,13 +638,15 @@ Rate limits (all in `couple.json` `policy`, game seconds): global `minGapSec` 60
 | quiet | "Ly cà phê này anh pha cho em nè." · "Vắng khách, ngồi với anh xíu." | "Anh ơi, cà phê nè, uống chung nha." · "Nghỉ tay chút, em pha rồi nè." |
 | compliment | (front → cook) "Khách khen bánh mì em làm kìa!" | "Khách khen cơm cháy của anh kìa!" |
 | compliment · reply | "Nhờ em chọn bánh ngon đó." | "Nhờ anh dạy em đó." |
-| closing | "Hôm nay vất vả rồi, mình về thôi em." · "Mai mình lại mở cửa nha." | "Thương anh ghê. Về nhà thôi." · "Hôm nay vui ghê anh ha." |
+| closing · open | "Hôm nay vất vả rồi, mình về nhà thôi em." · "Đóng cửa rồi, về với anh nha." · "Mai mình lại mở cửa, giờ về nghỉ thôi em." | "Về nhà thôi anh, hôm nay vui ghê." · "Tắt đèn rồi, mình về nha anh." · "Hôm nay anh giỏi lắm. Về thôi." |
+| closing · reply | "Ừ, về thôi." · "Thương em ghê." · "Về nhà với em." | "Dạ, về nhà thôi." · "Thương anh ghê." · "Mình về thôi anh." |
 
 English and mixed variants follow the same meaning ("Let me take this one, love." · "Take a little break, I've got it." · "Thương ghê, thank you nha!"). No line mentions anything from the private letter.
 
 ### 8.5 During role play
 - **The partner speaks to the player.** When the moment's `to` is the played staff member, the speaker (AI) says the open line; the role HUD shows a **moment card** (`Roles/MomentCard.tsx`; phone: a speech chip above the dock) with 2–3 reply buttons from the played character's `reply` (and `decline` for rest) lines in the UI language, e.g. as Loan Anh: **"Thương ghê!"** · **"Có anh là yên tâm."**; as Sơn offered a rest: **"Ừ, anh nghỉ chút"** · **"Không sao, anh còn khoẻ"**. A reply sends `couple_say { momentId, lineId }` → `couple_reply{by:'player', accept}`; accepting a rest starts the 2-minute break for the played character (the HUD shows "Đang nghỉ xíu · 1:52" with a heart; control stays; prompts wait; assist pauses while resting). No reply within `replyWindowSec` → the card closes quietly; for `rest` that is a decline; **the played character never speaks on its own**.
 - **The player starts a moment.** When the partner is overloaded (the `help` trigger with the roles reversed), the HUD offers a card **"Loan Anh đang bận quá — Giúp một tay?"** → `help_partner` (`nothing_to_help` if the condition passed) → the played character says a `help·open` line, takes the task (it becomes an accepted action: the character walks there and works; on the other post's station the HUD shows a temporary card), the partner replies. A **Mời nghỉ / Offer a rest** card appears under the `rest` trigger when the *partner* is the tired one (`couple_say` with a `rest·open` line, then the AI accepts or declines from the couple stream).
+- **The closing beat (v6.1 §2.2) is tap to accept.** When the player is Loan Anh or Sơn, the partner always opens; the HUD shows a **closing card** ("Hết ca rồi" / "Shift's over"; phone: the speech chip) with **Ôm & về nhà** (an accepting `couple_say` → hug, cheek kiss, lights off, walk home, fade, day-end card) and **Ở lại thêm chút** (closes the card; a dock button **Về nhà 🏠** stays; the partner offers again after `reofferSec` 600 game-s). The closing card has **no reply window**: nothing happens until the player taps.
 - Guests' roles: moments between the two AI staff still happen and are visible (bubbles, emotes, log); no cards.
 - Labels stay role-only while playing (v5 rule). The moment card's title uses the partner's role and name only in the choosing style ("Loan Anh · Chủ quán"), like the role chip.
 - Story: `cook.moment`, `cash.moment`, `owner.moment` (§6.3) point at the partner; they are optional.
@@ -652,8 +658,9 @@ English and mixed variants follow the same meaning ("Let me take this one, love.
 - Report counts (`couple` block) and `rest` breaks show in the break section with "(nghỉ xíu)".
 
 ### 8.7 Render
-- Director: bubbles with `kind: 'couple'` get priority over ambient guest lines (max 4 bubbles still applies), emote `heart` / new `cup` (`feedback/emotes.ts` gains `cup`), clips `pat_shoulder`, `cheers_cup`, `side_hug` (M17 adds them), both actors face each other (yaw toward the partner) for the duration; reduced motion: no clip blending, a held pose and static emotes.
-- Walks: for `quiet` and `rest` the staff walk to `SPOT_handoff` (existing) using the waypoint nav; for `help` the helper walks to the task's station as usual.
+- Director: bubbles with `kind: 'couple'` get priority over ambient guest lines (max 4 bubbles still applies), emote `heart` / new `cup` (`feedback/emotes.ts` gains `cup`), clips `pat_shoulder`, `cheers_cup`, `hug`, `cheek_kiss` (M17 adds them; v6.1 replaced `side_hug`), both actors face each other (yaw toward the partner) for the duration; reduced motion: no clip blending, a held pose and static emotes.
+- Walks: for `quiet`, `rest` and `closing` the staff walk to `SPOT_handoff` (existing) using the waypoint nav; for `help` the helper walks to the task's station as usual.
+- **Closing (v6.1 §2.2):** the beat runs at 1× (the view restores the speed after), ≤ 20 real seconds, with a **Bỏ qua / Skip** link: hug → cheek kiss → the restaurant's glow nodes fade to 0 by intensity and the flip sign shows Đóng cửa → both leave by the back door and walk side by side (0.45 m apart) along `PATH_walk_home` → the porch light `SM_glow_home` turns on → fade to Night ink → `Story/DayEndCard.tsx` (**Ngày mới**, **Xem báo cáo**, **Ở lại ngắm phố đêm**). The camera never zooms in on the hug or the kiss. Reduced motion: four cuts with held poses (hug, cheek kiss, dark shop, lit porch), no tween or fade animation, then the card over a static dim.
 
 ---
 
@@ -697,6 +704,11 @@ New block `lot.stations_v6` (starting values; the Blender agent checks fit in pr
 | `SPOT_bar` | drinks bar in the cashier zone (staff side) | `zone: front` |
 | every `SPOT_way_*` | waypoints gain a zone | `zone: kitchen / front / floor / patio / street` |
 | station spots (`SPOT_burner_*`, `SPOT_grill`, `SPOT_banhmi_board`, `SPOT_rolls`, `SPOT_drinks`, `SPOT_pack`, `SPOT_counter_staff`, `SPOT_window`) | zone for tap intent | `zone` |
+| `SPOT_home` (v6.1) | the couple's casita porch, end of the closing walk | `hint: "home porch"`, `face_deg` |
+| `PATH_walk_home` (v6.1, `paths.json`) | back door → across the lane and Side Street → the casita | — |
+| `SM_home`, `SM_glow_home` (v6.1, meshes) | the casita (merged static, `zone: far`, ≤ 1 500 tris) and its porch light (kept separate, glow material) | — |
+
+The `home` block of `corner.layout.json`, the crosswalk at y = 30 and the casita are specified in v6.1 §2.3.
 
 `export_all.py` writes the new `zone` extra; `markers.ts` reads it. AGENTS.md "Marker extras" gains `zone`.
 
@@ -708,11 +720,11 @@ New block `lot.stations_v6` (starting values; the Blender agent checks fit in pr
 - Labels and signs: no brand logos; beer cans show a plain colour band; the board text never shows a trademark logo (names only, as text).
 
 ### 10.4 Menu board v6 (`textures.py`)
-- The painted board reads `menu.json` items with `board: true` (≤ 12) and their names/prices (from `menu.json` for `g-` items, from `menuData.ts` otherwise; never typed in the script): three columns **Bánh mì · Cơm & Phở · Nước**, a line "Bánh lớn +$2 · Thêm trứng +$1.5", small doodles per class. DejaVu Sans; check the diacritics test string on the texture.
+- The painted board reads `menu.json` items with `board: true` (≤ 12) and their names/prices (from `menu.json` for `g-` items, from `menuData.ts` otherwise; never typed in the script): three columns **Bánh mì · Cơm & Phở · Nước** (the two signature bánh mì first, with a star and "Món đặc trưng"), a line "Ổ lớn +$2 · Thêm trứng +$1.5", small doodles per class. DejaVu Sans; check the diacritics test string on the texture.
 - The outdoor drive-thru menu board (`SPOT_menuboard`) shows only non-alcoholic items (same script, filter `alcohol != true`).
 
 ### 10.5 Animations (`anims.py`)
-New clips: `pat_shoulder` (24 frames, one arm reaches to the partner's shoulder height, returns), `cheers_cup` (30 frames, raises a cup to chest height, small nod), `side_hug` (36 frames, one arm around at shoulder height, both stay upright; paired by facing, no physics), `show_id` (20 frames, hand forward at chest height), `ladle_soup` (loop, for the soup station), `fry_basket` (loop, for the fryer). Station clips: `oven`/`toast` reuses `assemble_banh_mi`'s reach; `bar` reuses `pour_coffee`. Clip names are added to plan v4 §4.2's list in this section (they are the only new names). `chars_base.glb` ≤ +10 KB for clips.
+New clips: `pat_shoulder` (24 frames, one arm reaches to the partner's shoulder height, returns), `cheers_cup` (30 frames, raises a cup to chest height, small nod), **`hug`** (v6.1, replaces `side_hug`: 40 frames, both arms around the partner at shoulder-blade height, heads beside each other, both stay upright; paired by facing at 0.55 m, no physics), **`cheek_kiss`** (v6.1: 24 frames, lean in 8°, head tilts toward the partner's cheek height, back; one-sided), `show_id` (20 frames, hand forward at chest height), `ladle_soup` (loop, for the soup station), `fry_basket` (loop, for the fryer). Station clips: `oven`/`toast` reuses `assemble_banh_mi`'s reach; `bar` reuses `pour_coffee`. Clip names are added to plan v4 §4.2's list in this section (they are the only new names). `chars_base.glb` ≤ +10 KB for clips.
 
 ### 10.6 Budgets (Blender report per glb)
 `restaurant.glb` ≤ +12k triangles and ≤ +180 KB optimised; plain twin ≤ +0.6 MB; static draw calls +0 (merged). `chars_base.glb` ≤ +40 KB total (hair, props, clips). Report the numbers as the blender rule requires.
@@ -828,7 +840,7 @@ Portrait with phone mode on (**Chơi dọc**): the same clusters, with the drawe
 
 ## 15. Privacy (unchanged rules, v6 notes)
 - The private letter never enters any committed file, bundle, log, screenshot or fixture. Agents never open, copy or quote `src/config/giftLetter.ts`. Couple lines are generic, original, and say nothing from the letter.
-- No Google Maps data; no Hotpot Story (or any game's) art, UI, text or flow; no brand logos on props. Beer names are text placeholders.
+- No Google Maps data; no Hotpot Story (or any game's) art, UI, text or flow; no brand logos on props. Beer and wine have generic names only (v6.1).
 - Sơn's curly hair is stand-in art; likenesses stay private-build only. No photo of Son or Loan Anh is used as a modelling reference in public assets.
 - Git LFS stays empty for public assets (`git lfs ls-files` lists nothing new); new textures are generated by scripts.
 - `localStorage` keys allowed (amends v5 §14): the v5 prefs plus `phoneMode`, `guidance`, `storyDone` (objective ids) in `Hud/prefs.ts` (`mini_phoenix_prefs_v1`, sanitised). Command logs, story state of a session and moment history stay in memory.
@@ -844,7 +856,7 @@ Portrait with phone mode on (**Chơi dọc**): the same clusters, with the drawe
 | CSS-rotated layout breaks picking and camera drags | One `toLocal` helper used by every canvas handler, unit tests for 0/90/270°, e2e with a forced rotation |
 | iOS Safari: no fullscreen, URL bar, notch | fill mode + `100dvh` + `visualViewport`; safe-area variables; manual iPhone check in M16 and M22 |
 | Couple moments feel spammy or cheesy | Game-time cooldowns + `minGapSec` + `maxPerDay` + a 45 s real-time guard; lines reviewable; per-kind toggles in `couple.json` |
-| Alcohol content in a gift | Dine-in only, ID check, one drink, no drunk states; Son can switch the whole class off (`menu.json` items removed or `drinks.enabled` false) — open question Q2 |
+| Alcohol content in a gift | Dine-in only, ID check, one drink, no drunk states, generic names (Son kept alcohol, Q2 resolved); Son can still switch the whole class off (`menu.json` items removed or `drinks.enabled` false) |
 | More menu = more recipes = longer AI tickets in the story shop | Story-shop `dishMix` weights favour quick dishes; rehearsal shows the cost; capacities editable |
 | MiniPhoenixView keeps growing | M16 splits the phone HUD out first; role HUDs get a `layout` prop instead of new branches in the view |
 | Hint ladder too chatty | Max 1 toast / 12 s, 3 per objective, Only-when-stuck default after a chapter, Off available |
@@ -864,15 +876,19 @@ Portrait with phone mode on (**Chơi dọc**): the same clusters, with the drawe
 10. **Phone mode is offered on phone-like devices** at first entry, uses fullscreen + orientation lock where possible, otherwise a rotate prompt with an optional CSS-rotated layout; the role sheet becomes a right drawer.
 11. **Sơn's hair** becomes a new procedural `curly_short` style (short, dense, tapered sides, black); hats get a per-look fit.
 12. **Golden hash** changes once, in M18, on purpose; a second golden guards the story shop from M21.
+13. (v6.1, from Son's answers) **Signature bánh mì:** `bm-bbq-pork` and `g-bm-ga-xe` carry `signature: true`, come first with a star, and `bm-bbq-pork` shows as "Bánh Mì Thịt Nướng Than" in the game only (the kiosk keeps its name). The larger loaf is "Ổ lớn / Large loaf" in every shown string.
+14. (v6.1) **The closing beat:** the AI partner opens when one of them is played; tap to accept with no time limit; the pair walk side by side (no hand-holding clip) to a small casita north-west across Side Street; ≤ 20 s at 1×; a day-end card follows.
 
-### 17.2 Open questions for Son (only these)
-1. **Menu and prices:** are the new items and placeholder prices right (phở $15.50, bún bò Huế $16, cơm tấm $14.50, gà xé $10, big bread +$2, egg +$1.50, drinks $1–9)? Should any of them also go on the real kiosk menu later? (Placeholder: game only.)
-2. **Beer and wine:** keep alcohol in the gift at all? If yes, real names ("Bia Sài Gòn", "333") or generic ones? (Placeholder: real names as text, no logos, dine-in only.)
-3. **Bánh mì đặc biệt:** what goes in it at AS (pâté + chả lụa + thịt nguội + xá xíu is the placeholder) and is "big bread" the word Loan Anh uses on the menu?
-4. **Couple lines:** may Son and Loan Anh review and rewrite the lines in `couple.json`? Is the short side hug at closing fine, or keep it to a shoulder pat?
-5. **Curly hair:** how curly (tight small curls vs loose waves), how long on top, and black or dark brown? (Placeholder: short, dense, tight-ish curls, black.)
-6. **Phone mode:** offer the chooser automatically on phones (placeholder: yes), and is the "Xoay giúp tôi" CSS rotation acceptable for iPhones with rotation lock on?
-7. **Story:** should the story chapters mention the real shop history or stay generic (placeholder: generic "Ca bếp trưa", no personal facts)?
+### 17.2 Open questions for Son
+**Answered on 2026-12-05 (v6.1 §0.1):** Q2 → keep alcohol, **generic names only** ("Bia" / "Beer"); Q3 (second half) → the signature products are **Bánh mì gà xé** and **Bánh mì thịt nướng than**, "big bread" is not used, the larger loaf is **"Ổ lớn" / "Large loaf"**; Q4 (second half) → at closing they **hug and kiss on the cheek, then walk home together** (tap to accept when played, reduced-motion version); Q5 → **curly, as planned**. The questions below keep their original text with the status marked.
+
+1. **Menu and prices:** are the new items and placeholder prices right (phở $15.50, bún bò Huế $16, cơm tấm $14.50, gà xé $10, ổ lớn +$2, egg +$1.50, drinks $1–9)? Should any of them also go on the real kiosk menu later? (Placeholder: game only.) — **open**
+2. **Beer and wine:** keep alcohol in the gift at all? If yes, real names or generic ones? — **resolved: keep, generic names only** (`g-bia-lon` "Bia lon / Beer (can)", `g-bia-tuoi` "Bia tươi / Draft beer"; `g-bia-saigon` and `g-bia-333` are dropped).
+3. **Bánh mì đặc biệt:** what goes in it at AS (pâté + chả lụa + thịt nguội + xá xíu is the placeholder)? — **open**. The menu word — **resolved: "Ổ lớn" / "Large loaf"; signature products gà xé and thịt nướng than.**
+4. **Couple lines:** may Son and Loan Anh review and rewrite the lines in `couple.json`? — **open**. The closing gesture — **resolved: hug, cheek kiss, walk home together** (v6.1 §2.2).
+5. **Curly hair:** how curly? — **resolved: curly as planned** (short, dense, tight-ish curls, black).
+6. **Phone mode:** offer the chooser automatically on phones (placeholder: yes), and is the "Xoay giúp tôi" CSS rotation acceptable for iPhones with rotation lock on? — **open**
+7. **Story:** should the story chapters mention the real shop history or stay generic (placeholder: generic "Ca bếp trưa", no personal facts)? — **open**
 
 ## 18. Acceptance criteria (A1–A23 of v5 still hold)
 
@@ -905,14 +921,18 @@ Portrait with phone mode on (**Chơi dọc**): the same clusters, with the drawe
 | A54 | Diacritics test string on the chip, toast, bench chips, order tray, moment card, dock, rotate prompt, v6 menu board | Renders correctly | `text.spec.ts` (extended) + board screenshot |
 | A55 | Public build audit | No letter words; no likeness files; no logos; LFS empty; OSM credit present | `build.spec.ts` + gift-build checks |
 
+v6.1 adds **A56** (the closing hug, cheek kiss and walk home, built in M21) and **A71** (Son's names: no "big bread", "Ổ lớn", generic beer, signature star, built in M17–M19); both are defined in `spec/as_restaurant_v6_1_weather_city_addendum.md` §15 and are part of the v6 acceptance run in M22.
+
 ## 19. Milestones
 
 | Milestone | Scope | Agents | Leaves the app shippable because… |
 | --- | --- | --- | --- |
 | **M16** | Phone mode: chooser, fullscreen + lock, rotate prompt, CSS rotation with pointer mapping, minimal HUD for the overview and the five v5 roles, safe areas, label/bubble caps | UI + Render | UI-only; normal layout unchanged; off by default on desktop |
-| **M17** | Art and content groundwork: Sơn's `curly_short` hair + hat fit, kitchen/bar props, `SPOT_oven/soup/fryer/bar`, `zone` extras, new clips and hand props, `menu.json` + parser, menu board v6 | Blender + Content | New props and markers are inert until M18; no sim change |
+| **M17** | Art and content groundwork: Sơn's `curly_short` hair + hat fit, kitchen/bar props, `SPOT_oven/soup/fryer/bar`, `zone` extras, new clips (incl. `hug`, `cheek_kiss`) and hand props, the home casita with `SPOT_home` / `PATH_walk_home` / `SM_glow_home` (v6.1), `menu.json` + parser (signature items, generic beer), menu board v6 | Blender + Content | New props and markers are inert until M18; no sim change |
 | **M18** | Sim menu v6: recipes for the whole game menu, new stations, guest bánh mì preferences (`banhmi` stream), specs on tickets, AI build and reactions, drink add-ons (`drinks` stream, companion tickets), AI ID check, report; Thực đơn panel, order tray (lenient), director lines; **golden regeneration** | Sim + UI | AI plays the new menu end to end; v5 HUDs keep working through lenient commands |
 | **M19** | The player's bánh mì and drinks: bench (desktop + phone), toast bread choice, `build_*`, cashier option entry and `wrong_option`, `check_id`, drinks tab, 3D layers on the board | Sim + UI + Render | Player-only actions; AI behaviour unchanged |
 | **M20** | Story guidance, hints and tap to move: `story.json`, objectives, hint ladder, chip/toasts, tap intent, `move_to` + roaming, Đi tới list | UI + Sim + Render | Guidance can be switched off; `move_to` is player-only |
-| **M21** | Loan Anh & Sơn moments: `couple.json`, `couple.ts`, effects, director, emotes/clips, moment card, story moment objectives, second golden | Sim + Render + UI | Off in `DEFAULT_SIM_INPUTS`; on in story/rehearsal with rate limits |
-| **M22** | v6 acceptance, performance, docs: A30–A55, perf table incl. phone landscape and the bench, iPhone/A73 manual checks, README/gift-build notes, §17.2 answers | QA + All | Closes v6 |
+| **M21** | Loan Anh & Sơn moments: `couple.json`, `couple.ts`, effects, director, emotes/clips, moment card, the closing beat (hug, cheek kiss, lights off, walk home, day-end card; v6.1 §2.2), story moment objectives, second golden | Sim + Render + UI | Off in `DEFAULT_SIM_INPUTS`; on in story/rehearsal with rate limits |
+| **M22** | v6 acceptance, performance, docs: A30–A55 plus v6.1 A56 and A71, perf table incl. phone landscape and the bench, iPhone/A73 manual checks, README/gift-build notes, the remaining §17.2 answers | QA + All | Closes v6 |
+
+The v6.1 milestones M23–M27 (weather, the city, the airport) follow; see the v6.1 addendum §16.
