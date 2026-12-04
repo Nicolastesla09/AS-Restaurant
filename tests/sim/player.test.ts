@@ -621,3 +621,17 @@ test('player guests never change the AI guests: the guest_arrived sequence is id
   assert.ok(a.length > 3);
   assert.deepEqual(b, a);
 });
+
+test('snapshot size stays under 16 KB with a controlled character at the busiest point of the default day', () => {
+  for (const mode of [{ kind: 'staff', id: 'anh' }, { kind: 'staff', id: 'son' }] as const) {
+    const sim = createSim(content, { ...DEFAULT_SIM_INPUTS, arrivalRates: DEFAULT_SIM_INPUTS.arrivalRates.map((r) => ({ ...r, perHour: r.perHour * 2 })) }, SEED);
+    sim.command({ type: 'open_shop' });
+    sim.command({ type: 'take_control', target: mode });
+    let worst = 0;
+    for (let i = 0; i < 3600; i++) {
+      sim.step(1);
+      if (i % 30 === 0) worst = Math.max(worst, JSON.stringify(sim.snapshot()).length);
+    }
+    assert.ok(worst < 16 * 1024, `${mode.id}: snapshot ${worst} bytes`);
+  }
+});
