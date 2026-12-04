@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
-import { rolesContent } from '../../../content/index.ts';
+import { banhMiContent, rolesContent } from '../../../content/index.ts';
 import type { Lang as SimLang, Payment, PlayerAction, RoleId, SimSnapshot } from '../../../sim/types.ts';
 import { ASSIST_CHOICES } from '../Hud/prefs.ts';
 import { BTN_PLAIN, BTN_PRIMARY } from '../Hud/styles.ts';
 import type { Lang } from '../Hud/text.ts';
 import { MenuPicker } from './MenuPicker.tsx';
+import { guestSaysText } from './orderTrayModel.ts';
 import { dishName as dishNameOf } from '../activityLog.ts';
 import { realSeconds, ROLE_SPEEDS, type RoleCard } from './roleModel.ts';
 import { fmt, ROLE_TEXT } from './roleText.ts';
@@ -172,7 +173,7 @@ export const RoleSheet: React.FC<SheetProps> = ({ lang, fs, layout, snapshot, ro
       <ul aria-label={t.tasks} className="px-3 py-2 flex flex-col gap-2" data-testid="role-cards">
         {shown.length === 0 && <li className="text-sm text-[#5E463E] py-2">{t.noTasks}</li>}
         {shown.map((c) => (
-          <CardView key={c.id} card={c} n={index(c)} lang={lang} role={role} speed={speed} reducedMotion={reducedMotion} rejected={rejected && (rejected.target === c.ticketId || rejected.target === c.guestId || rejected.target === c.tableId) ? rejected.key : null} snapshot={snapshot} onAct={onAct} seatFor={seatFor ?? null} onSeatFor={onSeatFor} />
+          <CardView key={c.id} card={c} n={index(c)} lang={lang} role={role} speed={speed} reducedMotion={reducedMotion} rejected={rejected && (rejected.target === c.ticketId || rejected.target === c.guestId || rejected.target === c.tableId) ? rejected.key : null} snapshot={snapshot} layout={layout} onAct={onAct} seatFor={seatFor ?? null} onSeatFor={onSeatFor} />
         ))}
       </ul>
       <p className="px-3 pb-2 text-[11px] text-[#5E463E]">{t.hint}</p>
@@ -190,21 +191,25 @@ interface CardProps {
   reducedMotion: boolean;
   rejected: number | null;
   snapshot: SimSnapshot;
+  layout?: HudLayout;
   onAct: (a: PlayerAction) => void;
   seatFor: string | null;
   onSeatFor?: (guestId: string | null) => void;
 }
 
-const CardView: React.FC<CardProps> = ({ card, n, lang, speed, reducedMotion, rejected, snapshot, onAct, seatFor, onSeatFor }) => {
+const CardView: React.FC<CardProps> = ({ card, n, lang, speed, reducedMotion, rejected, snapshot, layout, onAct, seatFor, onSeatFor }) => {
   const t = ROLE_TEXT[lang];
   const [dish, setDish] = useState<string | null>(null);
+  const [drink, setDrink] = useState<string | null>(null);
   const urgent = card.urgentLeftSec !== null;
   const guest = snapshot.guests.find((g) => g.id === card.guestId);
   const key = cardKey(n);
   const pay = (payment: Payment) => {
     if (!dish || !card.guestId) return;
-    onAct({ kind: 'take_order', guestId: card.guestId, dishId: dish, payment });
+    // a drink is sent only when the cashier picked one; otherwise the guest's own order stands (v6 3.4, lenient)
+    onAct({ kind: 'take_order', guestId: card.guestId, dishId: dish, payment, ...(drink ? { drinkId: drink } : {}) });
     setDish(null);
+    setDrink(null);
   };
   return (
     <li
@@ -257,13 +262,13 @@ const CardView: React.FC<CardProps> = ({ card, n, lang, speed, reducedMotion, re
         <div className="mt-2">
           {card.guestDishId ? (
             <p className="text-xs font-semibold text-[#241916]" data-testid="role-guest-says">
-              {t.guestSays}: “{dishNameOf(card.guestDishId, lang)}”
+              {t.guestSays}: “{guest?.order ? guestSaysText(guest.order, lang, { name: (id) => dishNameOf(id, lang), banhmi: banhMiContent }) : dishNameOf(card.guestDishId, lang)}”
             </p>
           ) : (
             <p className="text-xs text-[#5E463E]">{t.guestChoosing}</p>
           )}
           <div className="mt-1">
-            <MenuPicker lang={lang} selected={dish} onPick={setDish} />
+            <MenuPicker lang={lang} selected={dish} onPick={setDish} drinkId={drink} onDrink={setDrink} allowAlcohol={guest?.channel === 'dine_in'} layout={layout} />
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <span className="text-xs font-semibold">{t.pay}</span>

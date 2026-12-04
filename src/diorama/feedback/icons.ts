@@ -1,4 +1,5 @@
 // Small inline SVG icons for bubbles and emotes (original shapes, 24x24 viewBox, currentColor + one accent).
+import { gameMenuItems } from '../../content/index.ts';
 import { MENU_ITEMS } from '../../data/menuData.ts';
 import type { EmoteKind } from './emotes.ts';
 
@@ -20,11 +21,22 @@ const DISH_SVG = {
   claypot: svg('<path d="M4 11h16l-1.6 7.2a2 2 0 0 1-2 1.6H7.6a2 2 0 0 1-2-1.6Z" fill="#C8643B" stroke="#7A3A1E" stroke-width="1.4" stroke-linejoin="round"/><path d="M3 11c0-2.6 4-4.5 9-4.5s9 1.9 9 4.5" fill="#E9C79A" stroke="#7A3A1E" stroke-width="1.4"/><path d="M9 4c0 1.2 1 1.4 1 2.5M13 3c0 1.2 1 1.4 1 2.5" fill="none" stroke="#9A8F86" stroke-width="1.4" stroke-linecap="round"/>'),
   baguette: svg('<rect x="2.5" y="9" width="19" height="7" rx="3.5" transform="rotate(-18 12 12.5)" fill="#E3A957" stroke="#8A5A1E" stroke-width="1.4"/><path d="M8 9.2l1.2 3.6M12 8l1.2 3.6M16 7l1.2 3.4" stroke="#8A5A1E" stroke-width="1.2" stroke-linecap="round"/>'),
   cup: svg('<path d="M6 8h12l-1.3 11a2 2 0 0 1-2 1.8H9.3a2 2 0 0 1-2-1.8Z" fill="#F6E3C2" stroke="#5E463E" stroke-width="1.4" stroke-linejoin="round"/><path d="M6.6 12h10.8" stroke="#8A5A3E" stroke-width="3"/><path d="M13 8l2-5" stroke="#B23A1A" stroke-width="1.6" stroke-linecap="round"/>'),
+  bowl: svg('<path d="M3 11h18a9 8 0 0 1-18 0Z" fill="#F6E3C2" stroke="#5E463E" stroke-width="1.4" stroke-linejoin="round"/><path d="M6 11c1-2.4 3-3.4 6-3.4s5 1 6 3.4" fill="none" stroke="#3E8A6E" stroke-width="1.6"/><path d="M16 3.5l-4 8" stroke="#B23A1A" stroke-width="1.6" stroke-linecap="round"/>'),
+  can: svg('<rect x="7" y="4" width="10" height="16" rx="2.4" fill="#E9C79A" stroke="#5E463E" stroke-width="1.4"/><path d="M7 8h10M7 16h10" stroke="#5E463E" stroke-width="1.2"/><circle cx="12" cy="12" r="1.8" fill="#B23A1A"/>'),
+  glass: svg('<path d="M7 4h10l-1.2 15a2 2 0 0 1-2 1.8h-3.6a2 2 0 0 1-2-1.8Z" fill="#F6E3C2" stroke="#5E463E" stroke-width="1.4" stroke-linejoin="round"/><path d="M7.6 10h8.8" stroke="#C8643B" stroke-width="3"/>'),
   roll: svg('<rect x="3" y="7" width="18" height="10" rx="5" fill="#FFF4DE" stroke="#5E463E" stroke-width="1.4"/><path d="M8 7v10M13 7v10" stroke="#3E8A6E" stroke-width="1.6"/><circle cx="18" cy="12" r="1.6" fill="#E9A57A"/>'),
 };
 
-/** Icon (inline SVG) for a dish id from src/data/menuData.ts. */
+/** Generic doodle per menu class (v6 2.5): baguette, claypot, bowl, roll, cup, can, glass. Never per-item art. */
+const CLASS_DOODLE: Record<string, keyof typeof DISH_SVG> = { banh_mi: 'baguette', com: 'claypot', bun_pho: 'bowl', small: 'roll', coffee: 'cup', tea_juice: 'cup' };
+
+/** Icon (inline SVG) for a dish id: the game menu's class doodle, or the v5 category icon for a menuData id. */
 export function dishIconSvg(dishId: string | undefined): string {
+  const game = dishId ? gameMenuItems.find((m) => m.id === dishId) : undefined;
+  if (game) {
+    if (game.class === 'beer_wine') return game.id === 'g-bia-lon' ? DISH_SVG.can : DISH_SVG.glass;
+    return DISH_SVG[CLASS_DOODLE[game.class] ?? 'roll'];
+  }
   const item = dishId ? MENU_ITEMS.find((m) => m.id === dishId) : undefined;
   switch (item?.category) {
     case 'com_nieu':
