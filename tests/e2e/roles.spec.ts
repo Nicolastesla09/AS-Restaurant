@@ -169,3 +169,25 @@ test('with motion on, taking a role starts a follow transition (not finished yet
   await page.getByTestId('try-role-yes').click();
   expect(await hook<string>(page, 'm.debug.views.followPhase')).toBe('in');
 });
+
+test('A17: role play inside a rehearsal stays in that session; ending it releases control and leaves the story alone', async ({ browser }) => {
+  const { ctx, page } = await calmPage(browser);
+  const journalBefore = await page.evaluate(() => (window as unknown as { __story: { journal: { entries: unknown[] } } }).__story.journal.entries.length);
+  const storageBefore = await page.evaluate(() => JSON.stringify(Object.entries(localStorage).filter(([k]) => !k.includes('prefs')).sort()));
+  await page.getByRole('button', { name: 'Tập dượt' }).first().click();
+  await page.getByRole('button', { name: /Bắt đầu tập dượt/ }).click();
+  await expect.poll(() => hook<string>(page, 'm.activeSession')).toBe('rehearsal');
+  await openDialogByList(page, 'son');
+  await page.getByTestId('try-role-yes').click();
+  await expect(page.getByTestId('role-exit')).toBeVisible();
+  await expect.poll(() => hook<boolean>(page, 'm.debug.snapshot?.player != null')).toBe(true);
+  await page.getByRole('button', { name: /Kết thúc tập dượt/ }).click();
+  // control is released with the session; the camera is back in the overview
+  await expect(page.getByTestId('role-exit')).toHaveCount(0);
+  expect(await hook<string>(page, 'm.activeSession')).toBe('story');
+  expect(await hook<boolean>(page, 'm.activeCamera.isOrthographicCamera === true')).toBe(true);
+  await expect.poll(() => hook<boolean>(page, 'm.debug.snapshot?.player == null')).toBe(true);
+  expect(await page.evaluate(() => (window as unknown as { __story: { journal: { entries: unknown[] } } }).__story.journal.entries.length)).toBe(journalBefore);
+  expect(await page.evaluate(() => JSON.stringify(Object.entries(localStorage).filter(([k]) => !k.includes('prefs')).sort()))).toEqual(storageBefore);
+  await ctx.close();
+});

@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Camera, DoorOpen, Dumbbell, Flame, MoreHorizontal, ScrollText, Settings, UserRound, UtensilsCrossed } from 'lucide-react';
 import { dialogueContent, recipesContent, rolesContent, staffContent } from '../../content/index.ts';
 import { staffLabels } from '../../diorama/labels.ts';
-import { createMiniPhoenix, type HotspotId, type MiniPhoenix, type PresetName, type SceneStatus, type SessionKind } from '../../diorama/index.ts';
+import { createMiniPhoenix, type HotspotId, type MiniPhoenix, type PresetName, type SceneStatus, type SessionKind, type SessionSpec } from '../../diorama/index.ts';
+import type { CommandLogEntry } from '../../sim/replay.ts';
 import type { PhoenixDate } from '../../diorama/sky.ts';
 import { applyRecipeEdits, defaultForm, formToInputs, newSeed, rehearsalPhase, sanitizeForm, type RecipeEdits, type RehearsalForm } from '../../rehearsal/form.ts';
 import { isPerfectRush, prepHandoff, type PrepHandoff } from '../../rehearsal/report.ts';
@@ -140,6 +141,8 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
   const [reportSeed, setReportSeed] = useState(0);
   const [baseline, setBaseline] = useState<SimReport | null>(null);
   const [handedOff, setHandedOff] = useState(false);
+  const lastRunRef = useRef<{ spec: SessionSpec; log: CommandLogEntry[] | null; played: boolean } | null>(null);
+  const [canReplay, setCanReplay] = useState(false);
   const rehearsalClosedRef = useRef(false);
   const rehearsalFinishedRef = useRef(false);
   const speedByKind = useRef<Record<SessionKind, number>>({ story: 15, rehearsal: 60 });
@@ -467,6 +470,13 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
       if (phase !== 'finished') return;
       rehearsalFinishedRef.current = true;
       setRehearsalFinished(true);
+      void h.requestCommandLog().then((log) => {
+        const run = lastRunRef.current;
+        if (!run) return;
+        run.log = log;
+        run.played = log.some((e) => e.cmd.type === 'player' || e.cmd.type === 'take_control');
+        setCanReplay(run.played);
+      });
       void h.requestReport().then((r) => {
         setReport(r);
         setHandedOff(false);
@@ -490,8 +500,11 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
     setBaseline(baselineFor(f.seed));
     role.exit();
     if (sessionRef.current === 'rehearsal') h.endRehearsal();
-    const ok = h.beginRehearsal({ inputs: formToInputs(f), seed: f.seed, open: true, speed: f.speed, recipes: applyRecipeEdits(recipesContent, edits) });
+    const spec: SessionSpec = { inputs: formToInputs(f), seed: f.seed, open: true, speed: f.speed, recipes: applyRecipeEdits(recipesContent, edits) };
+    const ok = h.beginRehearsal(spec);
     if (!ok) return;
+    lastRunRef.current = { spec, log: null, played: false };
+    setCanReplay(false);
     rehearsalClosedRef.current = false;
     rehearsalFinishedRef.current = false;
     setRehearsalFinished(false);
@@ -517,6 +530,29 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
     pushLog(HUD_TEXT[langRef.current].log_actions.rehearsalQuick);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form, edits, report, reportSeed, story, pushLog]);
+
+  /** Chạy lại y hệt: the same seed, inputs, recipes and every recorded command, so the report numbers come out identical. */
+  const replayExactly = useCallback(() => {
+    const h = handleRef.current;
+    const run = lastRunRef.current;
+    if (!h || !run || !run.log) return;
+    role.exit();
+    setBaseline(report);
+    if (sessionRef.current === 'rehearsal') h.endRehearsal();
+    const ok = h.beginRehearsal({ ...run.spec, replayLog: run.log });
+    if (!ok) return;
+    rehearsalClosedRef.current = false;
+    rehearsalFinishedRef.current = false;
+    setRehearsalFinished(false);
+    setReport(null);
+    sessionRef.current = 'rehearsal';
+    setSession('rehearsal');
+    setSnapshot(null);
+    speedByKind.current.rehearsal = run.spec.speed ?? 60;
+    setSpeed(run.spec.speed ?? 60);
+    setCanReplay(false);
+    pushLog(HUD_TEXT[langRef.current].log_actions.rehearsalStart);
+  }, [report, role, pushLog]);
 
   const doHandoff = useCallback(() => {
     if (!report) return;
@@ -908,7 +944,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
           onNewSeed={() => setForm((f) => ({ ...f, seed: newSeed(f.seed) }))}
         />
       )}
-      {unlocked && report && <RehearsalReport lang={lang} report={report} baseline={baseline} seed={reportSeed} handedOff={handedOff} onHandoff={doHandoff} onClose={() => setReport(null)} />}
+      {unlocked && report && <RehearsalReport lang={lang} report={report} baseline={baseline} seed={reportSeed} handedOff={handedOff} onHandoff={doHandoff} onClose={() => setReport(null)} onReplay={canReplay ? replayExactly : undefined} />}
     </>
   );
 

@@ -75,3 +75,12 @@ test('worker: command_log returns the session log and init applies a replayLog a
   assert.equal(events(out2), events(out));
   assert.ok(events(out2).includes('"staff_rotated"'));
 });
+
+test('replay: the report of a replayed played session has the same numbers (Chạy lại y hệt)', () => {
+  const seed = 2026;
+  const sim = createSim(content, INPUTS, seed);
+  playSession(sim, 11, UNTIL, SCRIPT);
+  const again = replay(content, INPUTS, seed, sim.commandLog(), sim.now);
+  assert.equal(JSON.stringify(again.report()), JSON.stringify(sim.report()));
+  assert.ok(sim.report().player, 'the report has a player section');
+});

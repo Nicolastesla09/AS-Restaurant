@@ -13,6 +13,8 @@ interface RehearsalReportProps {
   handedOff: boolean;
   onHandoff: () => void;
   onClose: () => void;
+  /** Set when the rehearsal was played by hand: starts the same run again with the recorded commands. */
+  onReplay?: () => void;
 }
 
 const BTN =
@@ -106,7 +108,7 @@ const Compare: React.FC<{ before: SimReport; after: SimReport; lang: Lang }> = (
 };
 
 /** Rehearsal report in plain Vietnamese or English (M7, M8): what held the shop back, how busy people and stoves were, the queue, the compliments. */
-export const RehearsalReport: React.FC<RehearsalReportProps> = ({ lang, report, baseline, seed, handedOff, onHandoff, onClose }) => {
+export const RehearsalReport: React.FC<RehearsalReportProps> = ({ lang, report, baseline, seed, handedOff, onHandoff, onClose, onReplay }) => {
   const tr = (vi: string, en: string) => (lang === 'vi' ? vi : en);
   const v = formatReport(report, lang);
   return (
@@ -222,6 +224,12 @@ export const RehearsalReport: React.FC<RehearsalReportProps> = ({ lang, report, 
           <ClipboardList className="w-4 h-4" />
           {handedOff ? tr('Đã gửi sang Bảng chuẩn bị', 'Sent to the Prep sheet') : tr('Gửi sang Bảng chuẩn bị', 'Send to the Prep sheet')}
         </button>
+        {onReplay && (
+          <button type="button" onClick={onReplay} className={PLAIN} data-testid="replay-exact">
+            <RefreshCw className="w-4 h-4" />
+            {tr('Chạy lại y hệt', 'Replay exactly')}
+          </button>
+        )}
         <span className="inline-flex items-center gap-1 text-[11px] text-[#5E463E]">
           <RefreshCw className="w-3 h-3" aria-hidden="true" />
           {tr('Chỉ đọc: không đổi số liệu của quán thật.', 'Read only: the real shop’s numbers do not change.')}

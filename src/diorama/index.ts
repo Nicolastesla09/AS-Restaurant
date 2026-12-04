@@ -24,6 +24,7 @@ import type { SimContent } from '../sim/engine.ts';
 import type { SimCommand, SimEvent, SimInputs, SimReport, SimSnapshot } from '../sim/types.ts';
 import { createActors, type ActorStats, type ActorSystem } from './actors/index.ts';
 import { createBridge, type SimBridge } from './bridge.ts';
+import type { CommandLogEntry } from '../sim/replay.ts';
 import { createDirector, type ComplimentInfo, type Director, type SessionKind } from './director.ts';
 import type { BubbleSpec } from './feedback/bubbles.ts';
 import { createFeedbackLayer, type FeedbackLayer, type ScreenPoint, type TapHint, type WorldPoint } from './feedback/layer.ts';
@@ -73,6 +74,8 @@ export interface SessionSpec {
   speed?: number;
   /** Replaces the recipes (rehearsal step editor); dialogue and guests stay as shipped. */
   recipes?: SimContent['recipes'];
+  /** A recorded command log applied at the right ticks ("Chạy lại y hệt"); the log already holds open_shop. */
+  replayLog?: readonly CommandLogEntry[];
 }
 
 export interface MiniPhoenixOptions {
@@ -143,6 +146,8 @@ export interface MiniPhoenix {
   endRehearsal(): void;
   /** Report of the active session so far (rehearsal report). */
   requestReport(): Promise<SimReport>;
+  /** Every command the active session has received, with its game second (replay). */
+  requestCommandLog(): Promise<CommandLogEntry[]>;
   /** Name and role labels above everyone, only the staff, or nobody (the played character always keeps one). */
   setNameMode(mode: NameMode): void;
   /** Progress rings over the burners (the cook role). Unit 0 or 1; an empty list removes them. */
@@ -550,9 +555,9 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       options.onEvents?.(events, kind);
     });
     const content: SimContent = { recipes: spec.recipes ?? recipesContent, dialogue: dialogueContent, guests: guestsContent, staff: staffContent };
-    b.start(content, spec.inputs, spec.seed ?? DEFAULT_SEED);
+    b.start(content, spec.inputs, spec.seed ?? DEFAULT_SEED, spec.replayLog);
     b.setSpeed(spec.speed ?? 15);
-    if (spec.open) b.command({ type: 'open_shop' });
+    if (spec.open && !spec.replayLog) b.command({ type: 'open_shop' });
     return b;
   };
 
@@ -871,6 +876,10 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     requestReport() {
       const b = bridgeOf();
       return b ? b.requestReport() : Promise.reject(new Error('no session'));
+    },
+    requestCommandLog() {
+      const b = bridgeOf();
+      return b ? b.requestCommandLog() : Promise.reject(new Error('no session'));
     },
     setNameMode(mode) {
       nameMode = mode;
