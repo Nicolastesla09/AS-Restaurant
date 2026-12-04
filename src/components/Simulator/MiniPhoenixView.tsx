@@ -46,7 +46,12 @@ import { StoryControls } from './Hud/StoryControls.tsx';
 import { TicketRail } from './Hud/TicketRail.tsx';
 import { HUD_TEXT, type Lang } from './Hud/text.ts';
 import { RolePanel } from './Roles/RolePanel.tsx';
+import { CarHud } from './Roles/CarHud.tsx';
+import { planTables, tableState } from './Roles/guestModel.ts';
+import { ResultCard } from './Roles/ResultCard.tsx';
 import { RoleSheet, RoleTopBar } from './Roles/RoleHud.tsx';
+import { TablePicker } from './Roles/TablePicker.tsx';
+import { WalkInHud } from './Roles/WalkInHud.tsx';
 import { describeRoleEvent, labelOfTarget, panelEntries, roleOf } from './Roles/roleModel.ts';
 import { ROLE_TEXT } from './Roles/roleText.ts';
 import { TryRoleDialog } from './Roles/TryRoleDialog.tsx';
@@ -102,6 +107,8 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
   const [creditsOpen, setCreditsOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [soundLive, setSoundLive] = useState(false);
+  /** Table markers of the scene (SPOT_table_N), read once the scene is up; the owner's floor plan is laid out from them. */
+  const [tableSpots, setTableSpots] = useState<Array<{ id: string; area: 'indoor' | 'patio'; x: number; z: number }> | null>(null);
   const [reducedMotion, setReducedMotion] = useState(() => (typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)').matches : false));
   const prefsRef = useRef(prefs);
   const cueGate = useRef(new CueGate());
@@ -251,6 +258,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
           if (kind !== sessionRef.current) return;
           snapshotRef.current = snap;
           setSnapshot(snap);
+          setTableSpots((cur) => cur ?? handleRef.current?.tablePlan() ?? null);
           setShopOpen(snap.open);
           if (kind === 'story') applyEffects(story.snapshot('story', snap));
           else finishRehearsalRef.current(snap);
@@ -779,6 +787,12 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [roleExit, roleAct]);
+  // a guest the player created is followed as soon as its actor is in the scene (a car only enters the scene at the lane)
+  useEffect(() => {
+    const h = handleRef.current;
+    if (!h || !snapshot || !playing || playing.target.kind !== 'guest' || playing.target.id === '' || !snapshot.player) return;
+    if (h.following !== playing.target.id) h.follow(playing.target.id);
+  }, [snapshot, playing]);
   const roleSetAssist = role.setAssist;
   useEffect(() => {
     if (rolePlayingRef.current) roleSetAssist(prefs.assistSec);
@@ -814,32 +828,62 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
   }, [snapshot, playing, playedRole, roleCards, speed]);
 
   const roleDialog = role.pending && snapshot ? role.pending : null;
-  const dialogLabel = roleDialog && snapshot ? labelOfTarget(snapshot, roleDialog.target, lang) : '';
-  const dialogRole = roleDialog && snapshot ? roleOf(snapshot, roleDialog.target) : null;
+  const dialogLabel = roleDialog && snapshot ? (roleDialog.spawn ? rolesContent.ui[roleDialog.spawn === 'on_foot' ? 'newWalkGuest' : 'newCarGuest'][lang] : labelOfTarget(snapshot, roleDialog.target, lang)) : '';
+  const dialogRole = roleDialog && snapshot ? (roleDialog.spawn ? (roleDialog.spawn === 'on_foot' ? 'guest_walk' : 'guest_car') : roleOf(snapshot, roleDialog.target)) : null;
   const narrow = typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia('(max-width: 639px)').matches : false;
   const roleButton = unlocked ? { label: ROLE_TEXT[lang].tryRoleButton, open: role.panelOpen, onToggle: () => role.setPanelOpen((o) => !o) } : undefined;
   const rolePanel =
     unlocked && role.panelOpen ? (
-      <RolePanel lang={lang} entries={entries} onPick={(id, opener) => role.ask(id, opener)} onSwapNow={role.swapNow} onClose={() => role.setPanelOpen(false)} />
+      <RolePanel lang={lang} entries={entries} onPick={(id, opener) => role.ask(id, opener)} onPickNew={(ch, opener) => role.askNew(ch, opener)} onSwapNow={role.swapNow} onClose={() => role.setPanelOpen(false)} />
     ) : null;
+  // owner: the party chosen for a table, and the table plan from the SPOT_table_* markers
+  const [seatChoice, setSeatFor] = useState<string | null>(null);
+  const seatFor = seatChoice && (snapshot?.guests.some((g) => g.id === seatChoice && g.phase === 'waiting_seat') ?? false) ? seatChoice : null;
+  const snapshotTables = snapshot?.tables;
+  const plan = useMemo(() => (snapshotTables ? planTables(snapshotTables, tableSpots) : []), [snapshotTables, tableSpots]);
+  const onTable = (tb: { id: string }) => {
+    if (!snapshot) return;
+    if (seatFor) {
+      role.act({ kind: 'seat', guestId: seatFor, tableId: tb.id });
+      return;
+    }
+    const rec = snapshot.tables.find((x) => x.id === tb.id);
+    if (!rec) return;
+    const st = tableState(rec);
+    if (st === 'dirty') role.act({ kind: 'bus', tableId: tb.id });
+    else if (st === 'taken') role.act({ kind: 'check_table', tableId: tb.id });
+  };
+  const playedGuest = snapshot && playing && playing.target.kind === 'guest' ? snapshot.guests.find((g) => g.id === playing.target.id) : undefined;
+  const guestProps = { lang, fs, snapshot: snapshot!, speed, assistSec: prefs.assistSec, onSpeed: changeSpeed, onAssist: (sec: number) => updatePrefs({ ...prefs, assistSec: sec }), onAct: role.act };
   const roleSheet =
-    snapshot && playing && playedRole && playedRole !== 'guest_walk' && playedRole !== 'guest_car' ? (
-      <RoleSheet
-        lang={lang}
-        fs={fs}
-        snapshot={snapshot}
-        role={playedRole}
-        label={playedLabel}
-        cards={roleCards}
-        speed={speed}
-        assistSec={prefs.assistSec}
-        reducedMotion={reducedMotion}
-        rejected={role.rejected}
-        onSpeed={changeSpeed}
-        onAssist={(sec) => updatePrefs({ ...prefs, assistSec: sec })}
-        onAct={role.act}
-      />
+    snapshot && playing && playedRole ? (
+      playedRole === 'guest_walk' ? (
+        playedGuest ? <WalkInHud {...guestProps} guest={playedGuest} /> : null
+      ) : playedRole === 'guest_car' ? (
+        playedGuest ? <CarHud {...guestProps} guest={playedGuest} laneBlocked={role.laneBlocked} /> : null
+      ) : (
+        <RoleSheet
+          lang={lang}
+          fs={fs}
+          snapshot={snapshot}
+          role={playedRole}
+          label={playedLabel}
+          cards={roleCards}
+          speed={speed}
+          assistSec={prefs.assistSec}
+          reducedMotion={reducedMotion}
+          rejected={role.rejected}
+          onSpeed={changeSpeed}
+          onAssist={(sec) => updatePrefs({ ...prefs, assistSec: sec })}
+          onAct={role.act}
+          onSwap={() => handleRef.current?.command({ type: 'rotate_now' })}
+          seatFor={seatFor}
+          onSeatFor={setSeatFor}
+          belowHeader={playedRole === 'owner' ? <TablePicker lang={lang} tables={plan} seating={seatFor !== null} onTable={onTable} /> : undefined}
+        />
+      )
     ) : null;
+  const roleBottom = role.result ? <ResultCard lang={lang} fs={fs} result={role.result} onClose={role.closeResult} /> : roleSheet;
 
   const fsButton = (compact: boolean) => <FullscreenButton ref={fsBtnRef} t={t} active={fs} compact={compact} onToggle={toggleFullscreen} />;
   const toggleLang = () => setLang((l) => (l === 'vi' ? 'en' : 'vi'));
@@ -992,7 +1036,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
         </div>
 
         {playing && playedRole && <RoleTopBar lang={lang} label={playedLabel} fs={fs} toast={role.toast} onExit={() => role.exit()} />}
-        {fs && playing && roleSheet}
+        {fs && (playing || role.result) && roleBottom}
 
         {fs && (
           <>
@@ -1124,9 +1168,9 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
 
       {!fs && (
         <>
-          {roleSheet}
+          {roleBottom}
 
-          {!playing && <p className="px-4 pt-2 text-xs text-[#5E463E]">{t.hint}</p>}
+          {!playing && !role.result && <p className="px-4 pt-2 text-xs text-[#5E463E]">{t.hint}</p>}
 
           {/* story status and the one big action of the opening */}
           {openingPanel}
@@ -1166,7 +1210,6 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
           lang={lang}
           label={dialogLabel}
           role={dialogRole}
-          guestSoon={roleDialog.target.kind === 'guest'}
           offerFullscreen={narrow && !fs}
           onYes={role.confirm}
           onNo={role.cancel}

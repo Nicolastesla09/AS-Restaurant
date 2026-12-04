@@ -76,10 +76,17 @@ export interface GuestEntry {
   status: string;
   role: RoleId;
 }
+export interface NewGuestEntry {
+  channel: 'on_foot' | 'drive_thru';
+  label: string;
+  role: RoleId;
+}
 export interface PanelEntries {
   staff: StaffEntry[];
   notLive: StaffEntry | null;
   guests: GuestEntry[];
+  /** Khách mới: guests that do not exist yet (they start on the street). */
+  newGuests: NewGuestEntry[];
 }
 
 const GUEST_ORDER: Record<string, number> = { ordering: 0, waiting_order: 1, waiting_seat: 2, waiting_food: 3, arriving: 4, eating: 5 };
@@ -91,7 +98,7 @@ export function guestStatus(g: Pick<SnapshotGuest, 'channel' | 'phase'>, lang: L
 }
 
 export function panelEntries(snapshot: SimSnapshot | null, lang: L, maxGuests = 8): PanelEntries {
-  if (!snapshot) return { staff: [], notLive: null, guests: [] };
+  if (!snapshot) return { staff: [], notLive: null, guests: [], newGuests: [] };
   const ids = Object.keys(staffContent.staff) as StaffId[];
   const staff: StaffEntry[] = [];
   for (const id of ids) {
@@ -111,7 +118,11 @@ export function panelEntries(snapshot: SimSnapshot | null, lang: L, maxGuests = 
     .sort((a, b) => (GUEST_ORDER[a.phase] ?? 9) - (GUEST_ORDER[b.phase] ?? 9))
     .slice(0, maxGuests)
     .map((g) => ({ id: g.id, label: labelFor({ kind: 'guest', channel: g.channel }, lang), status: guestStatus(g, lang), role: roleOfGuest(g) }));
-  return { staff, notLive, guests };
+  const newGuests: NewGuestEntry[] = [
+    { channel: 'on_foot', label: rolesContent.ui.newWalkGuest[lang], role: 'guest_walk' },
+    { channel: 'drive_thru', label: rolesContent.ui.newCarGuest[lang], role: 'guest_car' },
+  ];
+  return { staff, notLive, guests, newGuests };
 }
 
 // ---------- cards ----------
@@ -223,7 +234,7 @@ export function cardsFor(snapshot: SimSnapshot, lang: L, ctx: CardContext): Role
         break;
       }
       case 'seat':
-        cards.push({ ...base, title: stepLabel(p.step, null, lang), detail: guest ? `${guest.partySize}` : '', action: null, needs: 'seat', tab: 'main' });
+        cards.push({ ...base, title: stepLabel(p.step, null, lang), detail: guest ? `${guest.partySize} ${lang === 'vi' ? 'người' : guest.partySize === 1 ? 'guest' : 'guests'}` : '', action: null, needs: 'seat', tab: 'main' });
         break;
       case 'check_table':
       case 'bus':

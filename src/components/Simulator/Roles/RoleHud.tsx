@@ -68,6 +68,13 @@ interface SheetProps {
   onSpeed: (v: number) => void;
   onAssist: (sec: number) => void;
   onAct: (a: PlayerAction) => void;
+  /** Đổi ca ngay: asks for the swap now (the same person ends up in the other role). */
+  onSwap?: () => void;
+  /** Content between the header and the cards (the owner's table plan). */
+  belowHeader?: React.ReactNode;
+  /** The party the owner is about to seat (its card is highlighted until a table is tapped). */
+  seatFor?: string | null;
+  onSeatFor?: (guestId: string | null) => void;
 }
 
 const LANGS: SimLang[] = ['vi', 'en', 'mix'];
@@ -77,17 +84,23 @@ const realLeft = (gameSec: number, speed: number) => realSeconds(gameSec, speed)
 
 const cardKey = (n: number) => (n < 9 ? n + 1 : null);
 
-/** Bottom sheet of the role HUD: speed, assist setting and the cards (cook, cashier and owner share it). */
-export const RoleSheet: React.FC<SheetProps> = ({ lang, fs, snapshot, role, label, cards, speed, assistSec, reducedMotion, rejected, onSpeed, onAssist, onAct }) => {
+interface ShellProps {
+  lang: Lang;
+  fs: boolean;
+  title: string;
+  role: RoleId;
+  speed: number;
+  assistSec: number;
+  onSpeed: (v: number) => void;
+  onAssist: (sec: number) => void;
+  /** Extra button next to the speed buttons (Đổi ca ngay). */
+  extra?: React.ReactNode;
+  children: React.ReactNode;
+}
+
+/** The frame every role HUD shares: title, speed buttons, the assist delay and the scrolling content (bottom sheet in full screen). */
+export const SheetShell: React.FC<ShellProps> = ({ lang, fs, title, role, speed, assistSec, onSpeed, onAssist, extra, children }) => {
   const t = ROLE_TEXT[lang];
-  const [chosenTab, setTab] = useState<'order' | 'handoff'>('order');
-  const isCashier = role === 'cashier';
-  const title = role === 'cook' ? t.cookSheet : role === 'cashier' ? t.cashierSheet : t.ownerSheet;
-  const counts = { order: cards.filter((c) => c.tab === 'order').length, handoff: cards.filter((c) => c.tab === 'handoff').length };
-  // a cashier with nothing to order but bags to hand over sees the hand-off tab, and the other way round
-  const tab: 'order' | 'handoff' = chosenTab === 'order' && counts.order === 0 && counts.handoff > 0 ? 'handoff' : chosenTab === 'handoff' && counts.handoff === 0 && counts.order > 0 ? 'order' : chosenTab;
-  const shown = isCashier ? cards.filter((c) => c.tab === tab) : cards;
-  const index = (c: RoleCard) => cards.indexOf(c);
   return (
     <section
       aria-label={title}
@@ -114,8 +127,32 @@ export const RoleSheet: React.FC<SheetProps> = ({ lang, fs, snapshot, role, labe
             ))}
           </select>
         </label>
+        {extra}
       </div>
+      {children}
+    </section>
+  );
+};
 
+/** Bottom sheet of the staff role HUDs: the cards (cook, cashier and owner share it). */
+export const RoleSheet: React.FC<SheetProps> = ({ lang, fs, snapshot, role, label, cards, speed, assistSec, reducedMotion, rejected, onSpeed, onAssist, onAct, onSwap, belowHeader, seatFor, onSeatFor }) => {
+  const t = ROLE_TEXT[lang];
+  const [chosenTab, setTab] = useState<'order' | 'handoff'>('order');
+  const isCashier = role === 'cashier';
+  const title = role === 'cook' ? t.cookSheet : role === 'cashier' ? t.cashierSheet : t.ownerSheet;
+  const counts = { order: cards.filter((c) => c.tab === 'order').length, handoff: cards.filter((c) => c.tab === 'handoff').length };
+  // a cashier with nothing to order but bags to hand over sees the hand-off tab, and the other way round
+  const tab: 'order' | 'handoff' = chosenTab === 'order' && counts.order === 0 && counts.handoff > 0 ? 'handoff' : chosenTab === 'handoff' && counts.handoff === 0 && counts.order > 0 ? 'order' : chosenTab;
+  const shown = isCashier ? cards.filter((c) => c.tab === tab) : cards;
+  const index = (c: RoleCard) => cards.indexOf(c);
+  const swap = onSwap && snapshot.rotation.mode !== 'off' ? (
+    <button type="button" onClick={onSwap} className={BTN_PLAIN} data-testid="role-swap-sheet">
+      {t.rotateSheet}
+    </button>
+  ) : null;
+  return (
+    <SheetShell lang={lang} fs={fs} title={title} role={role} speed={speed} assistSec={assistSec} onSpeed={onSpeed} onAssist={onAssist} extra={swap}>
+      {belowHeader}
       {isCashier && (
         <div role="tablist" aria-label={title} className="px-3 pt-2 flex gap-2">
           {(['order', 'handoff'] as const).map((k) => (
@@ -130,12 +167,12 @@ export const RoleSheet: React.FC<SheetProps> = ({ lang, fs, snapshot, role, labe
       <ul aria-label={t.tasks} className="px-3 py-2 flex flex-col gap-2" data-testid="role-cards">
         {shown.length === 0 && <li className="text-sm text-[#5E463E] py-2">{t.noTasks}</li>}
         {shown.map((c) => (
-          <CardView key={c.id} card={c} n={index(c)} lang={lang} role={role} speed={speed} reducedMotion={reducedMotion} rejected={rejected && (rejected.target === c.ticketId || rejected.target === c.guestId || rejected.target === c.tableId) ? rejected.key : null} snapshot={snapshot} onAct={onAct} />
+          <CardView key={c.id} card={c} n={index(c)} lang={lang} role={role} speed={speed} reducedMotion={reducedMotion} rejected={rejected && (rejected.target === c.ticketId || rejected.target === c.guestId || rejected.target === c.tableId) ? rejected.key : null} snapshot={snapshot} onAct={onAct} seatFor={seatFor ?? null} onSeatFor={onSeatFor} />
         ))}
       </ul>
       <p className="px-3 pb-2 text-[11px] text-[#5E463E]">{t.hint}</p>
       <span className="sr-only">{label}</span>
-    </section>
+    </SheetShell>
   );
 };
 
@@ -149,9 +186,11 @@ interface CardProps {
   rejected: number | null;
   snapshot: SimSnapshot;
   onAct: (a: PlayerAction) => void;
+  seatFor: string | null;
+  onSeatFor?: (guestId: string | null) => void;
 }
 
-const CardView: React.FC<CardProps> = ({ card, n, lang, speed, reducedMotion, rejected, snapshot, onAct }) => {
+const CardView: React.FC<CardProps> = ({ card, n, lang, speed, reducedMotion, rejected, snapshot, onAct, seatFor, onSeatFor }) => {
   const t = ROLE_TEXT[lang];
   const [dish, setDish] = useState<string | null>(null);
   const urgent = card.urgentLeftSec !== null;
@@ -233,7 +272,19 @@ const CardView: React.FC<CardProps> = ({ card, n, lang, speed, reducedMotion, re
         </div>
       )}
 
-      {card.needs === 'seat' && <p className="mt-1 text-xs text-[#5E463E]">{t.seatTitle}</p>}
+      {card.needs === 'seat' && card.guestId && (
+        <div className="mt-2">
+          <button
+            type="button"
+            aria-pressed={seatFor === card.guestId}
+            onClick={() => onSeatFor?.(seatFor === card.guestId ? null : card.guestId)}
+            className={`${BTN_PLAIN} ${seatFor === card.guestId ? '!bg-[#2B2440] !text-[#FFF4DE]' : ''}`}
+            data-testid="role-seat-pick"
+          >
+            {seatFor === card.guestId ? t.seatCancel : fmt(t.seatPick, { size: card.detail })}
+          </button>
+        </div>
+      )}
     </li>
   );
 };

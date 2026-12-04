@@ -500,6 +500,8 @@ export interface SnapshotTicket {
   dishId: string;
   status: TicketStatus;
   step: string | null;
+  /** Crust flag of a claypot (true crisp, false soggy, null not decided or not a claypot). */
+  crispy: boolean | null;
 }
 
 /** One guest that is still in the shop, so renderers can pick a look and show patience without replaying events. */

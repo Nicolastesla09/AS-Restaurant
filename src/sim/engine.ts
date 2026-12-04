@@ -1199,12 +1199,20 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     beginGuestControl(g, now);
   }
 
+  /** On-foot guests order one at a time: only the head of the cashier line may choose now (same order as the snapshot's cashierQueue). */
+  function atCounterHead(g: GuestRecord): boolean {
+    const line = [...guests.values()]
+      .filter((x) => x.channel !== 'drive_thru' && (x.phase === 'waiting_order' || x.phase === 'ordering'))
+      .sort((a, b) => (a.readyToOrderAt ?? a.arrivedAt) - (b.readyToOrderAt ?? b.arrivedAt) || (a.id < b.id ? -1 : 1));
+    return line.length > 0 && line[0].id === g.id;
+  }
+
   /** The prompts of a controlled guest: the next thing the guest has to do. */
   function guestPromptSources(g: GuestRecord): { source: PromptSource; task: EngineTask | null }[] {
     const base = { ticketId: null, guestId: g.id, tableId: null, station: null, eligibleAt: 0, urgentUntil: null, assistable: true } as const;
     const out: { source: PromptSource; task: EngineTask | null }[] = [];
     const car = carOf(g);
-    if (g.dishId === '' && g.phase === 'waiting_order' && g.readyToOrderAt !== null && (!car || car.state === 'order_point')) {
+    if (g.dishId === '' && g.phase === 'waiting_order' && g.readyToOrderAt !== null && (car ? car.state === 'order_point' : atCounterHead(g))) {
       out.push({ source: { ...base, kind: 'choose_order', step: 'choose_order', stepIndex: 0, eligibleAt: g.readyToOrderAt }, task: null });
     }
     if (car && car.manual && car.state === 'window' && !g.paid && g.dishId !== '') {
@@ -1222,7 +1230,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     switch (action.kind) {
       case 'choose_order': {
         if (g.dishId !== '') return 'already_done';
-        if (g.phase !== 'waiting_order' || g.readyToOrderAt === null || (car && car.state !== 'order_point')) return 'not_ready';
+        if (g.phase !== 'waiting_order' || g.readyToOrderAt === null || (car ? car.state !== 'order_point' : !atCounterHead(g))) return 'not_ready';
         if (!dishIds.includes(action.dishId)) return 'unknown_target';
         return null;
       }
@@ -1749,6 +1757,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
           dishId: t.dishId,
           status: t.status,
           step: t.cursor < t.steps.length ? t.steps[t.cursor].step.name : null,
+          crispy: t.crispy,
         })),
       player: snapshotPlayer(),
       counts: { ...counts },

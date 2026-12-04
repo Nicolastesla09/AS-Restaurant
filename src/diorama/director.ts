@@ -113,6 +113,7 @@ export function createDirector(o: DirectorOptions): Director {
           case 'order_placed': {
             const g = guests.get(e.guestId);
             if (!g) break;
+            g.dishId = e.dishId; // a player guest chose it just now
             const dish = dishNameFor(e.dishId, g.lang);
             const trigger = g.channel === 'drive_thru' ? 'order_speaker' : 'order_counter';
             const line = pickLine(o.dialogue.lines, trigger, g.lang, o.rng.next()) ?? pickLine(o.dialogue.lines, 'order', g.lang, o.rng.next());
@@ -188,6 +189,12 @@ export function createDirector(o: DirectorOptions): Director {
             if (!line) break;
             say({ anchor: e.guestId, text: line.text, lang: line.lang, kind: 'compliment', aimAt: holders.kitchen, speaker: e.guestId });
             o.onCompliment?.({ session: o.session(), guestId: e.guestId, lineId: e.lineId, text: line.text, lang: line.lang, archetype: g?.archetype ?? '', dishId: g?.dishId, t: e.t });
+            break;
+          }
+          case 'guest_said': {
+            // the player's own words: a bubble and a log line, never the Lời khen journal
+            const line = o.dialogue.lines.find((l) => l.id === e.lineId);
+            if (line) say({ anchor: e.guestId, text: line.text, lang: line.lang, kind: line.trigger === 'compliment' ? 'compliment' : 'farewell', aimAt: line.trigger === 'compliment' ? holders.kitchen : undefined, speaker: e.guestId });
             break;
           }
           case 'guest_finished':

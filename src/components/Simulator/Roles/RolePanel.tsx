@@ -10,12 +10,13 @@ interface RolePanelProps {
   lang: Lang;
   entries: PanelEntries;
   onPick: (id: string, opener: HTMLElement | null) => void;
+  onPickNew: (channel: 'on_foot' | 'drive_thru', opener: HTMLElement | null) => void;
   onSwapNow: (id: string) => void;
   onClose: () => void;
 }
 
 /** The accessible equivalent of tapping a character: staff with live labels, the not-live front role, up to 8 guests. */
-export const RolePanel: React.FC<RolePanelProps> = ({ lang, entries, onPick, onSwapNow, onClose }) => {
+export const RolePanel: React.FC<RolePanelProps> = ({ lang, entries, onPick, onPickNew, onSwapNow, onClose }) => {
   const t = ROLE_TEXT[lang];
   const closeRef = useRef<HTMLButtonElement | null>(null);
   const onCloseRef = useRef(onClose);
@@ -67,6 +68,15 @@ export const RolePanel: React.FC<RolePanelProps> = ({ lang, entries, onPick, onS
       </ul>
 
       <h4 className="mt-3 text-xs font-bold uppercase tracking-wider text-[#5E463E]">{t.panelGuests}</h4>
+      <ul className="mt-1 flex flex-col gap-2" data-testid="role-new-guests">
+        {entries.newGuests.map((n) => (
+          <li key={n.channel}>
+            <button type="button" onClick={(ev) => onPickNew(n.channel, ev.currentTarget)} className={`${BTN_PLAIN} w-full justify-start`} data-testid={`role-new-${n.channel}`}>
+              {n.label}
+            </button>
+          </li>
+        ))}
+      </ul>
       {entries.guests.length === 0 ? (
         <p className="mt-1 text-sm text-[#5E463E]">{t.panelNone}</p>
       ) : (

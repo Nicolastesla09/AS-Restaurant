@@ -158,6 +158,8 @@ export interface MiniPhoenix {
   follow(id: string): boolean;
   /** Leaves the follow camera and returns to the exact base view (overview or interior). */
   endFollow(): void;
+  /** Table markers (SPOT_table_N, from spots.json) as ids T1..Tn with their area and plan position in metres; null before the scene loaded. */
+  tablePlan(): Array<{ id: string; area: 'indoor' | 'patio'; x: number; z: number }> | null;
   /** Id of the followed character, or null. */
   readonly following: string | null;
   /** Quality override from the settings screen; 'auto' goes back to the frame-time measurement. */
@@ -930,6 +932,15 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     },
     endFollow() {
       finishFollow('exit');
+    },
+    tablePlan() {
+      if (!loaded) return null;
+      const out: Array<{ id: string; area: 'indoor' | 'patio'; x: number; z: number; n: number }> = [];
+      for (const [name, sp] of Object.entries(loaded.spots.spots)) {
+        const m = /^SPOT_table_(\d+)$/.exec(name);
+        if (m) out.push({ id: `T${m[1]}`, n: Number(m[1]), area: sp.area === 'indoor' ? 'indoor' : 'patio', x: sp.pos[0], z: sp.pos[2] });
+      }
+      return out.sort((a, b) => a.n - b.n).map(({ id, area, x, z }) => ({ id, area, x, z }));
     },
     get following() {
       return followId;
