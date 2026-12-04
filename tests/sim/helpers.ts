@@ -69,6 +69,16 @@ export function actionFor(sim: Sim, prompt: PlayerPrompt, rng: { next(): number 
     case 'check_table':
     case 'bus':
       return { kind: prompt.kind, tableId: prompt.tableId! };
+    case 'choose_order': {
+      const car = snap.guests.find((g) => g.id === prompt.guestId)?.carState != null;
+      const dishId = ['cn-thit-kho', 'bm-bbq-pork', 'fav-goi-cuon', 'ref-ca-phe-sua-da'][Math.floor(rng.next() * 4)];
+      const dineIn = rng.next() < 0.5;
+      return { kind: 'choose_order', dishId, dineIn: car ? false : dineIn, payment: car ? null : rng.next() < 0.5 ? 'cash' : 'card' };
+    }
+    case 'pay':
+      return { kind: 'pay', payment: rng.next() < 0.5 ? 'cash' : 'card' };
+    case 'drive':
+      return { kind: 'drive' };
     default:
       return null;
   }
@@ -78,7 +88,7 @@ export function actionFor(sim: Sim, prompt: PlayerPrompt, rng: { next(): number 
  * A scripted session: the controlled person acts on a random prompt about every `every` seconds, some actions are
  * wrong on purpose, and the role changes with rotate_now and take_control. Everything random comes from a test-local seeded RNG.
  */
-export function playSession(sim: Sim, rngSeed: number, untilSec: number, targets: [number, StaffId | 'release' | 'rotate'][] = []): void {
+export function playSession(sim: Sim, rngSeed: number, untilSec: number, targets: [number, StaffId | 'release' | 'rotate' | 'walk' | 'car'][] = []): void {
   const rng = createRng(rngSeed);
   const plan = [...targets].sort((a, b) => a[0] - b[0]);
   sim.command({ type: 'open_shop' });
@@ -86,7 +96,15 @@ export function playSession(sim: Sim, rngSeed: number, untilSec: number, targets
     while (plan.length > 0 && plan[0][0] <= sim.now) {
       const [, what] = plan.shift()!;
       const cmd: SimCommand =
-        what === 'release' ? { type: 'release_control' } : what === 'rotate' ? { type: 'rotate_now' } : { type: 'take_control', target: { kind: 'staff', id: what } };
+        what === 'release'
+          ? { type: 'release_control' }
+          : what === 'rotate'
+            ? { type: 'rotate_now' }
+            : what === 'walk'
+              ? { type: 'spawn_player_guest', channel: 'on_foot' }
+              : what === 'car'
+                ? { type: 'spawn_player_guest', channel: 'drive_thru' }
+                : { type: 'take_control', target: { kind: 'staff', id: what } };
       sim.command(cmd);
     }
     if (sim.now % 7 === 0) {

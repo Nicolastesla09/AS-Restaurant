@@ -18,6 +18,14 @@ const SCRIPT: [number, 'anh' | 'son' | 'release' | 'rotate'][] = [
   [3000, 'release'],
   [3100, 'son'],
 ];
+// the same kind of session with a player walk-in guest and a player car in the middle
+const SCRIPT_GUESTS: [number, 'anh' | 'son' | 'release' | 'rotate' | 'walk' | 'car'][] = [
+  [60, 'anh'],
+  [900, 'walk'],
+  [1700, 'car'],
+  [2600, 'son'],
+  [3000, 'car'],
+];
 
 for (const seed of [2026, 7, 99]) {
   test(`replay: a played session replays byte for byte (seed ${seed}, 3 runs)`, () => {
@@ -37,6 +45,26 @@ for (const seed of [2026, 7, 99]) {
       const again = replay(content, INPUTS, seed, log, originals[0].now);
       assert.equal(JSON.stringify(again.eventLog()), reference, `replay run ${run}`);
       assert.deepEqual(again.report(), originals[0].report());
+    }
+  });
+}
+
+for (const seed of [2026, 7, 99]) {
+  test(`replay: player guests (a walk-in and cars) replay byte for byte (seed ${seed}, 3 runs)`, () => {
+    const originals = [0, 1, 2].map(() => {
+      const sim = createSim(content, INPUTS, seed);
+      playSession(sim, seed ^ 0xbeef, UNTIL, SCRIPT_GUESTS);
+      return sim;
+    });
+    const reference = JSON.stringify(originals[0].eventLog());
+    for (const sim of originals) assert.equal(JSON.stringify(sim.eventLog()), reference);
+    const log = originals[0].commandLog();
+    assert.equal(log.filter((c) => c.cmd.type === 'spawn_player_guest').length, 3);
+    assert.ok(eventsOf(originals[0].eventLog(), 'guest_arrived').some((e) => e.player), 'a player guest arrived');
+    assert.ok(eventsOf(originals[0].eventLog(), 'player_action').some((e) => e.action.kind === 'choose_order'), 'the guests acted');
+    for (let run = 0; run < 3; run++) {
+      const again = replay(content, INPUTS, seed, JSON.parse(JSON.stringify(log)), originals[0].now);
+      assert.equal(JSON.stringify(again.eventLog()), reference, `replay run ${run}`);
     }
   });
 }

@@ -448,3 +448,176 @@ test('report: the player section counts role seconds, actions, rejections, mista
   assert.ok(r.rejected >= 1 && r.autoAssists >= 1);
   assert.ok((r.roleSec.cashier ?? 0) >= 300);
 });
+
+// ---------- player guests (M15) ----------
+
+const spawnWalk = (sim: Sim) => sim.command({ type: 'spawn_player_guest', channel: 'on_foot' });
+const spawnCar = (sim: Sim) => sim.command({ type: 'spawn_player_guest', channel: 'drive_thru' });
+const me = (sim: Sim) => {
+  const t = sim.snapshot().player?.target;
+  return t && t.kind === 'guest' ? sim.snapshot().guests.find((g) => g.id === t.id) : undefined;
+};
+const COMPLIMENT = content.dialogue.lines.find((l) => l.trigger === 'compliment')!.id;
+const FAREWELL = content.dialogue.lines.find((l) => l.trigger === 'farewell')!.id;
+
+test('player walk-in guest: spawn, wrong-role and early rejects, order, seat, eat, say, leave, release', () => {
+  const sim = shop([]);
+  spawnWalk(sim);
+  const arrived = eventsOf(sim.eventLog(), 'guest_arrived')[0];
+  assert.equal(arrived.player, true);
+  assert.equal(arrived.dishId, '');
+  assert.equal(arrived.guestId, 'P001');
+  let snap = sim.snapshot();
+  assert.equal(snap.player!.role, 'guest_walk');
+  assert.deepEqual(snap.player!.target, { kind: 'guest', id: 'P001' });
+  assert.equal(me(sim)!.dishChosen, false);
+  assert.equal(me(sim)!.player, true);
+  act(sim, { kind: 'cook_step', ticketId: 'T001' });
+  assert.equal(lastRejection(sim), 'wrong_role');
+  act(sim, { kind: 'pay', payment: 'cash' });
+  assert.equal(lastRejection(sim), 'wrong_role');
+  act(sim, { kind: 'say', lineId: COMPLIMENT });
+  assert.equal(lastRejection(sim), 'not_ready');
+  act(sim, { kind: 'leave' });
+  assert.equal(lastRejection(sim), 'not_ready');
+  act(sim, { kind: 'choose_order', dishId: 'nope', dineIn: true, payment: 'cash' });
+  assert.equal(lastRejection(sim), 'unknown_target');
+  // the cashier's take_order is not eligible before the guest chose
+  sim.step(30);
+  assert.equal(eventsOf(sim.eventLog(), 'order_placed').length, 0);
+  assert.ok(promptFor(sim, 'choose_order'));
+  act(sim, { kind: 'choose_order', dishId: BANH_MI, dineIn: true, payment: 'card' });
+  assert.equal(eventsOf(sim.eventLog(), 'player_action').length, 1);
+  act(sim, { kind: 'choose_order', dishId: BANH_MI, dineIn: true, payment: 'card' });
+  assert.equal(lastRejection(sim), 'already_done');
+  assert.equal(me(sim)!.channel, 'dine_in');
+  until(sim, () => me(sim)?.phase === 'eating');
+  act(sim, { kind: 'say', lineId: 'greet_counter-vi-1' });
+  assert.equal(lastRejection(sim), 'invalid_line');
+  act(sim, { kind: 'leave' });
+  assert.equal(lastRejection(sim), 'not_ready', 'not half eaten yet');
+  act(sim, { kind: 'say', lineId: COMPLIMENT });
+  const said = eventsOf(sim.eventLog(), 'guest_said');
+  assert.equal(said.length, 1);
+  assert.equal(said[0].guestId, 'P001');
+  act(sim, { kind: 'say', lineId: FAREWELL });
+  assert.equal(lastRejection(sim), 'already_done');
+  until(sim, () => (me(sim)?.eaten ?? 0) >= 0.5);
+  act(sim, { kind: 'leave' });
+  const fin = eventsOf(sim.eventLog(), 'guest_finished');
+  assert.equal(fin.length, 1);
+  assert.equal(eventsOf(sim.eventLog(), 'compliment').length, 0, 'a player guest never earns an automatic compliment');
+  const rel = eventsOf(sim.eventLog(), 'control_released');
+  assert.equal(rel.at(-1)!.reason, 'guest_done');
+  assert.equal(sim.snapshot().player, null);
+  assert.equal(eventsOf(sim.eventLog(), 'guest_abandoned').length, 0);
+});
+
+test('player walk-in guest: take-away needs no table and finishes at the hand-off', () => {
+  const sim = shop([]);
+  spawnWalk(sim);
+  act(sim, { kind: 'choose_order', dishId: ROLLS, dineIn: false, payment: 'cash' });
+  assert.equal(me(sim)!.channel, 'walk_up');
+  until(sim, () => sim.snapshot().player === null);
+  assert.equal(eventsOf(sim.eventLog(), 'guest_seated').length, 0);
+  assert.equal(eventsOf(sim.eventLog(), 'guest_finished').length, 1);
+});
+
+/** Plays a car through every gate like a careful driver would. */
+function driveCar(sim: Sim, limit = 3000) {
+  for (let i = 0; i < limit && sim.snapshot().player; i++) {
+    const g = me(sim);
+    if (g) {
+      if (g.carState === 'order_point' && !g.dishChosen) act(sim, { kind: 'choose_order', dishId: CLAYPOT, dineIn: false, payment: null });
+      if (g.carState === 'window' && !g.paid && g.dishChosen) act(sim, { kind: 'pay', payment: 'cash' });
+      if (g.gate) act(sim, { kind: 'drive' });
+    }
+    sim.step(1);
+  }
+}
+
+test('player car: one waiting event per gate, hand-off only after pay, control ends when the car leaves', () => {
+  const sim = shop([]);
+  spawnCar(sim);
+  assert.equal(sim.snapshot().player!.role, 'guest_car');
+  // the car waits at the entry gate
+  sim.step(20);
+  const w1 = eventsOf(sim.eventLog(), 'car_waiting_driver');
+  assert.equal(w1.length, 1, 'once per gate, however long it waits');
+  assert.equal(w1[0].next, 'enter_lane');
+  assert.equal(me(sim)!.gate, 'approach');
+  act(sim, { kind: 'choose_order', dishId: CLAYPOT, dineIn: false, payment: null });
+  assert.equal(lastRejection(sim), 'not_ready');
+  act(sim, { kind: 'drive' });
+  act(sim, { kind: 'drive' });
+  assert.equal(lastRejection(sim), 'already_done');
+  driveCar(sim);
+  const log = sim.eventLog();
+  const gates = eventsOf(log, 'car_waiting_driver').map((e) => e.next);
+  assert.deepEqual(gates, ['enter_lane', 'order_point', 'window', 'exit']);
+  const paid = eventsOf(log, 'player_action').filter((e) => e.action.kind === 'pay')[0];
+  const handed = eventsOf(log, 'handed_off')[0];
+  assert.ok(paid && handed && handed.t >= paid.t, 'the bag is handed over after the player paid');
+  assert.equal(eventsOf(log, 'control_released').at(-1)!.reason, 'guest_done');
+  assert.equal(eventsOf(log, 'guest_finished').length, 1);
+  assert.ok(sim.snapshot().player === null);
+});
+
+test('player car at a full lane waits at the entry, never balks by itself, and leave makes it balk', () => {
+  const sim = shop([at(2, CLAYPOT, 'drive_thru'), at(3, CLAYPOT, 'drive_thru'), at(4, CLAYPOT, 'drive_thru')], { laneCapacity: 1 });
+  sim.step(4);
+  spawnCar(sim);
+  sim.step(40);
+  assert.equal(me(sim)!.gate, 'approach');
+  assert.equal(me(sim)!.carState, 'approach');
+  act(sim, { kind: 'drive' });
+  assert.equal(lastRejection(sim), 'busy');
+  assert.equal(eventsOf(sim.eventLog(), 'car_balked').filter((e) => e.guestId === 'P001').length, 0);
+  act(sim, { kind: 'leave' });
+  assert.equal(eventsOf(sim.eventLog(), 'car_balked').filter((e) => e.guestId === 'P001').length, 1);
+  assert.equal(sim.snapshot().player, null);
+  assert.equal(eventsOf(sim.eventLog(), 'control_released').at(-1)!.reason, 'guest_done');
+});
+
+test('take_control on an existing guest takes over at its phase; unknown and finished guests are refused', () => {
+  const sim = shop([at(3, CLAYPOT, 'walk_up')]);
+  sim.step(5);
+  sim.command({ type: 'take_control', target: { kind: 'guest', id: 'G001' } });
+  assert.equal(sim.snapshot().player!.role, 'guest_walk');
+  act(sim, { kind: 'choose_order', dishId: CLAYPOT, dineIn: false, payment: 'cash' });
+  assert.equal(lastRejection(sim), 'already_done', 'an AI guest already chose');
+  sim.command({ type: 'take_control', target: { kind: 'guest', id: 'G404' } });
+  assert.equal(eventsOf(sim.eventLog(), 'control_rejected').at(-1)!.reason, 'unknown_target');
+  until(sim, () => sim.snapshot().player === null);
+  sim.command({ type: 'take_control', target: { kind: 'guest', id: 'G001' } });
+  assert.equal(eventsOf(sim.eventLog(), 'control_rejected').at(-1)!.reason, 'unknown_target', 'finished');
+});
+
+test('releasing a player guest hands it back: the AI orders for it and the visit finishes', () => {
+  const sim = shop([]);
+  spawnWalk(sim);
+  sim.step(10);
+  sim.command({ type: 'release_control' });
+  assert.equal(eventsOf(sim.eventLog(), 'control_released').at(-1)!.reason, 'player');
+  until(sim, () => eventsOf(sim.eventLog(), 'guest_finished').length === 1, 6000);
+  assert.equal(eventsOf(sim.eventLog(), 'order_placed').length, 1);
+});
+
+test('player guests never change the AI guests: the guest_arrived sequence is identical with and without one', () => {
+  const run = (withPlayer: boolean) => {
+    const sim = createSim(content, DEFAULT_SIM_INPUTS, SEED);
+    sim.command({ type: 'open_shop' });
+    sim.step(600);
+    if (withPlayer) {
+      spawnWalk(sim);
+      sim.step(300);
+      spawnCar(sim);
+      sim.step(1500);
+    } else sim.step(1800);
+    return eventsOf(sim.eventLog(), 'guest_arrived').filter((e) => !e.player);
+  };
+  const a = run(false);
+  const b = run(true);
+  assert.ok(a.length > 3);
+  assert.deepEqual(b, a);
+});

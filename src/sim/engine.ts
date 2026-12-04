@@ -3,6 +3,7 @@
 import { createClock, formatGameTime } from './clock.ts';
 import {
   createGuest,
+  createPlayerGuest,
   decideArrival,
   earnsCompliment,
   patienceDrains,
@@ -50,6 +51,7 @@ import type {
   ControlTarget,
   LimitingResourceId,
   PlayerAction,
+  PlayerPrompt,
   PlayerReport,
   PostId,
   RejectReason,
@@ -71,6 +73,7 @@ import type {
   Station,
   StationId,
   TicketStatus,
+  VehicleState,
 } from './types.ts';
 
 export interface SimContent {
@@ -213,6 +216,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
   let open = false;
   let nextGuest = 1;
   let nextCar = 1;
+  let nextPlayerGuest = 1;
   let nextTicket = 1;
   let nextJob = 1;
   /** The played character (one per session) and the run-wide totals of the player's work. */
@@ -228,6 +232,9 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
 
   // ---------- helpers ----------
 
+  const NEXT_GATE: Partial<Record<VehicleState, VehicleState>> = { approach: 'enter_lane', queue: 'order_point', creep: 'window', 'window': 'exit' };
+  const nextGateState = (state: string): VehicleState => NEXT_GATE[state as VehicleState] ?? 'exit';
+  const GATE_INDEX: Partial<Record<VehicleState, number>> = { approach: 0, queue: 1, creep: 2, 'window': 3 };
   const carOf = (g: GuestRecord) => (g.vehicleId ? lane.get(g.vehicleId) : undefined);
 
   const holderOf = (post: PostId): StaffId => (staff.anh.post === post ? 'anh' : 'son');
@@ -249,7 +256,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
   function finishGuestVisit(g: GuestRecord, now: number) {
     g.phase = 'done';
     emit({ t: now, type: 'guest_finished', guestId: g.id, satisfaction: g.satisfaction ?? 0, waitSec: g.waitSec ?? 0 });
-    if (g.satisfaction !== null && earnsCompliment(g.satisfaction, g, inputs)) {
+    if (!g.manual && g.satisfaction !== null && earnsCompliment(g.satisfaction, g, inputs)) {
       const line = pickComplimentLine(content.dialogue, g);
       if (line) {
         counts.compliments += 1;
@@ -283,6 +290,10 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
         g.phase = 'done';
         emit({ t: now, type: 'car_balked', carId: n.car.id, guestId: g.id });
         collector.limit('lane', now, `Lane was full (${lane.config.capacity} queued + 1 at the window) when ${g.id} arrived; the car drove past.`);
+        continue;
+      }
+      if (n.kind === 'waiting') {
+        emit({ t: now, type: 'car_waiting_driver', carId: n.car.id, guestId: g.id, next: nextGateState(n.car.state) });
         continue;
       }
       if (n.kind === 'entered') {
@@ -348,7 +359,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       const car = carOf(g);
       if (g.channel === 'drive_thru' && !(car && ['queue', 'order_point', 'creep', 'window'].includes(car.state))) continue;
       g.patience = Math.max(0, g.patience - 1);
-      if (g.patience > 0) continue;
+      if (g.patience > 0 || g.manual) continue; // a player guest never abandons
       // Only the last car in the lane may leave; everyone else waits at zero patience.
       if (g.channel === 'drive_thru' && !(car && lane.isLast(car.id))) continue;
       abandon(g, now);
@@ -369,6 +380,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       if (g.channel === 'drive_thru' && ts.phase === 'service' && ts.step.station === 'window') {
         const car = carOf(g);
         if (!car || car.state !== 'window') continue;
+        if (car.manual && !g.paid) continue; // a player car pays first
       }
       const continuation = t.held !== null && ts.step.station === t.held.station;
       const priority = t.urgent || continuation ? 1 : ts.phase === 'service' ? 2 : 3;
@@ -387,7 +399,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       });
     }
     for (const g of guests.values()) {
-      if (g.phase !== 'waiting_order' || g.readyToOrderAt === null) continue;
+      if (g.phase !== 'waiting_order' || g.readyToOrderAt === null || g.dishId === '') continue;
       out.push({
         key: `order:${g.id}`,
         kind: 'take_order',
@@ -1061,6 +1073,13 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
   let lastScoped: { source: PromptSource; task: EngineTask | null }[] = [];
   function refreshPrompts(now: number) {
     const id = controlledStaffId();
+    if (control && control.target.kind === 'guest') {
+      control.idleSince = control.idleSince ?? now;
+      const g = guests.get(control.target.id);
+      lastScoped = g ? guestPromptSources(g) : [];
+      controlPrompts = buildPrompts(control, lastScoped.map((x) => x.source), now, inputs.assistAfterSec);
+      return;
+    }
     if (!control || id === null) {
       controlPrompts = [];
       lastScoped = [];
@@ -1073,8 +1092,46 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
 
   const staffIdle = (id: StaffId, now: number) => staff[id].present && !staff[id].onBreak && staff[id].busyUntil <= now;
 
+  const guestRoleOf = (g: GuestRecord): RoleId => (g.channel === 'drive_thru' ? 'guest_car' : 'guest_walk');
+  const controlRole = (): RoleId | null => {
+    if (!control) return null;
+    if (control.target.kind === 'staff') return roleOfStaff(control.target.id);
+    const g = guests.get(control.target.id);
+    return g ? guestRoleOf(g) : null;
+  };
+
+  /** What auto-assist would choose for a player guest (pre-drawn from the `player` stream). */
+  function assistChoice(g: GuestRecord): { dishId: string; dineIn: boolean; payment: 'card' } {
+    return { dishId: dishIds[Math.min(dishIds.length - 1, Math.floor(g.assistRolls.dish * dishIds.length))], dineIn: g.assistRolls.dineIn < 0.5, payment: 'card' };
+  }
+
+  /** The player leaves a guest that is still in the shop: the AI carries on with it. */
+  function handBack(g: GuestRecord) {
+    g.manual = false;
+    const car = carOf(g);
+    if (car) lane.setManual(car.id, false);
+    if (g.channel === 'drive_thru') {
+      g.paid = true;
+      g.payment ??= 'card';
+    }
+    if (g.dishId === '') {
+      const c = assistChoice(g);
+      g.dishId = c.dishId;
+      if (g.channel !== 'drive_thru') g.channel = c.dineIn ? 'dine_in' : 'walk_up';
+    }
+  }
+
   function releaseControl(reason: 'player' | 'guest_done' | 'session_end', now: number) {
     if (!control) return;
+    if (control.target.kind === 'guest') {
+      const g = guests.get(control.target.id);
+      if (g && g.phase !== 'done') handBack(g);
+      else if (g) {
+        g.manual = false;
+        const car = carOf(g);
+        if (car) lane.setManual(car.id, false);
+      }
+    }
     emit({ t: now, type: 'control_released', target: control.target, reason });
     control = null;
     controlPrompts = [];
@@ -1082,8 +1139,17 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
   }
 
   function takeControl(target: ControlTarget, now: number) {
-    if (target.kind !== 'staff') {
-      emit({ t: now, type: 'control_rejected', target, reason: 'unknown_target' });
+    if (target.kind === 'guest') {
+      const g = guests.get(target.id);
+      if (!g || g.phase === 'done') {
+        emit({ t: now, type: 'control_rejected', target, reason: 'unknown_target' });
+        return;
+      }
+      if (control) {
+        if (sameTarget(control.target, target)) return;
+        releaseControl('player', now);
+      }
+      beginGuestControl(g, now);
       return;
     }
     const p = staff[target.id];
@@ -1103,6 +1169,165 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     playerTotals.used = true;
     emit({ t: now, type: 'control_taken', target, role: roleOfStaff(target.id) });
     refreshPrompts(now);
+  }
+
+  function beginGuestControl(g: GuestRecord, now: number) {
+    g.manual = true;
+    const car = carOf(g);
+    if (car) lane.setManual(car.id, true);
+    control = createControl({ kind: 'guest', id: g.id }, now, true);
+    playerTotals.used = true;
+    emit({ t: now, type: 'control_taken', target: control.target, role: guestRoleOf(g) });
+    refreshPrompts(now);
+  }
+
+  function spawnPlayerGuest(channel: 'on_foot' | 'drive_thru', now: number) {
+    if (control) releaseControl('player', now);
+    // own id sequences, so the ids of the AI guests and cars never shift when a player guest appears
+    const id = `P${pad(nextPlayerGuest++)}`;
+    const g = createPlayerGuest({ guests: content.guests, dishIds, inputs, streams }, id, now, channel);
+    guests.set(id, g);
+    counts.arrived += 1;
+    emit({ t: now, type: 'guest_arrived', guestId: id, archetype: g.archetype, channel: g.channel, language: g.language, dishId: '', partySize: 1, player: true });
+    if (channel === 'drive_thru') {
+      const car = lane.spawn(`PC${pad(nextPlayerGuest - 1)}`, id, now, true);
+      g.vehicleId = car.id;
+    } else {
+      g.phase = 'waiting_order';
+      g.readyToOrderAt = now;
+    }
+    beginGuestControl(g, now);
+  }
+
+  /** The prompts of a controlled guest: the next thing the guest has to do. */
+  function guestPromptSources(g: GuestRecord): { source: PromptSource; task: EngineTask | null }[] {
+    const base = { ticketId: null, guestId: g.id, tableId: null, station: null, eligibleAt: 0, urgentUntil: null, assistable: true } as const;
+    const out: { source: PromptSource; task: EngineTask | null }[] = [];
+    const car = carOf(g);
+    if (g.dishId === '' && g.phase === 'waiting_order' && g.readyToOrderAt !== null && (!car || car.state === 'order_point')) {
+      out.push({ source: { ...base, kind: 'choose_order', step: 'choose_order', stepIndex: 0, eligibleAt: g.readyToOrderAt }, task: null });
+    }
+    if (car && car.manual && car.state === 'window' && !g.paid && g.dishId !== '') {
+      out.push({ source: { ...base, kind: 'pay', step: 'pay', stepIndex: 0, eligibleAt: car.since }, task: null });
+    }
+    if (car && car.manual && !car.go && car.notified === car.state) {
+      out.push({ source: { ...base, kind: 'drive', step: 'drive', stepIndex: GATE_INDEX[car.state as VehicleState] ?? 0, eligibleAt: car.since }, task: null });
+    }
+    return out;
+  }
+
+  /** Why a guest action cannot happen now, or null. Order: target exists, it is the current phase, domain checks. */
+  function guestVerdict(g: GuestRecord, action: PlayerAction, now: number): RejectReason | null {
+    const car = carOf(g);
+    switch (action.kind) {
+      case 'choose_order': {
+        if (g.dishId !== '') return 'already_done';
+        if (g.phase !== 'waiting_order' || g.readyToOrderAt === null || (car && car.state !== 'order_point')) return 'not_ready';
+        if (!dishIds.includes(action.dishId)) return 'unknown_target';
+        return null;
+      }
+      case 'pay': {
+        if (!car || car.state !== 'window' || g.dishId === '') return 'not_ready';
+        return g.paid ? 'already_done' : null;
+      }
+      case 'drive': {
+        if (!car || !car.manual) return 'not_ready';
+        if (car.go) return 'already_done';
+        if (car.notified !== car.state) return 'not_ready';
+        if (car.state === 'approach' && lane.isFull()) return 'busy';
+        return null;
+      }
+      case 'say': {
+        if (g.phase !== 'eating') return 'not_ready';
+        if (g.said) return 'already_done';
+        const line = content.dialogue.lines.find((l) => l.id === action.lineId);
+        if (!line || (line.trigger !== 'compliment' && line.trigger !== 'farewell')) return 'invalid_line';
+        return null;
+      }
+      case 'leave': {
+        if (car) return car.state === 'approach' && lane.isFull() ? null : 'not_ready';
+        if (g.phase !== 'eating') return 'not_ready';
+        return now - (g.arrivedAt + (g.waitSec ?? 0)) >= 0.5 * g.eatSec ? null : 'not_ready';
+      }
+      default:
+        return 'wrong_role';
+    }
+  }
+
+  function guestPerform(g: GuestRecord, action: PlayerAction, now: number) {
+    const car = carOf(g);
+    switch (action.kind) {
+      case 'choose_order':
+        g.dishId = action.dishId;
+        if (!car) g.channel = action.dineIn ? 'dine_in' : 'walk_up';
+        g.payment = action.payment ?? (car ? null : 'card');
+        if (!car && g.channel === 'walk_up') g.partySize = 1;
+        break;
+      case 'pay':
+        g.paid = true;
+        g.payment = action.payment;
+        break;
+      case 'drive':
+        lane.drive(car!.id);
+        break;
+      case 'say': {
+        const line = content.dialogue.lines.find((l) => l.id === action.lineId)!;
+        g.said = true;
+        emit({ t: now, type: 'guest_said', guestId: g.id, lineId: line.id, lang: line.lang });
+        break;
+      }
+      case 'leave':
+        if (car) {
+          counts.balked += 1;
+          g.phase = 'done';
+          emit({ t: now, type: 'car_balked', carId: car.id, guestId: g.id });
+          collector.limit('lane', now, `Lane was full (${lane.config.capacity} queued + 1 at the window) when ${g.id} arrived; the car drove past.`);
+          applyLaneNotices(lane.leave(car.id, now), now);
+        } else {
+          const t = g.ticketId ? tickets.get(g.ticketId) : undefined;
+          if (t) t.status = 'closed';
+          finishGuestVisit(g, now);
+        }
+        break;
+      default:
+        break;
+    }
+  }
+
+  /** Auto-assist for a guest: the same code path as the player's action, echoed as `auto_assist`. */
+  function guestAssist(g: GuestRecord, prompt: PlayerPrompt, now: number): boolean {
+    let action: PlayerAction;
+    switch (prompt.kind) {
+      case 'choose_order': {
+        const c = assistChoice(g);
+        action = { kind: 'choose_order', dishId: c.dishId, dineIn: g.channel === 'drive_thru' ? false : c.dineIn, payment: g.channel === 'drive_thru' ? null : c.payment };
+        break;
+      }
+      case 'pay':
+        action = { kind: 'pay', payment: 'card' };
+        break;
+      case 'drive':
+        action = { kind: 'drive' };
+        break;
+      default:
+        return false;
+    }
+    if (guestVerdict(g, action, now) !== null) return false;
+    control!.stats.autoAssists += 1;
+    playerTotals.autoAssists += 1;
+    emit({ t: now, type: 'auto_assist', target: control!.target, task: prompt.kind, ticketId: null, guestId: g.id, tableId: null });
+    guestPerform(g, action, now);
+    return true;
+  }
+
+  /** A guest's visit is over when it is done and its car (if any) has left the lane. */
+  function endGuestControlIfOver(now: number) {
+    if (!control || control.target.kind !== 'guest') return;
+    const g = guests.get(control.target.id);
+    if (!g) return releaseControl('guest_done', now);
+    if (g.phase !== 'done') return;
+    const car = carOf(g);
+    if (!car || car.state === 'exit' || car.state === 'despawned') releaseControl('guest_done', now);
   }
 
   /** What starting `task` for the controlled person now would take, or null when hands or a station are not free. */
@@ -1131,6 +1356,19 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
   function updatePlayer(now: number) {
     if (!control) return;
     const id = controlledStaffId();
+    if (control.target.kind === 'guest') {
+      endGuestControlIfOver(now);
+      if (!control) return;
+      const g = guests.get(control.target.id)!;
+      const role = guestRoleOf(g);
+      playerTotals.secByRole[role] = (playerTotals.secByRole[role] ?? 0) + 1;
+      control.stats.secByRole[role] = (control.stats.secByRole[role] ?? 0) + 1;
+      refreshPrompts(now);
+      for (const prompt of dueOrder(controlPrompts, now)) {
+        if (guestAssist(g, prompt, now)) break;
+      }
+      return;
+    }
     if (id === null) return;
     if (!staff[id].present) {
       releaseControl('session_end', now);
@@ -1201,14 +1439,25 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       emit({ t: now, type: 'player_action_rejected', action, reason });
     };
     const id = controlledStaffId();
-    if (!control || id === null) return refuse('no_control');
-    const role = roleOfStaff(id);
-    if (!roleAllows(role, action.kind)) return refuse('wrong_role');
+    if (!control) return refuse('no_control');
     const accept = () => {
       control!.stats.actions += 1;
       playerTotals.actions += 1;
       emit({ t: now, type: 'player_action', action });
     };
+    if (control.target.kind === 'guest') {
+      const g = guests.get(control.target.id);
+      if (!g) return refuse('unknown_target');
+      if (!roleAllows(guestRoleOf(g), action.kind)) return refuse('wrong_role');
+      const why = guestVerdict(g, action, now);
+      if (why) return refuse(why);
+      accept();
+      guestPerform(g, action, now);
+      return;
+    }
+    if (id === null) return refuse('no_control');
+    const role = roleOfStaff(id);
+    if (!roleAllows(role, action.kind)) return refuse('wrong_role');
     const stationFree = (task: EngineTask) =>
       !task.station || task.ticket?.held?.station === task.station || freeUnit(task.station, now) >= 0;
 
@@ -1401,6 +1650,9 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       case 'rotate_now':
         rotation = requestCommand(rotation);
         break;
+      case 'spawn_player_guest':
+        spawnPlayerGuest(cmd.channel, now);
+        break;
       case 'take_control':
         takeControl(cmd.target, now);
         break;
@@ -1411,6 +1663,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
         playerAction(cmd.action, now);
         break;
     }
+    endGuestControlIfOver(now);
     if (control) refreshPrompts(now);
   }
 
@@ -1458,7 +1711,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
         (t): SnapshotTable => ({ id: t.id, area: t.area, seats: t.seats.map((x) => x.id), guestId: t.guestId, dirty: t.dirty, checked: t.checked })
       ),
       guests: [...guests.values()]
-        .filter((g) => g.phase !== 'done')
+        .filter((g) => g.phase !== 'done' || (control?.target.kind === 'guest' && control.target.id === g.id))
         .map((g) => ({
           id: g.id,
           archetype: g.archetype,
@@ -1472,6 +1725,13 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
           area: tables.find((t) => t.guestId === g.id)?.area ?? null,
           tableId: tables.find((t) => t.guestId === g.id)?.id ?? null,
           ticketId: g.ticketId,
+          player: g.manual,
+          dishChosen: g.dishId !== '',
+          acknowledged: g.acknowledged,
+          paid: g.paid,
+          carState: carOf(g) ? (carOf(g)!.state === 'despawned' ? null : (carOf(g)!.state as VehicleState)) : null,
+          gate: carOf(g) && carOf(g)!.manual && !carOf(g)!.go && carOf(g)!.notified === carOf(g)!.state ? (carOf(g)!.state as VehicleState) : null,
+          eaten: g.phase === 'eating' ? Math.max(0, Math.min(1, (now - (g.arrivedAt + (g.waitSec ?? 0))) / Math.max(1, g.eatSec))) : null,
         })),
       seats,
       staff: { anh: snapshotStaff('anh', now), son: snapshotStaff('son', now) },
@@ -1496,11 +1756,11 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
   }
 
   function snapshotPlayer(): SnapshotPlayer | null {
-    const id = controlledStaffId();
-    if (!control || id === null) return null;
+    const role = controlRole();
+    if (!control || role === null) return null;
     return {
       target: control.target,
-      role: roleOfStaff(id),
+      role,
       prompts: controlPrompts.map((p) => ({ ...p })),
       idleSince: control.idleSince,
       assistAfterSec: inputs.assistAfterSec,

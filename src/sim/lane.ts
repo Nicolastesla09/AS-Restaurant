@@ -37,10 +37,16 @@ export interface Car {
   /** The ticket is ready, so the car may be waved forward to the window. */
   ready: boolean;
   handedOff: boolean;
+  /** A player drives this car: it waits at four gates for `drive` (v5 9.3). */
+  manual: boolean;
+  /** `drive` was given for the current gate. */
+  go: boolean;
+  /** The gate (state) a waiting notice was already sent for. */
+  notified: CarState | null;
 }
 
 export interface LaneNotice {
-  kind: 'entered' | 'balked' | 'state';
+  kind: 'entered' | 'balked' | 'state' | 'waiting';
   car: Car;
 }
 
@@ -49,7 +55,7 @@ const IN_LANE: ReadonlySet<CarState> = new Set(['enter_lane', 'queue', 'order_po
 export interface LaneModel {
   readonly config: LaneConfig;
   readonly cars: readonly Car[];
-  spawn(id: string, guestId: string, now: number): Car;
+  spawn(id: string, guestId: string, now: number, manual?: boolean): Car;
   tick(now: number): LaneNotice[];
   occupancy(): number;
   isFull(): boolean;
@@ -61,6 +67,10 @@ export interface LaneModel {
   markReady(id: string): boolean;
   markHandedOff(id: string): boolean;
   isLast(id: string): boolean;
+  /** Let a manual car pass its current gate. False when the car is not manual, has no gate to pass, or the lane is full at the entry. */
+  drive(id: string): boolean;
+  /** Give a car to the player (true) or back to the AI (false). */
+  setManual(id: string, manual: boolean): void;
   /** A car leaves the lane early (abandoned); only meaningful for the last car. */
   leave(id: string, now: number): LaneNotice[];
   setCapacity(capacity: number): void;
@@ -76,14 +86,25 @@ export function createLane(config: Partial<LaneConfig> = {}): LaneModel {
   const setState = (car: Car, state: CarState, now: number, out: LaneNotice[]) => {
     car.state = state;
     car.since = now;
+    car.go = false;
+    car.notified = null;
     out.push({ kind: 'state', car });
+  };
+  /** True when a manual car must keep waiting at its gate; sends one notice per gate. */
+  const holds = (car: Car, out: LaneNotice[]): boolean => {
+    if (!car.manual || car.go) return false;
+    if (car.notified !== car.state) {
+      car.notified = car.state;
+      out.push({ kind: 'waiting', car });
+    }
+    return true;
   };
 
   const model: LaneModel = {
     config: cfg,
     cars,
-    spawn(id, guestId, now) {
-      const car: Car = { id, guestId, seq: -1, state: 'approach', since: now, ordered: false, ready: false, handedOff: false };
+    spawn(id, guestId, now, manual = false) {
+      const car: Car = { id, guestId, seq: -1, state: 'approach', since: now, ordered: false, ready: false, handedOff: false, manual, go: false, notified: null };
       cars.push(car);
       return car;
     },
@@ -114,6 +135,22 @@ export function createLane(config: Partial<LaneConfig> = {}): LaneModel {
       const list = inLane();
       return list.length > 0 && list[list.length - 1].id === id;
     },
+    drive(id) {
+      const car = model.get(id);
+      if (!car || !car.manual || car.go) return false;
+      if (car.state === 'approach' && model.isFull()) return false;
+      if (!['approach', 'queue', 'creep', 'window'].includes(car.state)) return false;
+      car.go = true;
+      return true;
+    },
+    setManual(id, manual) {
+      const car = model.get(id);
+      if (car) {
+        car.manual = manual;
+        car.go = false;
+        car.notified = null;
+      }
+    },
     leave(id, now) {
       const out: LaneNotice[] = [];
       const car = model.get(id);
@@ -129,6 +166,7 @@ export function createLane(config: Partial<LaneConfig> = {}): LaneModel {
       // Cars on the street reach the lane entrance in the order they arrived.
       for (const car of cars.filter((c) => c.state === 'approach')) {
         if (now - car.since < cfg.approachSec) continue;
+        if (car.manual && (holds(car, out) || model.isFull())) continue; // a manual car waits at the entry, it never balks
         if (model.isFull()) {
           car.state = 'despawned';
           car.since = now;
@@ -137,6 +175,8 @@ export function createLane(config: Partial<LaneConfig> = {}): LaneModel {
           car.seq = nextSeq++;
           car.state = 'enter_lane';
           car.since = now;
+          car.go = false;
+          car.notified = null;
           out.push({ kind: 'entered', car });
         }
       }
@@ -151,7 +191,7 @@ export function createLane(config: Partial<LaneConfig> = {}): LaneModel {
             const blocked = inLane().some(
               (c) => c.seq < car.seq && (c.state === 'enter_lane' || c.state === 'queue' || c.state === 'order_point')
             );
-            if (!blocked && now - car.since >= cfg.stepUpSec) setState(car, 'order_point', now, out);
+            if (!blocked && now - car.since >= cfg.stepUpSec && !holds(car, out)) setState(car, 'order_point', now, out);
             break;
           }
           case 'order_point':
@@ -160,11 +200,11 @@ export function createLane(config: Partial<LaneConfig> = {}): LaneModel {
           case 'creep': {
             // Cars wait in the creep zone and are waved to the window when their order is ready.
             const windowTaken = inLane().some((c) => c.state === 'window');
-            if (!windowTaken && car.ready && now - car.since >= cfg.creepSec) setState(car, 'window', now, out);
+            if (!windowTaken && car.ready && now - car.since >= cfg.creepSec && !holds(car, out)) setState(car, 'window', now, out);
             break;
           }
           case 'window':
-            if (car.handedOff) setState(car, 'exit', now, out);
+            if (car.handedOff && !holds(car, out)) setState(car, 'exit', now, out);
             break;
           default:
             break;

@@ -57,3 +57,43 @@ test('assist: three seeds finish with an idle cook', () => {
     assert.ok(eventsOf(sim.eventLog(), 'auto_assist').length > 0);
   }
 });
+
+/** An idle player guest (v5 A15): the AI chooses, pays and drives for it, and the lane never waits for it for long. */
+for (const channel of ['on_foot', 'drive_thru'] as const) {
+  test(`assist: an idle ${channel === 'on_foot' ? 'guest_walk' : 'guest_car'} is moved on and the shop still runs to the end`, () => {
+    const sim = createSim(content, DEFAULT_SIM_INPUTS, SEED);
+    sim.command({ type: 'open_shop' });
+    sim.step(600);
+    sim.command({ type: 'spawn_player_guest', channel });
+    const limit = DEFAULT_SIM_INPUTS.assistAfterSec + 3;
+    let stuck = 0;
+    let worst = 0;
+    let lastKey = '';
+    let ended = false;
+    for (let i = 0; i < 4 * 3600 && !ended; i++) {
+      const snap = sim.snapshot();
+      const g = snap.guests.find((x) => x.id === 'P001');
+      // how long the guest has waited for its own input (a gate, the menu or the payment)
+      const key = g ? `${g.gate ?? ''}|${g.dishChosen}|${g.paid}|${g.carState ?? ''}` : '';
+      const waiting = g && (g.gate !== null || (!g.dishChosen && (channel === 'on_foot' || g.carState === 'order_point')) || (g.carState === 'window' && !g.paid));
+      stuck = waiting && key === lastKey ? stuck + 1 : waiting ? 1 : 0;
+      lastKey = key;
+      worst = Math.max(worst, stuck);
+      ended = snap.player === null && i > 5;
+      sim.step(1);
+    }
+    assert.ok(ended, 'control ended when the visit was over');
+    assert.ok(worst <= limit, `waited ${worst}s for input, limit ${limit}`);
+    const assists = eventsOf(sim.eventLog(), 'auto_assist').filter((a) => a.guestId === 'P001');
+    assert.ok(assists.length >= (channel === 'on_foot' ? 1 : 4), `assists ${assists.length}`);
+    assert.ok(assists.every((a) => ['choose_order', 'pay', 'drive'].includes(a.task)), 'no say, no leave');
+    assert.equal(eventsOf(sim.eventLog(), 'guest_said').length, 0);
+    sim.command({ type: 'close_shop' });
+    let extra = 0;
+    while (!sim.isIdle() && extra < 4 * 3600) {
+      sim.step(1);
+      extra += 1;
+    }
+    assert.ok(sim.isIdle());
+  });
+}

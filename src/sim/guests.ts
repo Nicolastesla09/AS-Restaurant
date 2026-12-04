@@ -8,6 +8,7 @@ import type {
   GuestArchetypeDef,
   GuestsContent,
   Lang,
+  Payment,
   ScheduledArrival,
   TableArea,
   SimInputs,
@@ -41,6 +42,13 @@ export interface GuestRecord extends Guest {
   patienceStart: number;
   satisfaction: number | null;
   waitSec: number | null;
+  /** A guest the player created: it never abandons and waits for `choose_order`. */
+  manual: boolean;
+  paid: boolean;
+  payment: Payment | null;
+  said: boolean;
+  /** What auto-assist chooses for a player guest, drawn once from the `player` stream at creation. */
+  assistRolls: { dish: number; dineIn: number };
 }
 
 /** Arrivals per hour at a game-second, from piecewise rates. */
@@ -152,6 +160,60 @@ export function createGuest(
     patienceStart,
     satisfaction: null,
     waitSec: null,
+    manual: false,
+    paid: false,
+    payment: null,
+    said: false,
+    assistRolls: { dish: 0, dineIn: 0 },
+  };
+}
+
+/**
+ * A guest for the player (v5 9.3). Draws only from the `player` stream, so the AI guests of the run never change.
+ * The dish stays empty until `choose_order`; the party is always one person.
+ */
+export function createPlayerGuest(
+  ctx: GuestFactoryContext,
+  id: string,
+  now: number,
+  channel: 'on_foot' | 'drive_thru'
+): GuestRecord {
+  const rng = ctx.streams.player;
+  const archetypes = ctx.guests.archetypes;
+  const weightKey: Channel = channel === 'drive_thru' ? 'drive_thru' : 'walk_up';
+  const archetype = archetypes[rng.weighted(archetypes.map((a) => a.channelWeights[weightKey]))];
+  const language = LANGS[rng.weighted(LANGS.map((l) => archetype.langWeights[l]))];
+  const patienceStart = Math.max(30, Math.round(archetype.patienceSec.base + rng.range(-1, 1) * archetype.patienceSec.spread));
+  const eatSec = Math.max(60, Math.round(ctx.inputs.eatSec.base + rng.range(-1, 1) * ctx.inputs.eatSec.spread));
+  const rolls = { compliment: rng.next(), line: rng.next() };
+  const assistRolls = { dish: rng.next(), dineIn: rng.next() };
+  const prefersArea: TableArea = rng.next() < ctx.inputs.indoorShare ? 'indoor' : 'patio';
+  return {
+    id,
+    archetype: archetype.id,
+    language,
+    channel: channel === 'drive_thru' ? 'drive_thru' : 'walk_up',
+    partySize: 1,
+    patience: patienceStart,
+    dishId: '',
+    acknowledged: false,
+    vehicleId: null,
+    seatId: null,
+    arrivedAt: now,
+    phase: 'arriving',
+    readyToOrderAt: null,
+    ticketId: null,
+    eatSec,
+    rolls,
+    prefersArea,
+    patienceStart,
+    satisfaction: null,
+    waitSec: null,
+    manual: true,
+    paid: false,
+    payment: null,
+    said: false,
+    assistRolls,
   };
 }
 

@@ -410,11 +410,17 @@ export type SimEvent =
       archetype: string;
       channel: Channel;
       language: Lang;
+      /** Empty for a player guest until `choose_order`. */
       dishId: string;
       partySize: number;
+      player?: true;
     })
   | (EventBase & { type: 'car_entered_lane'; carId: string; guestId: string })
   | (EventBase & { type: 'car_balked'; carId: string; guestId: string })
+  /** A manual car stands at a gate and waits for `drive` (once per gate). */
+  | (EventBase & { type: 'car_waiting_driver'; carId: string; guestId: string; next: VehicleState })
+  /** A player guest said a compliment or farewell line. */
+  | (EventBase & { type: 'guest_said'; guestId: string; lineId: string; lang: Lang })
   | (EventBase & { type: 'car_state_changed'; carId: string; guestId: string; state: VehicleState | 'despawned' })
   | (EventBase & { type: 'guest_acknowledged'; guestId: string; withinWindow: boolean })
   | (EventBase & { type: 'order_placed'; ticketId: string; guestId: string; dishId: string })
@@ -477,6 +483,7 @@ export type SimCommand =
   | { type: 'rotate_now' }
   | { type: 'take_control'; target: ControlTarget }
   | { type: 'release_control' }
+  | { type: 'spawn_player_guest'; channel: 'on_foot' | 'drive_thru' }
   | { type: 'player'; action: PlayerAction };
 
 // ---------- Snapshot ----------
@@ -512,6 +519,18 @@ export interface SnapshotGuest {
   area: TableArea | null;
   tableId: string | null;
   ticketId: string | null;
+  /** A guest the player created or took over. */
+  player: boolean;
+  /** The guest has chosen a dish (always true for AI guests). */
+  dishChosen: boolean;
+  acknowledged: boolean;
+  paid: boolean;
+  /** Car state, also before the car entered the lane (null for guests on foot). */
+  carState: VehicleState | null;
+  /** A manual car waits at this gate for `drive` (the state it stands in). */
+  gate: VehicleState | null;
+  /** Eating progress 0..1 (null before the meal starts). */
+  eaten: number | null;
 }
 
 export interface SnapshotTable {
