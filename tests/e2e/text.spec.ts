@@ -32,7 +32,8 @@ test('English toggle covers the HUD and the rehearsal panel and report', async (
   await page.getByRole('button', { name: /Quick run/ }).click();
   const report = page.getByTestId('rehearsal-report');
   await expect(report).toBeVisible({ timeout: 120_000 });
-  expect(await report.innerText()).not.toMatch(/[ăâđêôơưạảãậẫ]/i);
+  // the second person's name is a proper noun ("Sơn") and keeps its diacritic in English
+  expect((await report.innerText()).replaceAll('Sơn', '')).not.toMatch(/[ăâđêôơưạảãậẫ]/i);
 });
 
 test('keyboard only: every HUD control is a focusable button and focus is visible', async ({ page }) => {

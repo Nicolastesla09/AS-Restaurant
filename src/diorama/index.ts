@@ -506,7 +506,9 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
   let tapStart: { x: number; y: number; t: number; id: number } | null = null;
   // ---- pausing: nothing is drawn (and game time does not run) while the tab is hidden or the canvas is off screen
   let onScreen = true;
-  const isLive = () => onScreen && !(typeof document !== 'undefined' && document.hidden);
+  // A hidden tab stops everything (the sim pauses with it). A canvas scrolled out of view keeps the sim running, so commands still
+  // land and the clock moves, but nothing is animated or drawn.
+  const isLive = () => !(typeof document !== 'undefined' && document.hidden);
   const resumeIfLive = () => {
     if (disposed || !isLive()) return;
     lastTs = 0; // the first frame after a pause must not see a huge dt
@@ -522,7 +524,12 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
           const last = entries[entries.length - 1];
           if (!last) return;
           onScreen = last.isIntersecting;
-          resumeIfLive();
+          if (onScreen) {
+            needsDraw = true;
+            drewLast = false;
+            quality.resetWindow();
+            requestRender();
+          }
         })
       : null;
   intersection?.observe(canvas);
@@ -568,6 +575,11 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       let t = profile.on ? performance.now() : 0;
       bridge.advance(dt);
       if (profile.on) t = lap('bridge', t);
+      if (!onScreen) {
+        drewLast = false;
+        frame = requestAnimationFrame(draw);
+        return;
+      }
       const eased = rig.tick(Math.min(dt, 100));
       stepFollow(dt);
       const moving = (views?.tick(Math.min(dt, 100)) ?? false) || followAmtLive;
