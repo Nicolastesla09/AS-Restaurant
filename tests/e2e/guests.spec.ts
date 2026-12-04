@@ -60,6 +60,7 @@ const tableGuest = (page: Page, id: string) => () => snapshot<string | null>(pag
 const visible = (page: Page, id: string) => async () => (await page.getByTestId(id).count()) > 0;
 
 test('A12: the owner seats a guest at a dirty table (refused) and then at a clean one', async ({ browser }) => {
+  test.setTimeout(420_000); // software GL: this one drives a lot of frames
   const { ctx, page } = await calmPage(browser);
   // Loan Anh is at the front after a swap
   await command(page, { type: 'rotate_now' });
