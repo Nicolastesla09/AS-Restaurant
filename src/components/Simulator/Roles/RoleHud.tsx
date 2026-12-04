@@ -34,7 +34,7 @@ export const RoleTopBar: React.FC<TopBarProps> = ({ lang, label, fs, toast, onEx
           <ArrowLeft className="w-4 h-4" aria-hidden="true" />
           {rolesContent.ui.exitRole[lang]}
         </button>
-        <span className="pointer-events-auto rounded-full bg-[#2B2440]/92 text-[#FFF4DE] px-3 py-1.5 text-xs font-bold" data-testid="role-chip" aria-label={`${t.roleChip}: ${label}`}>
+        <span className="pointer-events-auto rounded-full bg-[#2B2440]/90 text-[#FFF4DE] px-3 py-1.5 text-xs font-bold" data-testid="role-chip" aria-label={`${t.roleChip}: ${label}`}>
           {label}
         </span>
       </div>
@@ -44,7 +44,7 @@ export const RoleTopBar: React.FC<TopBarProps> = ({ lang, label, fs, toast, onEx
           role="status"
           data-testid="role-toast"
           data-kind={toast.kind}
-          className={`self-start rounded-xl px-3 py-1.5 text-sm font-bold shadow ${toast.kind === 'bad' ? 'bg-[#8E2A12] text-white' : toast.kind === 'good' ? 'bg-[#FFD27A] text-[#2B2440]' : 'bg-[#2B2440]/92 text-[#FFF4DE]'}`}
+          className={`self-start rounded-xl px-3 py-1.5 text-sm font-bold shadow ${toast.kind === 'bad' ? 'bg-[#8E2A12] text-white' : toast.kind === 'good' ? 'bg-[#FFD27A] text-[#2B2440]' : 'bg-[#2B2440]/90 text-[#FFF4DE]'}`}
         >
           {toast.text}
         </p>
