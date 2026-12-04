@@ -253,8 +253,9 @@ export function createReportCollector(opts: {
         occupancy[area].taken += s.seatsTaken[area];
         occupancy[area].total += s.seatsTotal[area];
       }
-      for (const [station, n] of Object.entries(s.stationBusy) as [StationId, number][]) {
-        stationBusySec[station] = (stationBusySec[station] ?? 0) + n;
+      for (const station in s.stationBusy) {
+        const id = station as StationId;
+        stationBusySec[id] = (stationBusySec[id] ?? 0) + (s.stationBusy[id] ?? 0);
       }
       if (s.now % 60 === 0) {
         queueByMinute.push({ minute: s.now / 60, lane: s.lane, counter: s.counter, openTickets: s.openTickets });

@@ -392,7 +392,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
 
   function updatePatience(now: number) {
     if (!inputs.patienceEnabled) return;
-    for (const g of [...guests.values()]) {
+    for (const g of guests.values()) {
       if (!patienceDrains(g.phase)) continue;
       const car = carOf(g);
       if (g.channel === 'drive_thru' && !(car && ['queue', 'order_point', 'creep', 'window'].includes(car.state))) continue;
@@ -456,7 +456,10 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     }
     // seat: the longest-waiting dine-in guests first, each with the table the AI would choose (never the same one twice)
     const claimedTables = new Set<string>();
-    for (const g of [...guests.values()].filter((x) => x.phase === 'waiting_seat').sort((a, b) => a.arrivedAt - b.arrivedAt || (a.id < b.id ? -1 : 1))) {
+    const waitingSeat: GuestRecord[] = [];
+    for (const x of guests.values()) if (x.phase === 'waiting_seat') waitingSeat.push(x);
+    if (waitingSeat.length > 1) waitingSeat.sort((a, b) => a.arrivedAt - b.arrivedAt || (a.id < b.id ? -1 : 1));
+    for (const g of waitingSeat) {
       const table = chooseTable(
         tables.filter((t) => !claimedTables.has(t.id)),
         g.partySize,
@@ -979,10 +982,15 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
 
     // 8. Samples.
     const stationBusy: Partial<Record<StationId, number>> = {};
-    for (const st of stations.values()) stationBusy[st.id] = st.units.filter((u) => u.busyUntil > now).length;
-    const counter = [...guests.values()].filter(
-      (g) => g.channel !== 'drive_thru' && g.phase !== 'done' && g.phase !== 'eating' && g.phase !== 'arriving'
-    ).length;
+    for (const st of stations.values()) {
+      let busy = 0;
+      for (const u of st.units) if (u.busyUntil > now) busy += 1;
+      stationBusy[st.id] = busy;
+    }
+    let counter = 0;
+    for (const g of guests.values()) if (g.channel !== 'drive_thru' && g.phase !== 'done' && g.phase !== 'eating' && g.phase !== 'arriving') counter += 1;
+    let openTickets = 0;
+    for (const t of tickets.values()) if (!t.cancelled && t.status !== 'closed' && t.status !== 'eating') openTickets += 1;
     const seatsTaken = { indoor: 0, patio: 0 };
     const seatsTotal = { indoor: 0, patio: 0 };
     for (const t of tables) {
@@ -1002,7 +1010,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       counter,
       seatsTaken,
       seatsTotal,
-      openTickets: [...tickets.values()].filter((t) => !t.cancelled && t.status !== 'closed' && t.status !== 'eating').length,
+      openTickets,
     });
 
     clock.tick();
@@ -1012,7 +1020,12 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     let changed = false;
     const tasks = buildTasks();
     // Steps with no hands time need no staff, only their station.
-    for (const task of tasks.filter((t) => t.kind === 'step' && t.handsSec === 0)) {
+    const timed: EngineTask[] = [];
+    for (const task of tasks) {
+      if (!(task.kind === 'step' && task.handsSec === 0)) {
+        timed.push(task);
+        continue;
+      }
       let unit: number | null = null;
       if (task.station) {
         if (task.ticket?.held?.station === task.station) unit = task.ticket.held.unit;
@@ -1024,7 +1037,6 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       startStep(task, null, 0, false, unit, now);
       changed = true;
     }
-    const timed = tasks.filter((t) => !(t.kind === 'step' && t.handsSec === 0));
     claimedUnits.clear();
     const result = schedule(timed, staff, { now, crossCover: inputs.crossCover, penalty: inputs.crossCoverPenalty, skill: skillTable(), skip: skipForPlayer }, gate);
     for (const a of result.assignments) {
