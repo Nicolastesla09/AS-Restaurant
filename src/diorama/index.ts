@@ -281,6 +281,8 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
   const project = (p: WorldPoint): ScreenPoint | null => {
     const cam = activeCam();
     if (!cam) return null;
+    // inside, anything out of the building (the lane's cars, the patio) is clipped away, so its emotes and bubbles go too
+    if (roomBox && (views?.amount ?? 0) >= 0.5 && (p.x < roomBox.min.x || p.x > roomBox.max.x || p.z < roomBox.min.z || p.z > roomBox.max.z)) return null;
     tmpV.set(p.x, p.y, p.z).project(cam);
     if (!Number.isFinite(tmpV.x) || tmpV.z > 1) return null;
     const w = container.clientWidth;
@@ -514,12 +516,16 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
   let insideNodes: Object3D[] = [];
   let farNodes: Object3D[] = [];
   let outdoorsHidden = false;
+  let lanternNode: Object3D | null = null;
+  let roomBox: Box3 | null = null;
   const applyInterior = (mode: ViewMode, amount: number) => {
     const inside = amount > 0.001 || mode === 'interior';
     const full = amount >= 0.999;
     for (const n of insideNodes) n.visible = !inside || !full;
     for (const n of loaded?.markers.cutaway ?? []) n.visible = !full;
     for (const n of farNodes) n.visible = !full;
+    // the lanterns hang inside the room: out of the overview's draw list (one draw call saved), back from half-way in
+    if (lanternNode) lanternNode.visible = amount >= 0.5;
     const hideOutdoors = amount >= 0.5;
     if (hideOutdoors !== outdoorsHidden) {
       outdoorsHidden = hideOutdoors;
@@ -544,6 +550,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       const m = 0.15;
       const w = new Box3().expandByObject(wall);
       // the south plane cuts through the middle of the front wall and the north plane through the eave line, so the awning and the signs on the outer faces fall outside
+      roomBox = box.clone().expandByScalar(0.3);
       clipNear = [w.min.z + 0.2, -(box.min.z + 0.3), -(box.min.x - m), box.max.x + m, box.min.y + 0.15];
     }
     const room = scene3d.spots.spots['SPOT_room_light'];
@@ -554,6 +561,8 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     });
     farNodes = scene3d.zones.far;
     const lanterns = scene3d.markers.get('SM_glow_lanterns');
+    lanternNode = lanterns ?? null;
+    if (lanternNode) lanternNode.visible = false;
     lanterns?.traverse((o) => {
       const m = o as Mesh;
       if (m.isMesh) m.material = scene3d.factory.lanternGlowMaterial();

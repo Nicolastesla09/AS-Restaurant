@@ -330,7 +330,7 @@ export class Character {
     m.position.set(...a.pos);
     m.quaternion.set(...a.quat);
     m.scale.setScalar(a.scale);
-    m.castShadow = true;
+    m.castShadow = false; // a hat's shadow is lost in the head's own; one fewer pass per hat keeps the draw-call budget
     socket.add(m);
     this.hatNode = m;
   }
