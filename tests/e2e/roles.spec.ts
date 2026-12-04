@@ -110,7 +110,8 @@ test('A10/A19: the cook lifts a claypot lid inside the grace: "Cháy giòn!", an
   // reduced motion: the follow camera is on at once (a cut) and uses a zone camera, nothing animates
   expect(await hook<string>(page, 'm.debug.views.followPhase')).toBe('on');
   expect(await hook<string>(page, 'm.debug.followState().zone')).toMatch(/kitchen|front|floor|patio|lane/);
-  expect(await page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').length)).toBe(0);
+  // (a label that was just created may still be finishing its 0.01 ms reduced-motion transition: nothing keeps running)
+  await expect.poll(() => page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').length), { timeout: 5000 }).toBe(0);
   await feed(page, 'cn-thit-kho', 2);
   let crisp = false;
   for (let i = 0; i < 90 && !crisp; i++) {
