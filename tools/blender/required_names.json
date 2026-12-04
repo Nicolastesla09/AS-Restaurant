@@ -2,6 +2,10 @@
   "_comment": "Names the app and the validators depend on (plan 8.3, spec/tasks/M1.md step 3, M4 steps 3-9). Single source of truth for tools/blender/validate_names.py and src/diorama/markers.ts. M12 (v5 6.3): dining room spots, waypoints, cameras, indoor tables 7-11, lantern lights.",
   "spots": [
     "SPOT_window",
+    "SPOT_oven",
+    "SPOT_soup",
+    "SPOT_fryer",
+    "SPOT_bar",
     "SPOT_order_point",
     "SPOT_menuboard",
     "SPOT_counter",
@@ -75,7 +79,8 @@
     "PATH_street_W",
     "PATH_side_N",
     "PATH_patio_run",
-    "PATH_cashier_queue"
+    "PATH_cashier_queue",
+    "PATH_walk_home"
   ],
   "lights": [
     "LIGHT_neon"
@@ -104,6 +109,9 @@
     "SM_dining_furniture",
     "SM_dining_decor",
     "SM_glow_lanterns",
+    "SM_home",
+    "SM_glow_home",
+    "SPOT_home",
     "SM_frontwall_glass",
     "SM_ground_far",
     "COL_restaurant",

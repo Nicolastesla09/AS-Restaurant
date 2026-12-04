@@ -344,3 +344,124 @@ def coat_hook(mb, x, y, z, hat=True):
     if hat:  # straw hat
         mb.cyl(0.24, 0.03, 'adobe:3', seg=8, at=(x + 0.14, y, z - 0.18), scale=(0.5, 1, 1))
         mb.cyl(0.12, 0.13, 'adobe:4', seg=6, at=(x + 0.12, y, z - 0.15), r2=0.1, scale=(0.6, 1, 1))
+
+
+# ----------------------------------------------------------------------------- v6 kitchen and bar (M17, v6 10.3)
+# Palette swatches only, generic shapes, no brand marks. Every function writes into the mesh builders it is given, so the
+# statics merge into the existing groups (+0 draw calls).
+def toaster_oven(mb, x, y, z, yaw=180):
+    """Two-slot countertop oven (staff stand on the south side, the door faces south)."""
+    mb.push((x, y, z), yaw)
+    mb.bbox(-0.45, -0.3, 0.0, 0.45, 0.3, 0.36, 'ink:4', bevel=0.03, top='ink:5')
+    mb.bbox(-0.38, -0.305, 0.06, 0.1, -0.29, 0.3, 'jade:7')  # glass door, a lit tint
+    mb.bbox(-0.4, -0.33, 0.28, 0.12, -0.3, 0.31, 'cream:5')  # door handle bar
+    for k in range(3):
+        mb.cyl(0.03, 0.03, 'red:3' if k == 0 else 'cream:6', seg=6, at=(0.27, -0.305, 0.1 + k * 0.09), r2=0.03)
+    mb.pop()
+
+
+def ingredient_trays(mb, x0, x1, y, z):
+    """Pâté tub, butter, five filling pans in distinct colours, cucumber, pickle jar, herbs, chili dish, soy bottle."""
+    n = 11
+    step = (x1 - x0) / (n - 1)
+    tones = ('terra:4', 'adobe:3', 'lantern:4', 'terra:2', 'sag:5', 'sag:3', 'cream:5', 'red:4', 'cream:6', 'ink:4', 'sag:4')
+    for k in range(n):
+        xx = x0 + k * step
+        mb.bbox(xx - 0.16, y - 0.13, z, xx + 0.16, y + 0.13, z + 0.07, 'cream:7', bevel=0.012)
+        mb.bbox(xx - 0.13, y - 0.1, z + 0.04, xx + 0.13, y + 0.1, z + 0.1, tones[k], bevel=0.015)
+    jar(mb, x1 + 0.3, y, z, 0.1, 0.26, 'terra:5')
+    bottle(mb, x1 + 0.55, y, z, 'ink:3', 'red:3', 0.26, 0.045)
+
+
+def stockpot(mb, x, y, z, r=0.3, lid_tone='cream:6'):
+    mb.cyl(r, 0.46, 'cream:7', seg=10, at=(x, y, z), r2=r * 1.02, bevel=0.025)
+    mb.cyl(r * 1.06, 0.04, 'ink:4', seg=10, at=(x, y, z + 0.46))
+    mb.cyl(r * 1.0, 0.05, lid_tone, seg=10, at=(x, y, z + 0.5), r2=r * 0.9, bevel=0.02)
+    mb.sphere(0.04, 'ink:3', at=(x, y, z + 0.58), seg=5, rings=3)
+    for s in (-1, 1):
+        mb.bbox(x + s * (r + 0.04) - 0.025, y - 0.03, z + 0.3, x + s * (r + 0.04) + 0.025, y + 0.03, z + 0.36, 'ink:3')
+
+
+def ladle(mb, x, y, z, yaw=0):
+    mb.push((x, y, z), yaw)
+    mb.rod((0, 0, 0), (0.0, 0.0, 0.4), 0.012, 'wood:3', 4)
+    mb.cyl(0.045, 0.035, 'ink:4', seg=6, at=(0, 0, 0.4))
+    mb.pop()
+
+
+def fryer(mb, x, y, z):
+    mb.bbox(x - 0.32, y - 0.28, z, x + 0.32, y + 0.28, z + 0.36, 'ink:4', bevel=0.03, top='ink:5')
+    mb.bbox(x - 0.26, y - 0.2, z + 0.34, x + 0.26, y + 0.22, z + 0.37, 'lantern:3')  # oil
+    mb.bbox(x - 0.22, y - 0.18, z + 0.37, x + 0.22, y + 0.18, z + 0.46, 'ink:6', bevel=0.01)  # basket
+    mb.rod((x + 0.22, y, z + 0.44), (x + 0.5, y, z + 0.52), 0.016, 'wood:2', 4)  # basket handle
+
+
+def noodle_baskets(mb, x, y, z):
+    for k in range(3):
+        mb.cyl(0.1, 0.13, 'cream:5', seg=8, at=(x + k * 0.24, y, z), r2=0.12, bevel=0.01)
+        mb.rod((x + k * 0.24 + 0.1, y, z + 0.1), (x + k * 0.24 + 0.24, y, z + 0.22), 0.012, 'ink:5', 4)
+
+
+def drink_fridge(mb, glow, x, y, z, w=0.7, h=1.7, d=0.62, door_south=True):
+    """Fridge with a lit tinted door panel (south face). The inner light is one quad in the shared glow mesh."""
+    mb.bbox(x - w / 2, y - d / 2, z, x + w / 2, y + d / 2, z + h, 'cream:6', bevel=0.05, top='ink:5')
+    fy = y - d / 2 - 0.004
+    mb.bbox(x - w / 2 + 0.06, fy - 0.02, z + 0.12, x + w / 2 - 0.06, fy, z + h - 0.1, 'jade:6')  # door, tinted panel
+    for k in range(3):  # shelf lines with bottles seen through the door
+        zz = z + 0.35 + k * 0.45
+        mb.bbox(x - w / 2 + 0.08, fy - 0.025, zz, x + w / 2 - 0.08, fy - 0.02, zz + 0.02, 'cream:4')
+        for j in range(3):
+            mb.cyl(0.035, 0.2, ('terra:4', 'sag:4', 'lantern:4')[(j + k) % 3], seg=5, at=(x - 0.2 + j * 0.2, fy - 0.03, zz + 0.02))
+    mb.bbox(x + w / 2 - 0.1, fy - 0.04, z + 0.5, x + w / 2 - 0.07, fy - 0.02, z + 1.2, 'ink:4')  # handle
+    glow.quad((x - w / 2 + 0.1, fy - 0.035, z + 0.2), (x + w / 2 - 0.1, fy - 0.035, z + 0.2), (x + w / 2 - 0.1, fy - 0.035, z + h - 0.18), (x - w / 2 + 0.1, fy - 0.035, z + h - 0.18), 'lantern:6')
+
+
+def beer_tower(mb, x, y, z):
+    """Generic two-tap tower, plain colour handles, no marks."""
+    mb.cyl(0.1, 0.05, 'ink:4', seg=8, at=(x, y, z))
+    mb.cyl(0.045, 0.5, 'cream:7', seg=8, at=(x, y, z + 0.05), r2=0.05, bevel=0.01)
+    for s in (-1, 1):
+        mb.rod((x + s * 0.03, y, z + 0.46), (x + s * 0.12, y, z + 0.52), 0.02, 'ink:3', 4)
+        mb.cyl(0.02, 0.1, 'terra:4' if s < 0 else 'sag:4', seg=5, at=(x + s * 0.06, y, z + 0.5))
+    mb.cyl(0.14, 0.02, 'ink:5', seg=8, at=(x, y, z + 0.0), r2=0.14)
+
+
+def fruit_basket(mb, x, y, z):
+    mb.cyl(0.2, 0.12, 'wood:4', seg=9, at=(x, y, z), r2=0.24, bevel=0.015)
+    for k, (tone, r, dx, dy) in enumerate((('dusk1', 0.08, -0.07, 0.0), ('dusk1:4', 0.08, 0.08, 0.04), ('lantern:4', 0.075, 0.0, -0.08), ('sag:5', 0.07, 0.04, 0.09))):
+        mb.sphere(r, tone, at=(x + dx, y + dy, z + 0.14 + 0.02 * k), seg=5, rings=3)
+    mb.sphere(0.1, 'lantern:3', at=(x - 0.06, y - 0.06, z + 0.2), seg=6, rings=3, scale=(0.8, 0.8, 1.3))  # pineapple
+
+
+def sugarcane(mb, x, y, z):
+    for k in range(5):
+        a = (k - 2) * 0.05
+        mb.rod((x + a, y, z), (x + a * 3, y + 0.04 * (k % 2), z + 0.9), 0.03, 'sag:4' if k % 2 else 'sag:5', 5)
+    mb.bbox(x - 0.12, y - 0.1, z + 0.35, x + 0.12, y + 0.1, z + 0.4, 'wood:3')  # tie
+
+
+def blender(mb, x, y, z):
+    mb.cyl(0.1, 0.12, 'ink:4', seg=8, at=(x, y, z), r2=0.11, bevel=0.015)
+    mb.cyl(0.09, 0.3, 'jade:7', seg=8, at=(x, y, z + 0.12), r2=0.075, bevel=0.01)
+    mb.cyl(0.08, 0.03, 'ink:3', seg=8, at=(x, y, z + 0.42))
+
+
+def wine_rack(mb, x, y, z, yaw=90):
+    """Four unlabelled bottles lying in a small wooden rack."""
+    mb.push((x, y, z), yaw)
+    mb.bbox(-0.35, -0.12, 0.0, 0.35, 0.12, 0.04, 'wood:3', bevel=0.01)
+    mb.bbox(-0.35, -0.12, 0.0, -0.31, 0.12, 0.42, 'wood:3', bevel=0.01)
+    mb.bbox(0.31, -0.12, 0.0, 0.35, 0.12, 0.42, 'wood:3', bevel=0.01)
+    for k in range(4):
+        zz = 0.08 + (k // 2) * 0.17
+        xx = -0.22 + (k % 2) * 0.22 + (k // 2) * 0.11
+        mb.rod((xx, -0.12, zz + 0.05), (xx, 0.14, zz + 0.05), 0.045, 'sag:6' if k % 2 else 'red:6', 6)
+    mb.pop()
+
+
+def glass_rack(mb, x0, x1, y, z):
+    mb.bbox(x0, y - 0.15, z, x1, y + 0.15, z + 0.03, 'wood:3', bevel=0.008)
+    n = max(2, int((x1 - x0) / 0.16))
+    for k in range(n):
+        xx = x0 + 0.1 + k * (x1 - x0 - 0.2) / (n - 1)
+        mb.cyl(0.045, 0.1, 'cream:7', seg=6, at=(xx, y, z + 0.03), r2=0.06)

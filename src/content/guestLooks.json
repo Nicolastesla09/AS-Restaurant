@@ -41,7 +41,7 @@
   "son": {
    "skin": "skin_tan",
    "hair": {
-    "style": "sidepart",
+    "style": "curly_short",
     "color": "hair_black"
    },
    "top": {
@@ -80,8 +80,16 @@
     "trim": "jade:4",
     "ties": "jade:1"
    },
+   "hatFit": {
+    "scale": 1.08,
+    "lift": 0.015,
+    "cap_front": {
+     "scale": 1.24,
+     "lift": 0.035
+    }
+   },
    "altApron": "dusk2:1",
-   "note": "Stand-in for Son: jade (or navy-tone) waist apron, rolled sleeves, short hair, towel on the shoulder. Not a likeness."
+   "note": "Stand-in for Son: short curly hair (curly_short, v6 9), jade (or navy-tone) waist apron, rolled sleeves, towel on the shoulder. The hats are scaled and lifted by hatFit to sit on the curls. Not a likeness."
   }
  },
  "archetypes": {

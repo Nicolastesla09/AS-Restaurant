@@ -222,6 +222,7 @@
    "ponytail",
    "bun",
    "curly",
+   "curly_short",
    "topknot_short",
    "bald_gray"
   ],
@@ -267,6 +268,16 @@
    "selfiestick",
    "baguette",
    "bell",
+   "bottle",
+   "can",
+   "glass_wine",
+   "glass_beer",
+   "juice_cup",
+   "id_card",
+   "banhmi_wrapped",
+   "soup_bowl",
+   "ladle",
+   "basket",
    "hat_cook",
    "scarf_cook",
    "cap_front"
@@ -358,6 +369,34 @@
   "pour_coffee": {
    "frames": 60,
    "loop": false
+  },
+  "pat_shoulder": {
+   "frames": 24,
+   "loop": false
+  },
+  "cheers_cup": {
+   "frames": 30,
+   "loop": false
+  },
+  "hug": {
+   "frames": 40,
+   "loop": false
+  },
+  "cheek_kiss": {
+   "frames": 24,
+   "loop": false
+  },
+  "show_id": {
+   "frames": 20,
+   "loop": false
+  },
+  "ladle_soup": {
+   "frames": 48,
+   "loop": true
+  },
+  "fry_basket": {
+   "frames": 40,
+   "loop": true
   },
   "wave": {
    "frames": 40,

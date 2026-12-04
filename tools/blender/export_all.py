@@ -65,7 +65,7 @@ def write_json_data():
         if hint:
             entry['hint'] = hint
         # extras the app reads (v5 6.3): table area, waypoint links, camera pitch / fov / pivot
-        for key in ('area', 'links', 'pitch', 'fov', 'pivot'):
+        for key in ('area', 'links', 'pitch', 'fov', 'pivot', 'zone'):
             v = ob.get(key)
             if v is not None:
                 entry[key] = v if isinstance(v, str) else round(float(v), 3)

@@ -42,10 +42,11 @@ HEROES = {
         'note': 'Stand-in for Anh: Saigon-red bib apron to the knees, hair in a high bun, headscarf is a post hat (SM_prop_scarf_cook). Not a likeness.',
     },
     'son': {
-        **look('skin_tan', 'sidepart', 'hair_black', top('rolled', 'cream:6', 'cream:3', 'cream:4'), bottom('pants', 'ink:4'),
+        **look('skin_tan', 'curly_short', 'hair_black', top('rolled', 'cream:6', 'cream:3', 'cream:4'), bottom('pants', 'ink:4'),
                accs=[acc('towel', 'cream:5', 'jade:3')], scale=1.06),
         'apron': {'kind': 'son', 'main': 'jade:2', 'trim': 'jade:4', 'ties': 'jade:1'},
-        'altApron': 'dusk2:1', 'note': 'Stand-in for Son: jade (or navy-tone) waist apron, rolled sleeves, short hair, towel on the shoulder. Not a likeness.',
+        'hatFit': {'scale': 1.08, 'lift': 0.015, 'cap_front': {'scale': 1.24, 'lift': 0.035}},
+        'altApron': 'dusk2:1', 'note': 'Stand-in for Son: short curly hair (curly_short, v6 9), jade (or navy-tone) waist apron, rolled sleeves, towel on the shoulder. The hats are scaled and lifted by hatFit to sit on the curls. Not a likeness.',
     },
 }
 

@@ -188,6 +188,42 @@ def sign_shop(key, text, bg, fg, sub=None, sc=2):
     return img.resize(SIGN_RECTS[key][2:], Image.LANCZOS)
 
 
+MENU_JSON = ROOT / 'src' / 'content' / 'menu.json'
+
+
+def board_entries():
+    """[(column, nameVi, signature, price|None)] of the board items of src/content/menu.json (v6 2, 10.4); names of
+    menuData items come from menuData.ts (never typed here) unless menu.json overrides them. Alcohol never reaches the board."""
+    import re
+    ts = MENU_TS.read_text(encoding='utf-8')
+    data = json.loads(MENU_JSON.read_text(encoding='utf-8'))
+    col = {'banh_mi': 0, 'com': 1, 'bun_pho': 1, 'small': 1, 'coffee': 2, 'tea_juice': 2}
+    out = []
+    for it in data['items']:
+        if not it.get('board') or it.get('alcohol') or it['class'] not in col:
+            continue
+        vi, price = it.get('nameVi'), it.get('priceUsd')
+        m = re.search(r"id: '%s',(.*?)\n  \}," % re.escape(it['id']), ts, re.S)
+        if m:
+            vi = vi or re.search(r"nameVi: '([^']*)'", m.group(1)).group(1)
+            price = price if price is not None else float(re.search(r"price: ([0-9.]+)", m.group(1)).group(1))
+        if not vi:
+            raise SystemExit(f"no Vietnamese name for board item {it['id']}")
+        out.append((col[it['class']], vi, bool(it.get('signature')), price))
+    out.sort(key=lambda e: (e[0], not e[2]))  # stable: the signature items come first in their column
+    return out
+
+
+def draw_star(d, cx, cy, r, fill):
+    import math
+    pts = []
+    for k in range(10):
+        a = -math.pi / 2 + k * math.pi / 5
+        rr = r if k % 2 == 0 else r * 0.42
+        pts.append((cx + math.cos(a) * rr, cy + math.sin(a) * rr))
+    d.polygon(pts, fill=fill)
+
+
 def sign_menuboard(sc=2):
     w, h = SIGN_RECTS['menuboard'][2] * sc, SIGN_RECTS['menuboard'][3] * sc
     img = Image.new('RGB', (w, h), rgb('ink'))
@@ -195,15 +231,17 @@ def sign_menuboard(sc=2):
     d.rectangle([0, 0, w, 56 * sc], fill=rgb('red'))
     f = fit_font(d, 'THỰC ĐƠN · MENU', w - 30 * sc, 30 * sc)
     centered_text(d, (0, 0, w, 56 * sc), 'THỰC ĐƠN · MENU', f, rgb('cream'))
-    rows = ['Cơm niêu cháy giòn', 'Bánh mì thịt nướng', 'Bún thịt nướng', 'Gỏi cuốn', 'Chả giò', 'Cà phê sữa đá', 'Trà tắc mật ong']
-    y = 70 * sc
-    f = font(True, 23 * sc)
-    for i, t in enumerate(rows):
-        d.text((24 * sc, y), t, font=f, fill=rgb('cream') if i % 2 == 0 else rgb('lantern'))
-        d.ellipse([w - 40 * sc, y + 6 * sc, w - 24 * sc, y + 22 * sc], outline=rgb('jade', 5), width=2 * sc)
-        y += 38 * sc
-    f = fit_font(d, 'Mời quý khách chọn món', w - 40 * sc, 18 * sc, False)
-    centered_text(d, (0, h - 50 * sc, w, h - 8 * sc), 'Mời quý khách chọn món', f, rgb('cream', 5))
+    rows = sorted(board_entries(), key=lambda e: e[0])  # outdoor board: no prices, no alcohol, signature stars
+    y = 64 * sc
+    step = min(34 * sc, (h - 64 * sc - 56 * sc) // max(1, len(rows)))
+    for i, (_, vi, sig, _p) in enumerate(rows):
+        f = fit_font(d, vi, w - 76 * sc, 20 * sc)
+        d.text((22 * sc, y), vi, font=f, fill=rgb('cream') if i % 2 == 0 else rgb('lantern'))
+        if sig:
+            draw_star(d, w - 28 * sc, y + 13 * sc, 11 * sc, rgb('lantern'))
+        y += step
+    f = fit_font(d, '★ Món đặc trưng · House specials', w - 40 * sc, 15 * sc, False)
+    centered_text(d, (0, h - 48 * sc, w, h - 8 * sc), '★ Món đặc trưng · House specials', f, rgb('cream', 5))
     return img.resize(SIGN_RECTS['menuboard'][2:], Image.LANCZOS)
 
 
@@ -406,27 +444,36 @@ def draw_dish_doodle(d, i, cx, cy, sc):
 
 
 def sign_menu_indoor(sc=2):
-    """Indoor menu board: Night-ink chalkboard face, four dishes with doodles; names and prices come from menuData.ts."""
+    """Indoor menu board (v6 10.4): three columns (bánh mì, cơm and noodles, drinks), signature stars, size and extras line,
+    a small alcohol note (21+). Names and prices of menuData items come from menuData.ts; g- items from menu.json."""
     w, h = SIGN_RECTS['menu_indoor'][2] * sc, SIGN_RECTS['menu_indoor'][3] * sc
     img = Image.new('RGB', (w, h), rgb('ink', 2))
     d = ImageDraw.Draw(img)
     d.rectangle([6 * sc, 6 * sc, w - 6 * sc, h - 6 * sc], outline=rgb('cream', 5), width=2 * sc)
-    items = {i[0]: i for i in menu_items()}
-    cols = [items[k] for k in BOARD_SHORT if k in items]
-    f = fit_font(d, 'THỰC ĐƠN · MENU', 360 * sc, 26 * sc)
-    centered_text(d, (0, 10 * sc, w, 46 * sc), 'THỰC ĐƠN · MENU', f, rgb('lantern'))
-    cw = (w - 40 * sc) // len(cols)
-    for i, (did, vi, en, price) in enumerate(cols):
-        x0 = 20 * sc + i * cw
-        cx = x0 + cw // 2
-        draw_dish_doodle(d, i, cx, 112 * sc, sc * 0.9)
-        short = BOARD_SHORT[did]
-        f = fit_font(d, short, cw - 24 * sc, 34 * sc)
-        centered_text(d, (x0, 150 * sc, x0 + cw, 184 * sc), short, f, rgb('cream', 6))
-        f = fit_font(d, f'${price:.2f}', cw - 40 * sc, 30 * sc)
-        centered_text(d, (x0, 192 * sc, x0 + cw, 226 * sc), f'${price:.2f}', f, rgb('lantern'))
-        if i:
-            d.line([x0, 58 * sc, x0, h - 16 * sc], fill=rgb('cream', 3), width=1 * sc)
+    f = fit_font(d, 'THỰC ĐƠN · MENU', 360 * sc, 24 * sc)
+    centered_text(d, (0, 8 * sc, w, 40 * sc), 'THỰC ĐƠN · MENU', f, rgb('lantern'))
+    entries = board_entries()
+    heads = ['Bánh mì', 'Cơm · Phở · Bún', 'Cà phê · Trà · Nước ép']
+    cw = (w - 40 * sc) // 3
+    for c in range(3):
+        x0 = 20 * sc + c * cw
+        f = fit_font(d, heads[c], cw - 24 * sc, 22 * sc)
+        centered_text(d, (x0, 44 * sc, x0 + cw, 70 * sc), heads[c], f, rgb('jade', 5))
+        y = 76 * sc
+        for col, vi, sig, price in entries:
+            if col != c:
+                continue
+            txt = vi + (f'  ${price:.2f}' if price is not None else '')
+            f = fit_font(d, txt, cw - 56 * sc, 19 * sc)
+            d.text((x0 + 22 * sc, y), txt, font=f, fill=rgb('cream', 6))
+            if sig:
+                draw_star(d, x0 + 12 * sc, y + 11 * sc, 9 * sc, rgb('lantern'))
+            y += 26 * sc
+        if c:
+            d.line([x0, 44 * sc, x0, h - 40 * sc], fill=rgb('cream', 3), width=1 * sc)
+    foot = 'Ổ lớn +$2 · Thêm trứng +$1.5   |   ★ Món đặc trưng · House specials   |   Bia & rượu · Beer & wine (21+)'
+    f = fit_font(d, foot, w - 60 * sc, 16 * sc, False)
+    centered_text(d, (0, h - 36 * sc, w, h - 10 * sc), foot, f, rgb('cream', 5))
     return img.resize(SIGN_RECTS['menu_indoor'][2:], Image.LANCZOS)
 
 

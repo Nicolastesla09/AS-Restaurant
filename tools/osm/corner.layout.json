@@ -86,6 +86,13 @@
         "w": 1.6
       }
     },
+    "stations_v6": {
+      "_comment": "v6 10.1: bánh mì oven on a wall shelf east of the poster, soup pots and fryer on the prep island, drinks bar in the cashier zone (staff side).",
+      "oven": { "anchor": "banhmi_board", "dx": 2.15, "shelf": true, "shelf_z": 1.35 },
+      "soup": { "island": "west", "pots": 2 },
+      "fryer": { "island": "east" },
+      "bar": { "zone": "cashier", "fridge": { "x": 7.1, "y": 9.5, "w": 0.7 }, "tower": { "x": 5.6, "y": 9.75 }, "counter": { "x0": 4.8, "x1": 6.6, "y0": 9.35, "y1": 10.15 } }
+    },
     "staff_y": 14.2,
     "interior": {
       "_comment": "Front half of the deepened restaurant (v5 6.2). Kitchen line, prep island, back door and pickup window stay where they are.",
@@ -494,5 +501,11 @@
       "min": [14, -3.5],
       "max": [17.5, 12.5]
     }
-  ]
+  ],
+  "home": {
+    "_comment": "v6.1 2.3: Loan Anh and S\u01a1n's home for the closing walk: a small fictional casita just across Side Street, north-west of the lot. Invented, not from any map.",
+    "casita": { "min": [-66, 46], "max": [-57, 55], "h": 3.2, "porch": "south", "tone": "adobe:4" },
+    "spot": [-61.5, 44.4],
+    "path": [[-9.0, 17.9], [-9.0, 30.0], [-51.0, 30.0], [-51.0, 43.0], [-61.5, 43.0], [-61.5, 44.4]]
+  }
 }

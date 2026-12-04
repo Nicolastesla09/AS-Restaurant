@@ -441,7 +441,22 @@
    "facing": [
     -0.0,
     -1.0
-   ]
+   ],
+   "zone": "kitchen"
+  },
+  "SPOT_bar": {
+   "pos": [
+    5.7,
+    0.12,
+    -8.8
+   ],
+   "rotY": -3.14159,
+   "facing": [
+    -0.0,
+    -1.0
+   ],
+   "hint": "drinks bar in the cashier zone, staff side: fridge, beer tower, juice and wine",
+   "zone": "front"
   },
   "SPOT_bell": {
    "pos": [
@@ -491,7 +506,8 @@
     -0.0,
     -1.0
    ],
-   "hint": "abstract sim slot alias of SPOT_banhmi_board"
+   "hint": "abstract sim slot alias of SPOT_banhmi_board",
+   "zone": "kitchen"
   },
   "SPOT_burner": {
    "pos": [
@@ -504,7 +520,8 @@
     -0.0,
     -1.0
    ],
-   "hint": "abstract sim slot for the burner pair"
+   "hint": "abstract sim slot for the burner pair",
+   "zone": "kitchen"
   },
   "SPOT_burner_1": {
    "pos": [
@@ -516,7 +533,8 @@
    "facing": [
     -0.0,
     -1.0
-   ]
+   ],
+   "zone": "kitchen"
   },
   "SPOT_burner_2": {
    "pos": [
@@ -528,7 +546,8 @@
    "facing": [
     -0.0,
     -1.0
-   ]
+   ],
+   "zone": "kitchen"
   },
   "SPOT_cam_floor": {
    "pos": [
@@ -657,7 +676,8 @@
     -0.0,
     -1.0
    ],
-   "hint": "guest side of the cashier counter, queue head"
+   "hint": "guest side of the cashier counter, queue head",
+   "zone": "front"
   },
   "SPOT_counter_staff": {
    "pos": [
@@ -670,7 +690,8 @@
     -0.0,
     1.0
    ],
-   "hint": "staff side of the indoor cashier counter; front post home slot"
+   "hint": "staff side of the indoor cashier counter; front post home slot",
+   "zone": "front"
   },
   "SPOT_dining": {
    "pos": [
@@ -707,7 +728,22 @@
    "facing": [
     -0.0,
     -1.0
-   ]
+   ],
+   "zone": "kitchen"
+  },
+  "SPOT_fryer": {
+   "pos": [
+    -4.8,
+    0.12,
+    -12.7
+   ],
+   "rotY": -0.0,
+   "facing": [
+    -0.0,
+    1.0
+   ],
+   "hint": "fryer on the prep island",
+   "zone": "kitchen"
   },
   "SPOT_grill": {
    "pos": [
@@ -719,7 +755,8 @@
    "facing": [
     -0.0,
     -1.0
-   ]
+   ],
+   "zone": "kitchen"
   },
   "SPOT_handoff": {
    "pos": [
@@ -733,6 +770,20 @@
     -1.0
    ],
    "hint": "rotation meeting point by the kitchen gate"
+  },
+  "SPOT_home": {
+   "pos": [
+    -61.5,
+    0.1,
+    -44.4
+   ],
+   "rotY": -0.0,
+   "facing": [
+    -0.0,
+    1.0
+   ],
+   "hint": "home porch",
+   "zone": "street"
   },
   "SPOT_host": {
    "pos": [
@@ -899,6 +950,20 @@
    ],
    "hint": "car stops here, speaker post to the west"
   },
+  "SPOT_oven": {
+   "pos": [
+    0.95,
+    0.12,
+    -14.2
+   ],
+   "rotY": -3.14159,
+   "facing": [
+    -0.0,
+    -1.0
+   ],
+   "hint": "toaster oven on the wall shelf; staff stand here to toast",
+   "zone": "kitchen"
+  },
   "SPOT_pack": {
    "pos": [
     6.4,
@@ -909,7 +974,8 @@
    "facing": [
     -0.0,
     -1.0
-   ]
+   ],
+   "zone": "kitchen"
   },
   "SPOT_parking_1": {
    "pos": [
@@ -1057,7 +1123,8 @@
    "facing": [
     -0.0,
     -1.0
-   ]
+   ],
+   "zone": "kitchen"
   },
   "SPOT_roof_centre": {
    "pos": [
@@ -1110,6 +1177,20 @@
     -1.0
    ],
    "hint": "flip sign \u0110\u00f3ng c\u1eeda / M\u1edf c\u1eeda"
+  },
+  "SPOT_soup": {
+   "pos": [
+    -7.8,
+    0.12,
+    -12.7
+   ],
+   "rotY": -0.0,
+   "facing": [
+    -0.0,
+    1.0
+   ],
+   "hint": "stockpots on the prep island",
+   "zone": "kitchen"
   },
   "SPOT_spawn_walk_E": {
    "pos": [
@@ -1172,7 +1253,8 @@
     -0.0,
     -1.0
    ],
-   "hint": "Anh home slot used by src/sim"
+   "hint": "Anh home slot used by src/sim",
+   "zone": "kitchen"
   },
   "SPOT_table_1": {
    "pos": [
@@ -1355,7 +1437,8 @@
     -1.0
    ],
    "hint": "walking waypoint, see links",
-   "links": "SPOT_way_kitchen_w"
+   "links": "SPOT_way_kitchen_w",
+   "zone": "kitchen"
   },
   "SPOT_way_cashier": {
    "pos": [
@@ -1369,7 +1452,8 @@
     -1.0
    ],
    "hint": "walking waypoint, see links",
-   "links": "SPOT_way_kitchen_e"
+   "links": "SPOT_way_kitchen_e",
+   "zone": "front"
   },
   "SPOT_way_door_in": {
    "pos": [
@@ -1383,7 +1467,8 @@
     -1.0
    ],
    "hint": "walking waypoint, see links",
-   "links": "SPOT_way_door_out,SPOT_way_floor_c,SPOT_way_floor_n"
+   "links": "SPOT_way_door_out,SPOT_way_floor_c,SPOT_way_floor_n",
+   "zone": "floor"
   },
   "SPOT_way_door_out": {
    "pos": [
@@ -1397,7 +1482,8 @@
     -1.0
    ],
    "hint": "walking waypoint, see links",
-   "links": "SPOT_way_door_in"
+   "links": "SPOT_way_door_in",
+   "zone": "street"
   },
   "SPOT_way_floor_c": {
    "pos": [
@@ -1411,7 +1497,8 @@
     -1.0
    ],
    "hint": "walking waypoint, see links",
-   "links": "SPOT_way_door_in,SPOT_way_floor_n,SPOT_way_floor_w"
+   "links": "SPOT_way_door_in,SPOT_way_floor_n,SPOT_way_floor_w",
+   "zone": "floor"
   },
   "SPOT_way_floor_n": {
    "pos": [
@@ -1425,7 +1512,8 @@
     -1.0
    ],
    "hint": "walking waypoint, see links",
-   "links": "SPOT_way_door_in,SPOT_way_floor_c,SPOT_way_gate"
+   "links": "SPOT_way_door_in,SPOT_way_floor_c,SPOT_way_gate",
+   "zone": "floor"
   },
   "SPOT_way_floor_w": {
    "pos": [
@@ -1439,7 +1527,8 @@
     -1.0
    ],
    "hint": "walking waypoint, see links",
-   "links": "SPOT_way_floor_c"
+   "links": "SPOT_way_floor_c",
+   "zone": "floor"
   },
   "SPOT_way_gate": {
    "pos": [
@@ -1453,7 +1542,8 @@
     -1.0
    ],
    "hint": "walking waypoint, see links",
-   "links": "SPOT_way_floor_n,SPOT_way_handoff,SPOT_way_kitchen_e"
+   "links": "SPOT_way_floor_n,SPOT_way_handoff,SPOT_way_kitchen_e",
+   "zone": "kitchen"
   },
   "SPOT_way_handoff": {
    "pos": [
@@ -1467,7 +1557,8 @@
     -1.0
    ],
    "hint": "walking waypoint, see links",
-   "links": "SPOT_way_gate"
+   "links": "SPOT_way_gate",
+   "zone": "kitchen"
   },
   "SPOT_way_kitchen_e": {
    "pos": [
@@ -1481,7 +1572,8 @@
     -1.0
    ],
    "hint": "walking waypoint, see links",
-   "links": "SPOT_way_cashier,SPOT_way_gate,SPOT_way_kitchen_w"
+   "links": "SPOT_way_cashier,SPOT_way_gate,SPOT_way_kitchen_w",
+   "zone": "kitchen"
   },
   "SPOT_way_kitchen_w": {
    "pos": [
@@ -1495,7 +1587,8 @@
     -1.0
    ],
    "hint": "walking waypoint, see links",
-   "links": "SPOT_way_back,SPOT_way_kitchen_e"
+   "links": "SPOT_way_back,SPOT_way_kitchen_e",
+   "zone": "kitchen"
   },
   "SPOT_window": {
    "pos": [
@@ -1508,7 +1601,8 @@
     1.0,
     0.0
    ],
-   "hint": "Son hands bags through the east window"
+   "hint": "Son hands bags through the east window",
+   "zone": "front"
   },
   "SPOT_window_car": {
    "pos": [

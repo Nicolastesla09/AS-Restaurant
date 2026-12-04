@@ -69,6 +69,8 @@ def ctx_from_layout(layout):
         {'at': (sc, se + 1.5), 'dir': 'NS', 'len': 3.0, 'bars': int(sw_ / 1.2)},
         {'at': (sc, mc - mw / 2 - sw - 1.5), 'dir': 'NS', 'len': 3.0, 'bars': int(sw_ / 1.2)},
     ]
+    if 'home' in layout:  # v6.1 2.3: the painted crosswalk where the walk-home path crosses Side Street (y of the path's second point)
+        cw.append({'at': (sc, layout['home']['path'][1][1]), 'dir': 'NS', 'len': 3.0, 'bars': int(sw_ / 1.2)})
     # the main-street crosswalk bars sit in the sidewalk strip next to the junction: keep them on the road only
     street_paths = {
         'PATH_street_E': [(main['span'][0], mc - lane_off_main, 0.12), (main['span'][1], mc - lane_off_main, 0.12)],
@@ -184,6 +186,8 @@ def make_kit(layout, ctx):
         NB.shop(kit, nb)
     for fb in ctx['far_buildings']:
         NB.far_building(kit, fb)
+    if 'home' in layout:
+        NB.home(kit, layout['home'], PL.plant)
     NB.backdrop(kit, ctx['backdrop'])
     for k, (name, pts) in enumerate(ctx['street_paths'].items()):
         kit.path(name, pts)

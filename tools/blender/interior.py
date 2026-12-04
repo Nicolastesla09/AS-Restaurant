@@ -10,6 +10,8 @@ import props as PR
 from textures import menu_items, sign_uv_rect
 
 ZB = {'zone': 'building'}
+# v6 10.2: the walk zone of every waypoint (tap to move clamps to these)
+WAY_ZONE = {'kitchen_w': 'kitchen', 'kitchen_e': 'kitchen', 'gate': 'kitchen', 'handoff': 'kitchen', 'back': 'kitchen', 'cashier': 'front', 'door_in': 'floor', 'floor_n': 'floor', 'floor_c': 'floor', 'floor_w': 'floor', 'door_out': 'street'}
 COUNTER_H = 1.05
 
 
@@ -117,6 +119,25 @@ def build(kit, L):
         cnt.bbox(3.22 + k * 0.2, 6.53, ctop + 0.2 - (k % 2) * 0.04, 3.34 + k * 0.2, 6.57, ctop + 0.48, 'cream:5' if k else 'lantern:5')
     kit.spot('SPOT_ticket_001', (3.7, 6.3, ctop + 0.02), face=180, hint='first ticket rests on the counter by the rail')
 
+    # ------------------------------------------------------------------ v6 drinks bar (cashier zone, staff side; v6 10.1, 10.3)
+    bv = L['stations_v6']['bar']
+    bc = bv['counter']
+    btop = FZ + 1.0
+    cnt.bbox(bc['x0'], bc['y0'], FZ, bc['x1'], bc['y1'], btop - 0.05, 'jade:3')
+    _strips(cnt, bc['x0'] + 0.04, bc['x1'] - 0.04, bc['y0'] - 0.004, FZ + 0.15, btop - 0.08)
+    cnt.bbox(bc['x0'] - 0.04, bc['y0'] - 0.06, btop - 0.06, bc['x1'] + 0.04, bc['y1'] + 0.04, btop, 'cream:5', bevel=0.02)
+    col.bbox(bc['x0'], bc['y0'], 0.0, bc['x1'], bc['y1'], btop, 'cream')
+    PR.drink_fridge(cnt, glow, bv['fridge']['x'], bv['fridge']['y'], FZ, bv['fridge']['w'])
+    col.bbox(bv['fridge']['x'] - bv['fridge']['w'] / 2, bv['fridge']['y'] - 0.31, 0.0, bv['fridge']['x'] + bv['fridge']['w'] / 2, bv['fridge']['y'] + 0.31, 1.9, 'cream')
+    tx_, ty_ = bv['tower']['x'], bv['tower']['y']
+    PR.beer_tower(cnt, tx_, ty_, btop)
+    PR.blender(cnt, bc['x0'] + 0.3, ty_ + 0.05, btop)
+    PR.fruit_basket(cnt, bc['x0'] + 0.62, ty_ + 0.2, btop)
+    PR.sugarcane(decor, bc['x1'] - 0.2, bc['y1'] - 0.2, btop)
+    PR.glass_rack(decor, tx_ + 0.3, bc['x1'] - 0.25, bc['y0'] + 0.25, btop)
+    PR.wine_rack(decor, 5.9, bc['y1'] - 0.02, btop + 0.0, 0)
+    kit.spot('SPOT_bar', ((bc['x0'] + bc['x1']) / 2, bc['y0'] - 0.55, FZ), face=0, zone='front', hint='drinks bar in the cashier zone, staff side: fridge, beer tower, juice and wine')
+
     # ------------------------------------------------------------------ indoor menu board (hangs over the cashier, faces south)
     mbd = I['menu_board']
     by = mbd['y']
@@ -184,7 +205,7 @@ def build(kit, L):
         nbrs[b].append(a)
     for k, (x, y) in wp.items():
         z = 0.09 if k == 'door_out' else FZ
-        kit.spot(f'SPOT_way_{k}', (x, y, z), face=0, links=','.join(f'SPOT_way_{n}' for n in sorted(nbrs[k])), hint='walking waypoint, see links')
+        kit.spot(f'SPOT_way_{k}', (x, y, z), face=0, links=','.join(f'SPOT_way_{n}' for n in sorted(nbrs[k])), hint='walking waypoint, see links', zone=WAY_ZONE[k])
     hx_, hy_ = wp['handoff']
     kit.spot('SPOT_handoff', (hx_, hy_, FZ), face=0, hint='rotation meeting point by the kitchen gate')
     kit.path('PATH_cashier_queue', [(x, y, FZ) for x, y in I['queue']])

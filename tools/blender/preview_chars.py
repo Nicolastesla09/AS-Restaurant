@@ -274,8 +274,8 @@ def game_view(base, objs, out, samples):
 
 
 CLIP_PROPS = {'walk_carry_tray': [('tray', 'R')], 'flip_grill': [('spatula', 'R')], 'pack_bag': [('bag', 'R')], 'hand_off': [('bag', 'R')], 'pour_coffee': [('cup', 'R')], 'eat_chopsticks': [('bowl', 'L'), ('chopsticks', 'R')],
-              'eat_hand': [('baguette', 'R')], 'drink': [('cup', 'R')], 'check_phone': [('phone', 'R')], 'wipe_table': [('rag', 'R')], 'ring_bell': [('bell', 'R')], 'stir': [('spatula', 'R')], 'drive_idle': []}
-MID = {'lift_lid': 21, 'hand_off': 25, 'ring_bell': 9, 'bow': 25, 'nod': 9, 'high_five': 17, 'wipe_brow': 18, 'take_payment': 14, 'pour_coffee': 36, 'sit': 20, 'walk': 7, 'walk_carry_tray': 7, 'leave_happy': 7, 'leave_annoyed': 7}
+              'eat_hand': [('baguette', 'R')], 'drink': [('cup', 'R')], 'check_phone': [('phone', 'R')], 'wipe_table': [('rag', 'R')], 'ring_bell': [('bell', 'R')], 'stir': [('spatula', 'R')], 'cheers_cup': [('glass_beer', 'R')], 'show_id': [('id_card', 'R')], 'ladle_soup': [('ladle', 'R')], 'fry_basket': [('basket', 'R')], 'drive_idle': []}
+MID = {'lift_lid': 21, 'hand_off': 25, 'ring_bell': 9, 'bow': 25, 'nod': 9, 'high_five': 17, 'wipe_brow': 18, 'take_payment': 14, 'pour_coffee': 36, 'pat_shoulder': 12, 'cheers_cup': 14, 'hug': 18, 'cheek_kiss': 12, 'show_id': 10, 'sit': 20, 'walk': 7, 'walk_carry_tray': 7, 'leave_happy': 7, 'leave_annoyed': 7}
 
 
 def clips_sheet(base, objs, out, samples, name='anh'):
@@ -300,6 +300,59 @@ def clips_sheet(base, objs, out, samples, name='anh'):
     render(Path(out) / f'clips_{name}.png')
 
 
+def fit_hat(arm2, objs, kind, fit):
+    """A post hat on the head at rest, with the look's hatFit (scale about the hat base centre, then lift) like character.ts."""
+    o = dup(objs[f'SM_prop_{kind}'])
+    o.parent = arm2
+    bb = [V(c) for c in o.bound_box]
+    base = V(((min(v.x for v in bb) + max(v.x for v in bb)) / 2, (min(v.y for v in bb) + max(v.y for v in bb)) / 2, min(v.z for v in bb)))
+    own = fit.get(kind) if fit else None
+    s_, lift = (own['scale'], own['lift']) if own else ((fit['scale'], fit['lift']) if fit else (1.0, 0.0))
+    o.matrix_parent_inverse = Matrix.Translation(base + V((0, 0, lift))) @ Matrix.Scale(s_, 4) @ Matrix.Translation(-base)
+    return o
+
+
+def son_views(base, objs, out, samples, zoom='close'):
+    """Son (curly_short) front / 3/4 / back, bare, with the cook toque and with the front cap (v6 9 checks).
+    zoom 'close' is follow-camera distance (perspective-free ortho close-up), 'overview' the default overview pitch."""
+    look = LOOKS['heroes']['son']
+    fit = look.get('hatFit')
+    variants = [('bare', None), ('toque', 'hat_cook'), ('cap', 'cap_front')]
+    views = [('front', 0), ('three_quarter', 35), ('back', 180)]
+    close = zoom == 'close'
+    sp = 0.9 if close else 1.3
+    row = 0.7 if close else 2.0
+    for vi, (_, hat) in enumerate(variants):
+        for wi, (_, yaw) in enumerate(views):
+            arm2, _ = spawn(base, objs, look, (wi * sp, -vi * row, 0), yaw, clip='idle', frame=0, face='smile', hero=True)
+            if hat:
+                fit_hat(arm2, objs, hat, fit)
+    ground(-1.5, 4 * sp, -6.5, 1.4)
+    hide_originals(base, objs)
+    w, h = 1500, 1000
+    setup_scene(w, h, samples)
+    if close:
+        camera((sp, -row, 1.0), 1.2, w / h, 10)
+    else:
+        camera((sp, -2.0, 0.6), 2.4, w / h, 50)
+    render(Path(out) / f'son_hair_{zoom}.png')
+
+
+def pair_views(base, objs, out, samples, which='hug'):
+    """The closing pair (v6.1 2.2): Loan Anh and Son 0.55 m apart facing each other, `hug` mid-pose (both) or `cheek_kiss`
+    mid-pose (Son leans in, Anh idles), seen from the side at follow distance (one scene frame serves every character)."""
+    anh, son = LOOKS['heroes']['anh'], LOOKS['heroes']['son']
+    frame = 18 if which == 'hug' else 12
+    spawn(base, objs, anh, (-0.275, 0, 0), 90, clip=which if which == 'hug' else 'idle', frame=frame, face='smile', hero=True)
+    spawn(base, objs, son, (0.275, 0, 0), 270, clip=which, frame=frame, face='smile', hero=True)
+    ground(-1.5, 1.5, -1.5, 1.0)
+    hide_originals(base, objs)
+    w, h = 1500, 1000
+    setup_scene(w, h, samples)
+    camera((0, 0, 0.75), 1.1, w / h, 12)
+    render(Path(out) / f'pair_{which}.png')
+
+
 def main(argv):
     out = argv[1]
     what = argv[argv.index('--what') + 1].split(',') if '--what' in argv else ['lineup', 'game', 'clips']
@@ -318,6 +371,10 @@ def main(argv):
             turntable(base, objs, out, samples)
         elif w == 'game':
             game_view(base, objs, out, samples)
+        elif w.startswith('pair'):
+            pair_views(base, objs, out, samples, w.split(':')[1] if ':' in w else 'hug')
+        elif w.startswith('son'):
+            son_views(base, objs, out, samples, w.split(':')[1] if ':' in w else 'close')
         elif w.startswith('clips'):
             clips_sheet(base, objs, out, samples, w.split(':')[1] if ':' in w else 'anh')
 

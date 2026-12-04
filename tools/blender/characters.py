@@ -7,6 +7,7 @@ skinned to the one shared armature with procedural, position-based weights (smoo
 hips, knees and the neck; no auto-weights, so results are deterministic).
 """
 import math
+import random
 import sys
 from pathlib import Path
 
@@ -354,6 +355,33 @@ def hair_part(mb, style):
     elif style == 'curly':  # big soft curls
         for (x, y, z, r) in ((0, 0.0, 1.17, 0.19), (-0.15, 0.0, 1.09, 0.13), (0.15, 0.0, 1.09, 0.13), (0, 0.13, 1.02, 0.16), (-0.12, 0.12, 0.93, 0.1), (0.12, 0.12, 0.93, 0.1), (-0.09, -0.15, 1.16, 0.09), (0.09, -0.15, 1.16, 0.09)):
             blob(mb, (x, y, z), r, r, r * 0.95, B if (x + y) % 0.2 > 0.1 else Lt, 6, 3)
+    elif style == 'curly_short':  # Son: short, dense, tight-ish curls over a tapered cap (v6 9); fixed seed, identical every export
+        build_head(mb, B, 0.014, skip=lambda c: c.z < 1.0 or (c.y < -0.06 and c.z < 1.07) or (abs(c.x) > 0.2 and c.z < 1.04), zmin=0.95, caps=(False, True))
+        rng = random.Random(1994)
+        golden = math.pi * (3.0 - math.sqrt(5.0))
+        cands = []
+        n = 150
+        for i in range(n):
+            zz = 1.0 - 2.0 * (i + 0.5) / n
+            rr = math.sqrt(max(0.0, 1.0 - zz * zz))
+            th = golden * i
+            cands.append((math.cos(th) * rr, math.sin(th) * rr, zz))
+        pattern = (B, Lt, B, D, Lt, B, Lt, D)
+        placed = 0
+        for (ux, uy, uz) in cands:
+            c = V((ux * 0.285, uy * 0.262, 0.99 + uz * 0.255))  # on the cap surface, ellipsoid about the head centre
+            if c.z < 1.06 or (c.y < -0.10 and c.z < 1.10):
+                continue
+            if placed >= 31:
+                break
+            r = rng.uniform(0.032, 0.048)
+            out = rng.uniform(0.004, 0.02)
+            d = V((ux, uy, uz)).normalized()
+            blob(mb, (c.x + d.x * out, c.y + d.y * out, c.z + d.z * out), r, r, r * 0.9, pattern[placed % len(pattern)], 5, 3)
+            placed += 1
+        for k, fx in enumerate((-0.15, -0.075, 0.0, 0.075, 0.15)):  # fringe along the front hairline, a little forward
+            r = rng.uniform(0.034, 0.044)
+            blob(mb, (fx, -0.225 - 0.02, 1.105 + (0.012 if k % 2 else 0.0)), r, r, r * 0.9, pattern[(k * 3) % len(pattern)], 5, 3)
     elif style == 'topknot_short':  # dad-cut with a small upsweep
         build_head(mb, B, 0.016, skip=lambda c: c.z < 1.0 or (c.y < -0.06 and c.z < 1.07), zmin=0.95, caps=(False, True))
     elif style == 'bald_gray':  # thin grey rim of hair at the sides and back (grandparents)
@@ -363,7 +391,7 @@ def hair_part(mb, style):
     return mb
 
 
-HAIR_STYLES = ['crop', 'sidepart', 'buzz', 'bob', 'long', 'ponytail', 'bun', 'curly', 'topknot_short', 'bald_gray']
+HAIR_STYLES = ['crop', 'sidepart', 'buzz', 'bob', 'long', 'ponytail', 'bun', 'curly', 'curly_short', 'topknot_short', 'bald_gray']
 
 
 # ----------------------------------------------------------------------------- tops, bottoms
@@ -619,6 +647,43 @@ def prop_part(mb, name):
         mb.rod((-0.1, 0, 0), (0.1, 0, 0.0), 0.04, 'adobe:2', 6)
     elif name == 'bell':
         mb.cyl(0.05, 0.04, 'lantern:3', seg=8, at=(0, 0, 0.0), r2=0.025, bevel=0.01)
+    elif name == 'bottle':
+        mb.cyl(0.032, 0.17, 'jade:3', seg=8, at=(0, 0, -0.04), r2=0.034, bevel=0.006)
+        mb.cyl(0.014, 0.08, 'jade:3', seg=6, at=(0, 0, 0.085), r2=0.02)
+        mb.cyl(0.017, 0.016, 'lantern:3', seg=6, at=(0, 0, 0.135))
+    elif name == 'can':
+        mb.cyl(0.033, 0.12, 'cream:6', seg=8, at=(0, 0, -0.03), r2=0.033, bevel=0.004)
+        mb.cyl(0.034, 0.03, 'red:4', seg=8, at=(0, 0, -0.03))
+    elif name == 'glass_wine':
+        mb.cyl(0.035, 0.07, 'cream:7', seg=8, at=(0, 0, 0.03), r2=0.045, bevel=0.004)
+        mb.cyl(0.035, 0.03, 'red:3', seg=8, at=(0, 0, 0.02))
+        mb.rod((0, 0, -0.1), (0, 0, -0.005), 0.006, 'cream:6', 4)
+        mb.cyl(0.04, 0.008, 'cream:6', seg=8, at=(0, 0, -0.1))
+    elif name == 'glass_beer':
+        mb.cyl(0.04, 0.13, 'cream:7', seg=8, at=(0, 0, -0.05), r2=0.05, bevel=0.006)
+        mb.cyl(0.042, 0.1, 'lantern:3', seg=8, at=(0, 0, -0.065), r2=0.048)
+        mb.cyl(0.05, 0.02, 'cream:5', seg=8, at=(0, 0, 0.0))
+        mb.rod((0.05, 0, -0.08), (0.075, 0, -0.03), 0.009, 'cream:6', 4)
+    elif name == 'juice_cup':
+        mb.cyl(0.04, 0.12, 'cream:7', seg=8, at=(0, 0, -0.06), r2=0.046, bevel=0.008)
+        mb.cyl(0.04, 0.09, 'adobe:3', seg=8, at=(0, 0, -0.075), r2=0.045)
+        mb.rod((0.012, 0, 0.0), (0.03, 0, 0.12), 0.007, 'jade:4', 4)
+    elif name == 'id_card':
+        mb.bbox(-0.05, -0.004, -0.03, 0.05, 0.004, 0.03, 'cream:6', bevel=0.004, top='cream:6')
+        mb.bbox(-0.04, -0.006, -0.02, -0.01, -0.004, 0.015, 'ink:5')
+        mb.bbox(0.0, -0.006, -0.005, 0.04, -0.004, 0.0, 'ink:5')
+    elif name == 'banhmi_wrapped':
+        mb.rod((-0.11, 0, 0), (0.11, 0, 0.0), 0.042, 'adobe:2', 6)
+        mb.bbox(-0.05, -0.048, -0.046, 0.05, 0.048, 0.046, 'cream:4', bevel=0.008)
+    elif name == 'soup_bowl':
+        mb.cyl(0.07, 0.08, 'cream:5', seg=8, at=(0, 0, -0.04), r2=0.105, bevel=0.008)
+        mb.cyl(0.098, 0.014, 'lantern:3', seg=8, at=(0, 0, 0.032))
+    elif name == 'ladle':
+        mb.rod((0, 0, -0.14), (0, 0, 0.12), 0.011, 'ink:5', 5)
+        mb.cyl(0.04, 0.035, 'ink:6', seg=8, at=(0, 0, 0.14), r2=0.05, bevel=0.006)
+    elif name == 'basket':
+        mb.bbox(-0.09, -0.07, -0.05, 0.09, 0.07, 0.03, 'ink:6', bevel=0.006)
+        mb.rod((0, 0, -0.1), (0, 0, 0.0), 0.011, 'wood:3', 4)
     elif name == 'leash':
         mb.rod((0, 0, 0.0), (0.0, -0.1, -0.12), 0.006, 'ink:4', 4)
     elif name == 'hat_cook':  # Son: cream low toque (head-space, origin at the armature origin)
@@ -638,5 +703,5 @@ def prop_part(mb, name):
     return mb
 
 
-PROP_NAMES = ['tray', 'bag', 'cup', 'bowl', 'chopsticks', 'phone', 'spatula', 'rag', 'selfiestick', 'baguette', 'bell', 'hat_cook', 'scarf_cook', 'cap_front']
+PROP_NAMES = ['tray', 'bag', 'cup', 'bowl', 'chopsticks', 'phone', 'spatula', 'rag', 'selfiestick', 'baguette', 'bell', 'bottle', 'can', 'glass_wine', 'glass_beer', 'juice_cup', 'id_card', 'banhmi_wrapped', 'soup_bowl', 'ladle', 'basket', 'hat_cook', 'scarf_cook', 'cap_front']
 HAT_NAMES = ('hat_cook', 'scarf_cook', 'cap_front')

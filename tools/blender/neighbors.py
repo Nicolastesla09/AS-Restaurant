@@ -91,3 +91,53 @@ def backdrop(kit, bd):
         x = -80 + k * 11.5
         hgt = 3.0 + (k * 7 % 5) * 1.1
         mb.bbox(x, 56.5, 0.0, x + 8.5, 60.0, hgt, 'dusk2:6' if k % 2 else 'dusk2:5', bevel=0.05)
+
+
+def home(kit, hm, plant_fn=None):
+    """v6.1 2.3: the casita Loan Anh and Son walk home to (fictional, invented, not from any map). SM_home is one merged static
+    (zone far, <= 1500 tris: walls, flat roof with parapet, a porch with two chairs, a palo verde and a mailbox); the porch light
+    is the separate glow node SM_glow_home (off until the closing beat) and SPOT_home marks the porch. Returns nothing."""
+    cz = hm['casita']
+    x0, y0 = cz['min']
+    x1, y1 = cz['max']
+    h = cz['h']
+    tone = cz.get('tone', 'adobe:4')
+    gz = 0.10  # west of the side street the ground slab is at 0.10
+    mb = kit.mb('SM_home', ao=True, extras={'zone': 'far'})
+    gl = kit.mb('SM_glow_home', mat='glow', extras={'zone': 'far'})
+    cx = (x0 + x1) / 2
+    mb.push((0, 0, gz))
+    mb.extrude([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], 0.0, h, tone, top='adobe:2')
+    # flat roof with a parapet and a dark roof cap
+    for (a, b, c, d) in ((x0, y0, x1, y0), (x1, y0, x1, y1), (x1, y1, x0, y1), (x0, y1, x0, y0)):
+        ln = math.dist((a, b), (c, d))
+        ang = math.degrees(math.atan2(d - b, c - a))
+        mb.push((a, b, h), yaw=ang)
+        mb.bbox(-0.1, -0.12, 0.0, ln + 0.1, 0.12, 0.35, tone, bevel=0.03, top='terra:3')
+        mb.pop()
+    # south face: door, two windows with sills (jade glass, no interior)
+    mb.bbox(cx - 0.55, y0 - 0.06, 0.0, cx + 0.55, y0 + 0.02, 2.2, 'terra:2', bevel=0.02)
+    for sx in (-2.6, 2.6):
+        mb.bbox(cx + sx - 0.7, y0 - 0.06, 1.0, cx + sx + 0.7, y0 + 0.02, 2.1, 'jade:6', bevel=0.02)
+        mb.bbox(cx + sx - 0.85, y0 - 0.2, 0.9, cx + sx + 0.85, y0 - 0.02, 1.0, 'wood:3')
+    # porch: a low slab, two posts with a shade beam, two chairs and a small table
+    mb.slab(cx - 2.3, y0 - 2.6, cx + 2.3, y0, 0.0, 0.12, 'adobe:6')
+    for px in (cx - 2.1, cx + 2.1):
+        mb.bbox(px - 0.09, y0 - 2.5, 0.12, px + 0.09, y0 - 2.32, 2.7, 'wood:3')
+    mb.bbox(cx - 2.4, y0 - 2.55, 2.7, cx + 2.4, y0 - 0.1, 2.85, 'wood:2', bevel=0.02)
+    for sx in (-1.1, 1.1):
+        mb.bbox(cx + sx - 0.28, y0 - 1.5, 0.12, cx + sx + 0.28, y0 - 0.95, 0.5, 'jade:3', bevel=0.03)
+        mb.bbox(cx + sx - 0.28, y0 - 1.0, 0.5, cx + sx + 0.28, y0 - 0.95, 0.95, 'jade:3', bevel=0.02)
+    mb.cyl(0.26, 0.4, 'wood:3', seg=6, at=(cx, y0 - 1.2, 0.12))
+    # mailbox by the path
+    mb.rod((cx + 2.9, y0 - 3.2, 0.0), (cx + 2.9, y0 - 3.2, 1.0), 0.04, 'wood:2', 4)
+    mb.bbox(cx + 2.7, y0 - 3.4, 1.0, cx + 3.1, y0 - 3.0, 1.25, 'red:3', bevel=0.03)
+    mb.pop()
+    if plant_fn:
+        plant_fn(mb, 'palo_verde', x1 + 1.6, y0 + 1.0, gz, 20.0, 0.9)
+    # porch light: a small warm quad on the wall beside the door (separate glow node, hidden by default)
+    lx, lz = cx + 0.95, gz + 2.35
+    gl.quad((lx - 0.1, y0 - 0.07, lz - 0.14), (lx + 0.1, y0 - 0.07, lz - 0.14), (lx + 0.1, y0 - 0.07, lz + 0.14), (lx - 0.1, y0 - 0.07, lz + 0.14), 'lantern:3')
+    sx, sy = hm['spot']
+    kit.spot('SPOT_home', (sx, sy, gz), face=180, hint='home porch', zone='street')
+    kit.path('PATH_walk_home', [(px, py, gz) for px, py in hm['path']])

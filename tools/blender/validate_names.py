@@ -18,6 +18,12 @@ REQ = json.loads((ROOT / 'tools' / 'blender' / 'required_names.json').read_text(
 EXPORT_COLLECTIONS = ('ENV', 'RESTAURANT', 'PROPS', 'MARKERS')
 
 
+# v6 10.2: the walk zones, and the station spots that carry one next to every waypoint
+ZONES = ('kitchen', 'front', 'floor', 'patio', 'street')
+ZONE_SPOTS = {'SPOT_burner_1', 'SPOT_burner_2', 'SPOT_burner', 'SPOT_stove', 'SPOT_grill', 'SPOT_banhmi_board', 'SPOT_board', 'SPOT_rolls', 'SPOT_drinks', 'SPOT_pack',
+              'SPOT_counter_staff', 'SPOT_counter', 'SPOT_window', 'SPOT_home', 'SPOT_oven', 'SPOT_soup', 'SPOT_fryer', 'SPOT_bar'}
+
+
 def exported_objects():
     out = []
     for name in EXPORT_COLLECTIONS:
@@ -61,6 +67,9 @@ def validate():
     for o in objs:
         if o.name.startswith('SPOT_way_') and not o.get('links'):
             errors.append(f'{o.name} has no links')
+        if o.name.startswith('SPOT_way_') or o.name in ZONE_SPOTS:
+            if o.get('zone') not in ZONES:
+                errors.append(f'{o.name} needs a zone ({"/".join(ZONES)}), found {o.get("zone")!r}')
         if o.name.startswith('SPOT_cam_') and (o.get('pitch') is None or o.get('fov') is None):
             errors.append(f'{o.name} needs pitch and fov')
     for p in REQ['lightPrefixes']:

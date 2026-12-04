@@ -243,6 +243,61 @@ def _pour(tilt, raise_=1.0):
 
 clip('pour_coffee', 60, False, {0: _pour(0, 0), 10: _pour(0, 1.0), 18: _pour(0.2), 26: _pour(0.9), 40: _pour(1.0), 48: _pour(0.2), 54: _pour(0, 0.6), 60: _pour(0, 0)})
 
+
+# ----------------------------------------------------------------------------- v6 clips (M17, v6 10.5): moments and stations
+def _pat(u, lean=0.0):
+    """One arm reaches to a partner's shoulder height, rests there, returns."""
+    return merge(arm('R', f=64 * u, o=-14 * u, fa=24 * u, hand=-8 * u), arm('L', f=4, o=2, fa=14), {'spine': (5 * u + lean,), 'head': (4 * u,), 'chest': (0, 0, -6 * u)})
+
+
+clip('pat_shoulder', 24, False, {0: _pat(0), 7: _pat(1.0), 12: _pat(1.0, 1.0), 17: _pat(0.9), 24: _pat(0)})
+
+
+def _cheers(u, nod=0.0):
+    return merge(arm('R', f=48 * u, o=-10 * u, fa=88 * u, hand=-(48 + 88) * u * 0.6), arm('L', f=4, o=2, fa=14), {'spine': (2 * u,), 'head': (-6 * u + 10 * nod,), 'chest': (0, 0, -3 * u)})
+
+
+clip('cheers_cup', 30, False, {0: _cheers(0), 8: _cheers(1.0), 14: _cheers(1.0, 0.0), 18: _cheers(1.0, 1.0), 23: _cheers(1.0, 0.1), 30: _cheers(0)})
+
+
+def _hug(u):
+    """Hug (paired by facing at 0.55 m): both arms around at shoulder-blade height, upright, a small lean toward the partner."""
+    return merge(arms(f=66 * u, o=-58 * u, fa=40 * u, hand=-10 * u), {'spine': (6 * u,), 'head': (-4 * u, 0, 5 * u), 'chest': (4 * u, 0, 0)})
+
+
+clip('hug', 40, False, {0: _hug(0), 10: _hug(1.0), 16: _hug(1.0), 26: _hug(1.0), 32: _hug(0.45), 40: _hug(0)})
+
+
+def _kiss(u):
+    """Cheek kiss (one-sided, the speaker): lean in 8 degrees, head toward the partner's cheek height, one hand on the shoulder."""
+    return merge(arm('R', f=38 * u, o=-12 * u, fa=40 * u, hand=-8 * u), arm('L', f=4, o=2, fa=14), {'spine': (8 * u,), 'head': (6 * u, 0, 10 * u), 'chest': (0, 0, -4 * u)})
+
+
+clip('cheek_kiss', 24, False, {0: _kiss(0), 8: _kiss(1.0), 13: _kiss(1.0), 18: _kiss(0.5), 24: _kiss(0)})
+
+def _show_id(u):
+    return merge(arm('R', f=46 * u, o=-8 * u, fa=52 * u, hand=level_hand(46, 52) * u * 0.8), arm('L', f=4, o=2, fa=14), {'spine': (2 * u,), 'head': (4 * u,)})
+
+
+clip('show_id', 20, False, {0: _show_id(0), 6: _show_id(1.0), 14: _show_id(1.0), 20: _show_id(0)})
+
+
+def _ladle(p):
+    a = 2 * math.pi * p
+    return merge(arm('R', f=40 + 6 * sin(a), o=-6, fa=58 + 10 * cos(a), hand=level_hand(40, 58) - 8), arm('L', f=20, o=3, fa=40), {'spine': (10,), 'head': (18,), 'chest': (0, 0, -4 * sin(a))})
+
+
+clip('ladle_soup', 48, True, sampled(48, _ladle, 2))
+
+
+def _fry(p):
+    a = 2 * math.pi * p
+    dip = max(0.0, sin(a))
+    return merge(arm('R', f=44 - 10 * dip, o=-6, fa=62 + 14 * dip, hand=level_hand(44, 62)), arm('L', f=18, o=3, fa=36), {'spine': (8 + 4 * dip,), 'head': (14,), 'hips_loc': (0, 0, -0.008 * dip)})
+
+
+clip('fry_basket', 40, True, sampled(40, _fry, 2))
+
 # ----------------------------------------------------------------------------- gestures
 def _wave(p):
     a = 2 * math.pi * p
