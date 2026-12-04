@@ -11,6 +11,8 @@ The gift build is the same app plus a few private files that only Son has. Nothi
 | Anh and Son character files (stylised likeness) | `chars_base.glb`, `anims.glb` made from Son's reference photos | Hosted in the private build's `models/` folder, replacing the public stand-ins of the same name |
 | Framed photo texture on the counter (gift only) | One image | Not wired in yet (the frame shows a plain cream print). When it is added it will be loaded the same way as the character files: a private file at a fixed name |
 
+Role play (Thử vai) needs nothing private: names and role words come from `src/content/staff.json` and `roles.json`, the labels are plain text over the scene, and no role-play state is saved anywhere except the name-label and assist-delay settings. The post hats from the character build (§2) are the only art role play relies on, and the public stand-ins already have them.
+
 Nothing in `src/` or `public/` is ever edited with private content. Private files stay in the folder `private/` (git ignores it) or on the private host.
 
 ## 1. The letter file
