@@ -1,15 +1,24 @@
 // Plain-language lines for the aria-live activity log and the ticket rail (Vietnamese first, English toggle).
 // Every bubble and event in the scene is mirrored here (plan 10, AGENTS.md accessibility rule).
-import { rolesContent, staffAddress, staffContent, staffName } from '../../content/index.ts';
-import { MENU_ITEMS } from '../../data/menuData.ts';
-import type { PostId, SimEvent, SnapshotTicket, StaffId, StaffRole, TicketStatus } from '../../sim/types.ts';
+import { banhMiContent, gameMenuItems, rolesContent, staffAddress, staffContent, staffName } from '../../content/index.ts';
+import type { BanhMiPart, PostId, SimEvent, SnapshotTicket, StaffId, StaffRole, TicketStatus } from '../../sim/types.ts';
 
 export type Lang = 'vi' | 'en';
 
 export function dishName(dishId: string, lang: Lang): string {
-  const item = MENU_ITEMS.find((m) => m.id === dishId);
+  const item = gameMenuItems.find((m) => m.id === dishId);
   if (!item) return dishId;
   return lang === 'vi' ? item.nameVi : item.nameEn;
+}
+
+/** A bánh mì part by its name in the log ("pâté", "ổ lớn"); the key `big` is a code key and never shown. */
+export function partLabel(part: BanhMiPart | 'drink', lang: Lang): string {
+  if (part === 'drink') return lang === 'vi' ? 'đồ uống' : 'the drink';
+  if (part === 'bread') return lang === 'vi' ? banhMiContent.breads.big.vi.toLowerCase() : banhMiContent.breads.big.en.toLowerCase();
+  if (part === 'filling') return lang === 'vi' ? 'nhân' : 'filling';
+  const def = banhMiContent.parts.find((p) => p.id === part);
+  const label = lang === 'vi' ? def?.vi : def?.en;
+  return (Array.isArray(label) ? label[1] : label ?? part).toLowerCase();
 }
 
 const ARCHETYPE_VI: Record<string, string> = {
@@ -75,8 +84,30 @@ export function describeEvent(
       return lang === 'vi' ? 'Quán đóng cửa.' : 'The shop is closed.';
     case 'guest_arrived':
       return lang === 'vi' ? `${archetypeName(e.archetype, lang)} vừa tới (${CHANNEL.vi[e.channel]}).` : `${archetypeName(e.archetype, lang)} arrived (${CHANNEL.en[e.channel]}).`;
-    case 'order_placed':
+    case 'order_placed': {
+      const drink = e.drinkId ? dishName(e.drinkId, lang) : null;
+      if (drink) return lang === 'vi' ? `${who(e.guestId)} gọi ${dishName(e.dishId, lang)}, thêm ${drink}.` : `${who(e.guestId)} ordered ${dishName(e.dishId, lang)} and a ${drink}.`;
       return lang === 'vi' ? `${who(e.guestId)} gọi ${dishName(e.dishId, lang)}.` : `${who(e.guestId)} ordered ${dishName(e.dishId, lang)}.`;
+    }
+    case 'id_checked':
+      if (e.ok) return lang === 'vi' ? `${staffName(e.staff)} xem ID của ${who(e.guestId)}: đủ tuổi, ${dishName(e.drinkId, lang)} nhé.` : `${staffName(e.staff)} checked ${who(e.guestId)}'s ID: all good for the ${dishName(e.drinkId, lang)}.`;
+      return lang === 'vi' ? `${who(e.guestId)} quên ID nên đổi sang ${dishName(e.drinkId, lang)}.` : `${who(e.guestId)} forgot their ID and takes the ${dishName(e.drinkId, lang)} instead.`;
+    case 'order_mistake':
+      if (!e.part) return lang === 'vi' ? `${who(e.guestId)} đính chính món: không phải ${dishName(e.wrongDishId, lang)}.` : `${who(e.guestId)} corrected the dish: not the ${dishName(e.wrongDishId, lang)}.`;
+      return lang === 'vi' ? `${who(e.guestId)} đính chính: ${partLabel(e.part, lang)} chưa đúng ý.` : `${who(e.guestId)} corrected the order: ${partLabel(e.part, lang)} was not right.`;
+    case 'build_opened':
+      return lang === 'vi' ? `${staffName(e.staff)} bắt đầu kẹp bánh mì phiếu ${e.ticketId}.` : `${staffName(e.staff)} started building the bánh mì for ticket ${e.ticketId}.`;
+    case 'banh_mi_layer':
+      return lang === 'vi' ? `Thêm ${partLabel(e.part, lang)} vào bánh mì.` : `Added ${partLabel(e.part, lang)} to the bánh mì.`;
+    case 'banh_mi_built':
+      if (e.by === 'ai') return lang === 'vi' ? `Bánh mì phiếu ${e.ticketId} kẹp xong, đúng phiếu.` : `Bánh mì for ticket ${e.ticketId} is built exactly to the ticket.`;
+      return lang === 'vi'
+        ? `Bánh mì phiếu ${e.ticketId} kẹp xong (${Math.round(e.accuracy * 100)}% đúng phiếu${e.mismatches.length ? `, lệch ${e.mismatches.map((m) => partLabel(m, lang)).join(', ')}` : ''}).`
+        : `Bánh mì for ticket ${e.ticketId} is built (${Math.round(e.accuracy * 100)}% to the ticket${e.mismatches.length ? `, off on ${e.mismatches.map((m) => partLabel(m, lang)).join(', ')}` : ''}).`;
+    case 'guest_reacted':
+      if (e.verdict === 'perfect') return lang === 'vi' ? `${who(e.guestId)} thấy bánh mì đúng ý.` : `${who(e.guestId)} found the bánh mì exactly right.`;
+      if (e.verdict === 'minor') return lang === 'vi' ? `${who(e.guestId)} thấy bánh mì hơi lệch (${e.mismatches.map((m) => partLabel(m, lang)).join(', ')}) nhưng vẫn ổn.` : `${who(e.guestId)} found the bánh mì a little off (${e.mismatches.map((m) => partLabel(m, lang)).join(', ')}) but fine.`;
+      return lang === 'vi' ? `${who(e.guestId)} thấy bánh mì sai ý (${e.mismatches.map((m) => partLabel(m, lang)).join(', ')}).` : `${who(e.guestId)} found the bánh mì wrong (${e.mismatches.map((m) => partLabel(m, lang)).join(', ')}).`;
     case 'ticket_ready':
       return lang === 'vi' ? `Phiếu của ${who(e.guestId)} đã xong.` : `${who(e.guestId)}'s order is ready.`;
     case 'handed_off':
@@ -149,10 +180,12 @@ export function ticketStatus(status: TicketStatus, lang: Lang): string {
 export function ticketLabel(t: SnapshotTicket, archetype: string | undefined, lang: Lang, tableId?: string | null): string {
   const who = archetype ? archetypeName(archetype, lang) : lang === 'vi' ? 'Khách' : 'Guest';
   const table = tableId ? ` · ${lang === 'vi' ? 'Bàn' : 'Table'} ${tableNumber(tableId)}` : '';
-  return `${dishName(t.dishId, lang)} · ${who}${table} · ${ticketStatus(t.status, lang)}`;
+  const plus = t.drinkId ? (lang === 'vi' ? ' + nước' : ' + drink') : '';
+  return `${dishName(t.dishId, lang)}${plus} · ${who}${table} · ${ticketStatus(t.status, lang)}`;
 }
 
 /** Tickets worth showing on the rail: the ones still moving through the shop, oldest first. */
 export function railTickets(tickets: readonly SnapshotTicket[]): SnapshotTicket[] {
-  return tickets.filter((t) => t.status !== 'closed' && t.status !== 'abandoned' && t.status !== 'balked' && t.status !== 'bussed');
+  // a drink add-on rides on its main ticket ("T015 + nước"), so it has no row of its own
+  return tickets.filter((t) => t.companionOf === null && t.status !== 'closed' && t.status !== 'abandoned' && t.status !== 'balked' && t.status !== 'bussed');
 }

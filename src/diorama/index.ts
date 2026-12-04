@@ -748,6 +748,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       feedback,
       fx,
       dialogue: dialogueContent,
+      banhmi: banhMiContent,
       rng: vrng.fork('director'),
       staffName: (id) => staffContent.staff[id].name,
       nowMs: () => performance.now(),

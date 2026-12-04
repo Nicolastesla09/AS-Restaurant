@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { dialogueContent } from '../../src/content/index.ts';
+import { banhMiContent, dialogueContent } from '../../src/content/index.ts';
 import { createDirector } from '../../src/diorama/director.ts';
 import type { BubbleSpec } from '../../src/diorama/feedback/bubbles.ts';
 import { createVisualRng } from '../../src/diorama/visualRng.ts';
@@ -15,6 +15,7 @@ function setup(reduced = true) {
     feedback: noop,
     fx: noop,
     dialogue: dialogueContent,
+    banhmi: banhMiContent,
     rng: createVisualRng(7),
     nowMs: () => now,
     reduced: () => reduced,
@@ -60,4 +61,60 @@ test('director: with motion on, the follow-up lines wait for a later snapshot', 
   tick(3000);
   d.onSnapshot({ guests: [], staff: { anh: { post: 'kitchen', rotating: false }, son: { post: 'front', rotating: false } }, burners: { busy: 0, held: 0, total: 2 }, tickets: [], open: true } as never);
   assert.ok(bubbles.length >= 2);
+});
+
+// ---------- M18: v6 lines (A34 at the director level) ----------
+
+import { defaultSpec } from '../../src/sim/banhmi.ts';
+
+const orderWith = (extra: Record<string, unknown>): SimEvent => ({ t: 1, type: 'order_placed', ticketId: 'T1', guestId: 'G1', dishId: 'bm-bbq-pork', ...extra }) as unknown as SimEvent;
+const spec = { ...defaultSpec('thit_nuong', banhMiContent), bread: 'big' as const, chili: 2 as const };
+
+test('director: a bánh mì with preferences names them, the large loaf as "ổ lớn" / "large loaf", and a drink is a second line', () => {
+  const vi = setup(true);
+  vi.d.onEvents([arrive('G1', 'walk_up', 'vi'), orderWith({ spec, drinkId: 'g-tra-da', companionId: 'T2', priceUsd: 14 })]);
+  const first = vi.bubbles[0].text;
+  assert.match(first, /ổ lớn/);
+  assert.match(first, /nhiều ớt/);
+  assert.match(first, /Bánh Mì Thịt Nướng Than/, 'the game name, not the kiosk name');
+  assert.ok(vi.bubbles.some((b) => /Trà Đá/.test(b.text)), 'the drink add-on is spoken');
+  const en = setup(true);
+  en.d.onEvents([arrive('G2', 'walk_up', 'en'), { ...orderWith({ spec }), guestId: 'G2' } as SimEvent]);
+  assert.match(en.bubbles[0].text, /large loaf and extra chili/);
+  for (const b of [...vi.bubbles, ...en.bubbles]) {
+    assert.ok(!b.text.includes('{'));
+    assert.doesNotMatch(b.text, /big bread|bánh lớn/i);
+  }
+});
+
+test('director: the ID check is a question, then the guest shows it or says they forgot (with the fallback drink)', () => {
+  const ok = setup(true);
+  ok.d.onEvents([arrive('G1', 'dine_in'), orderWith({ drinkId: 'g-bia-lon' }), { t: 2, type: 'id_checked', guestId: 'G1', staff: 'son', ok: true, drinkId: 'g-bia-lon' } as SimEvent]);
+  assert.ok(ok.bubbles.some((b) => b.speaker === 'son' && /ID/.test(b.text)));
+  const forgot = setup(true);
+  forgot.d.onEvents([arrive('G1', 'dine_in'), orderWith({ drinkId: 'g-bia-lon' }), { t: 2, type: 'id_checked', guestId: 'G1', staff: 'son', ok: false, drinkId: 'g-tra-da' } as SimEvent]);
+  assert.ok(forgot.bubbles.some((b) => b.speaker === 'G1' && /Trà Đá|Iced Tea|iced tea/i.test(b.text)));
+});
+
+test('director: reactions: minor and wrong always speak with the missed part, a perfect build only some of the time', () => {
+  const minor = setup(true);
+  minor.d.onEvents([arrive('G1', 'walk_up'), orderWith({ spec }), { t: 9, type: 'guest_reacted', guestId: 'G1', ticketId: 'T1', verdict: 'minor', mismatches: ['chili'], delta: -6 } as SimEvent]);
+  assert.ok(minor.bubbles.some((b) => /nhiều ớt/.test(b.text) && !b.text.includes('{')));
+  const perfect = setup(true);
+  let spoken = 0;
+  perfect.d.onEvents([arrive('G1', 'walk_up')]);
+  for (let i = 0; i < 40; i++) {
+    const before = perfect.bubbles.length;
+    perfect.d.onEvents([{ t: i, type: 'guest_reacted', guestId: 'G1', ticketId: 'T1', verdict: 'perfect', mismatches: [], delta: 0 } as SimEvent]);
+    if (perfect.bubbles.length > before) spoken++;
+  }
+  assert.ok(spoken > 3 && spoken < 25, `about 1 in 4 of 40 perfect builds spoke (${spoken})`);
+});
+
+test('director: a wrong option makes the guest correct the first wrong part', () => {
+  const { d, bubbles } = setup(true);
+  d.onEvents([arrive('G1', 'walk_up'), orderWith({ spec }), { t: 3, type: 'order_mistake', guestId: 'G1', wrongDishId: 'bm-bbq-pork', dishId: 'bm-bbq-pork', part: 'chili' } as SimEvent]);
+  const fix = bubbles.at(-1)!;
+  assert.equal(fix.speaker, 'G1');
+  assert.match(fix.text, /nhiều ớt/);
 });

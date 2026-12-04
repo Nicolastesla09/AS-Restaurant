@@ -1,5 +1,6 @@
 // Typed, validated access to the JSON content files.
 import { MENU_ITEMS } from '../data/menuData.ts';
+import { gameMenu } from '../sim/menu.ts';
 import { parseBanhMi, parseDialogue, parseGuests, parseMenu, parseRecipes, parseRoles, parseSceneConfig, parseStaff } from '../sim/content.ts';
 import type { StaffId, StaffProfile } from '../sim/types.ts';
 import banhMiJson from './banhmi.json' with { type: 'json' };
@@ -19,6 +20,8 @@ export const staffContent = parseStaff(staffJson);
 export const rolesContent = parseRoles(rolesJson);
 export const banhMiContent = parseBanhMi(banhMiJson);
 export const menuContent = parseMenu(menuJson, new Set(MENU_ITEMS.map((m) => m.id)));
+/** The game menu with the real items from menuData.ts and the game's own names (v6 2.1); the kiosk data is never touched. */
+export const gameMenuItems = gameMenu(menuContent);
 
 type DisplayLang = 'vi' | 'en';
 

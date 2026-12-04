@@ -1,9 +1,10 @@
 // Director: turns sim events and snapshots into bubbles, emotes, shop effects and staff reactions (spec/tasks/M6.md steps 1-4, 6).
 // It only reads the sim; all randomness is the visual RNG, so nothing it draws can change the simulation.
-import type { DialogueContent, Lang, PostId, SimEvent, SimSnapshot, StaffId } from '../sim/types.ts';
+import type { BanhMiContent, BanhMiSpec, DialogueContent, Lang, PostId, SimEvent, SimSnapshot, StaffId } from '../sim/types.ts';
 import { fillLine, fillTo, formatPrice, pickLine, type BubbleSpec } from './feedback/bubbles.ts';
 import { reactionEmote, REACTION_MS, showsWaitEmote, waitEmote } from './feedback/emotes.ts';
 import type { FeedbackLayer } from './feedback/layer.ts';
+import { fillOrderLine, missPhrase, orderTrigger, partPhrase, prefsText } from './feedback/orderPhrase.ts';
 import { dishNameFor, dishPriceFor } from './feedback/text.ts';
 import type { ShopFx } from './shopFx.ts';
 import type { VisualRng } from './visualRng.ts';
@@ -25,6 +26,8 @@ export interface DirectorOptions {
   feedback: FeedbackLayer;
   fx: ShopFx;
   dialogue: DialogueContent;
+  /** Bánh mì options and phrases (banhmi.json): what a guest says about their sandwich. */
+  banhmi: BanhMiContent;
   rng: VisualRng;
   nowMs(): number;
   reduced(): boolean;
@@ -47,7 +50,7 @@ export interface Director {
 }
 
 export function createDirector(o: DirectorOptions): Director {
-  const guests = new Map<string, { archetype: string; dishId: string; lang: Lang; channel: string }>();
+  const guests = new Map<string, { archetype: string; dishId: string; lang: Lang; channel: string; spec?: BanhMiSpec | null; drinkId?: string | null }>();
   const burnerUnitOfTicket = new Map<string, number>();
   const reassured = new Set<string>();
   const waitingEmote = new Set<string>();
@@ -114,17 +117,27 @@ export function createDirector(o: DirectorOptions): Director {
             const g = guests.get(e.guestId);
             if (!g) break;
             g.dishId = e.dishId; // a player guest chose it just now
+            g.spec = e.spec ?? null;
+            g.drinkId = e.drinkId ?? null;
             const dish = dishNameFor(e.dishId, g.lang);
-            const trigger = g.channel === 'drive_thru' ? 'order_speaker' : 'order_counter';
-            const line = pickLine(o.dialogue.lines, trigger, g.lang, o.rng.next()) ?? pickLine(o.dialogue.lines, 'order', g.lang, o.rng.next());
+            const prefs = prefsText(g.spec, g.lang, o.banhmi);
+            const trigger = orderTrigger(g.channel === 'drive_thru' ? 'drive_thru' : g.channel === 'dine_in' ? 'dine_in' : 'walk_up', prefs !== null);
+            const base = g.channel === 'drive_thru' ? 'order_speaker' : 'order_counter';
+            const line = pickLine(o.dialogue.lines, trigger, g.lang, o.rng.next()) ?? pickLine(o.dialogue.lines, base, g.lang, o.rng.next()) ?? pickLine(o.dialogue.lines, 'order', g.lang, o.rng.next());
             if (!line) break;
-            say({ anchor: e.guestId, text: fillLine(line.text, dish), lang: line.lang, kind: 'order', dishId: e.dishId, speaker: e.guestId });
+            say({ anchor: e.guestId, text: fillOrderLine(line.text, { dish, prefs }), lang: line.lang, kind: 'order', dishId: e.dishId, speaker: e.guestId });
+            // a drink add-on is a second short line from the same guest
+            const guestId = e.guestId;
+            if (g.drinkId) {
+              const withDrink = pickLine(o.dialogue.lines, 'order_with_drink', g.lang, o.rng.next());
+              const drinkText = dishNameFor(g.drinkId, g.lang);
+              if (withDrink) later(1300, () => say({ anchor: guestId, text: fillOrderLine(withDrink.text, { drink: drinkText }), lang: withDrink.lang, kind: 'order', speaker: guestId }));
+            }
             // the cashier repeats the order with the price; sometimes a guest corrects it; on foot, then asks how they pay
-            const price = dishPriceFor(e.dishId);
+            const price = e.priceUsd ?? dishPriceFor(e.dishId);
             const confirm = pickLine(o.dialogue.lines, 'cashier_confirm', g.lang, o.rng.next());
             const priceText = price === null ? '' : formatPrice(price);
             const front = holders.front;
-            const guestId = e.guestId;
             if (confirm) later(700, () => say({ anchor: front, text: fillLine(confirm.text, dish, priceText), lang: confirm.lang, kind: 'greet', speaker: front }));
             if (o.rng.next() < 0.12) {
               const fix = pickLine(o.dialogue.lines, 'order_correction', g.lang, o.rng.next());
@@ -133,6 +146,38 @@ export function createDirector(o: DirectorOptions): Director {
               const pay = pickLine(o.dialogue.lines, 'pay_prompt', g.lang, o.rng.next());
               if (pay) later(2400, () => say({ anchor: front, text: pay.text, lang: pay.lang, kind: 'greet', speaker: front }));
             }
+            break;
+          }
+          case 'id_checked': {
+            const g = guests.get(e.guestId);
+            if (!g) break;
+            const ask = pickLine(o.dialogue.lines, 'id_check_ask', g.lang, o.rng.next());
+            if (ask) say({ anchor: e.staff, text: ask.text, lang: ask.lang, kind: 'greet', speaker: e.staff });
+            const guestId = e.guestId;
+            const reply = pickLine(o.dialogue.lines, e.ok ? 'id_check_show' : 'id_forgot', g.lang, o.rng.next());
+            const drinkText = e.drinkId ? dishNameFor(e.drinkId, g.lang) : '';
+            if (reply) later(900, () => say({ anchor: guestId, text: fillOrderLine(reply.text, { drink: drinkText }), lang: reply.lang, kind: 'order', speaker: guestId }));
+            break;
+          }
+          case 'order_mistake': {
+            // an option that did not match: the guest corrects the first wrong part ("Dạ không pate nha em")
+            const g = guests.get(e.guestId);
+            if (!g || !e.part) break;
+            const fixText = e.part === 'drink' ? (g.drinkId ? dishNameFor(g.drinkId, g.lang) : (g.lang === 'en' ? 'no drink' : 'không uống gì')) : g.spec ? partPhrase(e.part, g.spec, g.lang, o.banhmi) : null;
+            const fix = fixText ? pickLine(o.dialogue.lines, 'order_option_correction', g.lang, o.rng.next()) : null;
+            if (fix && fixText) say({ anchor: e.guestId, text: fillOrderLine(fix.text, { fix: fixText }), lang: fix.lang, kind: 'order', speaker: e.guestId });
+            break;
+          }
+          case 'guest_reacted': {
+            const g = guests.get(e.guestId);
+            if (!g) break;
+            // a perfect AI build only sometimes gets a bubble (1 in 4), so the shop does not chatter
+            if (e.verdict === 'perfect' && o.rng.next() >= 0.25) break;
+            const trigger = e.verdict === 'perfect' ? 'banhmi_perfect' : e.verdict === 'minor' ? 'banhmi_minor' : 'banhmi_wrong';
+            const line = pickLine(o.dialogue.lines, trigger, g.lang, o.rng.next());
+            const miss = g.spec ? missPhrase(g.spec, e.mismatches, g.lang, o.banhmi) : null;
+            const guestId = e.guestId;
+            if (line) later(1400, () => say({ anchor: guestId, text: fillOrderLine(line.text, { miss }), lang: line.lang, kind: e.verdict === 'perfect' ? 'compliment' : 'order', speaker: guestId }));
             break;
           }
           case 'guest_seated': {
@@ -170,6 +215,11 @@ export function createDirector(o: DirectorOptions): Director {
             const g = guests.get(e.guestId);
             if (!g) break;
             const who = e.staff ?? holders.front;
+            if (g.drinkId) {
+              const served = pickLine(o.dialogue.lines, 'drink_served', g.lang, o.rng.next());
+              const drinkText = dishNameFor(g.drinkId, g.lang);
+              if (served) later(900, () => say({ anchor: who, text: fillOrderLine(served.text, { drink: drinkText }), lang: served.lang, kind: 'greet', speaker: who }));
+            }
             if (g.channel === 'dine_in') {
               const line = pickLine(o.dialogue.lines, 'food_delivered', g.lang, o.rng.next());
               if (line) say({ anchor: who, text: line.text, lang: line.lang, kind: 'greet', speaker: who });
