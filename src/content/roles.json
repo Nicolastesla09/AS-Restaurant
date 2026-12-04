@@ -1,10 +1,175 @@
 {
   "version": 1,
   "roles": {
-    "owner":      { "vi": "Chủ quán",      "en": "Owner",           "descVi": "Chào khách, xếp bàn, bưng món và hỏi thăm từng bàn.", "descEn": "Greet guests, seat them, bring the food and check on each table." },
-    "cashier":    { "vi": "Thu ngân",      "en": "Cashier",         "descVi": "Chào khách, nghe khách gọi món, chọn đúng món và thu tiền.", "descEn": "Greet guests, listen to their order, pick the right dish and take payment." },
-    "cook":       { "vi": "Đầu bếp",       "en": "Cook",            "descVi": "Làm từng bước món ăn; nhấc nắp niêu đúng lúc để cơm cháy giòn.", "descEn": "Cook each step; lift the claypot lid in time for a crispy crust." },
-    "guest_walk": { "vi": "Khách · đi bộ", "en": "Guest · on foot", "descVi": "Vào quán, gọi món, ăn tại quán hoặc mang đi.", "descEn": "Walk in, order, eat in or take it away." },
-    "guest_car":  { "vi": "Khách · ô tô",  "en": "Guest · by car",  "descVi": "Lái qua làn xe, gọi món ở loa, trả tiền và nhận món ở cửa sổ.", "descEn": "Drive through, order at the speaker, pay and pick up at the window." }
+    "owner": {
+      "vi": "Chủ quán",
+      "en": "Owner",
+      "descVi": "Chào khách, xếp bàn, bưng món và hỏi thăm từng bàn.",
+      "descEn": "Greet guests, seat them, bring the food and check on each table."
+    },
+    "cashier": {
+      "vi": "Thu ngân",
+      "en": "Cashier",
+      "descVi": "Chào khách, nghe khách gọi món, chọn đúng món và thu tiền.",
+      "descEn": "Greet guests, listen to their order, pick the right dish and take payment."
+    },
+    "cook": {
+      "vi": "Đầu bếp",
+      "en": "Cook",
+      "descVi": "Làm từng bước món ăn; nhấc nắp niêu đúng lúc để cơm cháy giòn.",
+      "descEn": "Cook each step; lift the claypot lid in time for a crispy crust."
+    },
+    "guest_walk": {
+      "vi": "Khách · đi bộ",
+      "en": "Guest · on foot",
+      "descVi": "Vào quán, gọi món, ăn tại quán hoặc mang đi.",
+      "descEn": "Walk in, order, eat in or take it away."
+    },
+    "guest_car": {
+      "vi": "Khách · ô tô",
+      "en": "Guest · by car",
+      "descVi": "Lái qua làn xe, gọi món ở loa, trả tiền và nhận món ở cửa sổ.",
+      "descEn": "Drive through, order at the speaker, pay and pick up at the window."
+    }
+  },
+  "ui": {
+    "tryRole": {
+      "vi": "Bạn có muốn thử vai này không?",
+      "en": "Would you like to try this role?"
+    },
+    "tryYes": {
+      "vi": "Thử vai",
+      "en": "Try it"
+    },
+    "tryNo": {
+      "vi": "Không",
+      "en": "Not now"
+    },
+    "assistHint": {
+      "vi": "Nếu bạn chờ lâu, AI sẽ làm giúp.",
+      "en": "If you wait too long, the AI helps out."
+    },
+    "exitRole": {
+      "vi": "Về toàn cảnh",
+      "en": "Back to overview"
+    },
+    "you": {
+      "vi": "Bạn",
+      "en": "You"
+    },
+    "rotateNow": {
+      "vi": "Đổi ca ngay",
+      "en": "Swap now"
+    },
+    "nextShift": {
+      "vi": "Đến lượt lúc {time}",
+      "en": "Next swap at {time}"
+    },
+    "swapSoon": {
+      "vi": "Sắp đổi ca",
+      "en": "Swap soon"
+    },
+    "newWalkGuest": {
+      "vi": "Khách mới · đi bộ",
+      "en": "New guest · on foot"
+    },
+    "newCarGuest": {
+      "vi": "Khách mới · ô tô",
+      "en": "New guest · by car"
+    },
+    "eatIn": {
+      "vi": "Ăn tại quán",
+      "en": "Eat in"
+    },
+    "takeAway": {
+      "vi": "Mang đi",
+      "en": "Take away"
+    },
+    "cash": {
+      "vi": "Tiền mặt",
+      "en": "Cash"
+    },
+    "card": {
+      "vi": "Thẻ",
+      "en": "Card"
+    },
+    "drive": {
+      "vi": "Lái tới",
+      "en": "Drive up"
+    },
+    "liftNow": {
+      "vi": "Nhấc nắp ngay!",
+      "en": "Lift the lid now!"
+    },
+    "crispy": {
+      "vi": "Cháy giòn!",
+      "en": "Crispy!"
+    },
+    "soggy": {
+      "vi": "Hơi nhão…",
+      "en": "A bit soft…"
+    },
+    "assisted": {
+      "vi": "AI làm giúp: {task}",
+      "en": "AI helped: {task}"
+    }
+  },
+  "reject": {
+    "no_control": {
+      "vi": "Bạn chưa vào vai nào.",
+      "en": "You are not playing a role."
+    },
+    "wrong_role": {
+      "vi": "Việc này không thuộc vai của bạn.",
+      "en": "That is not part of your role."
+    },
+    "unknown_target": {
+      "vi": "Không còn ai ở đó.",
+      "en": "Nobody is there any more."
+    },
+    "not_ready": {
+      "vi": "Chưa tới lúc làm việc này.",
+      "en": "Not ready yet."
+    },
+    "busy": {
+      "vi": "Bạn đang bận tay.",
+      "en": "Your hands are full."
+    },
+    "rotating": {
+      "vi": "Đang đổi ca, chờ chút nhé.",
+      "en": "Swapping shifts, one moment."
+    },
+    "station_busy": {
+      "vi": "Bếp đó đang bận.",
+      "en": "That station is busy."
+    },
+    "already_done": {
+      "vi": "Việc này đã xong rồi.",
+      "en": "Already done."
+    },
+    "wrong_dish": {
+      "vi": "Khách không gọi món đó.",
+      "en": "The guest did not order that."
+    },
+    "table_dirty": {
+      "vi": "Bàn chưa dọn.",
+      "en": "That table is not cleared."
+    },
+    "table_occupied": {
+      "vi": "Bàn đã có khách.",
+      "en": "That table is taken."
+    },
+    "table_too_small": {
+      "vi": "Bàn nhỏ quá cho nhóm này.",
+      "en": "Too small for this party."
+    },
+    "invalid_line": {
+      "vi": "Câu này không dùng được ở đây.",
+      "en": "That line does not fit here."
+    },
+    "on_break": {
+      "vi": "Đang nghỉ giải lao.",
+      "en": "On a break."
+    }
   }
 }

@@ -1,5 +1,6 @@
 // Name labels above the staff: "<name> · <role>", an owner badge, and a "swap soon" chip. Pure data so the text and the
 // tier caps are testable without a browser; the feedback layer draws them. Names and roles only come from content JSON.
+import { labelFor } from '../content/roleLabels.ts';
 import type { Lang, RolesContent, SimSnapshot, StaffContentEntry, StaffId } from '../sim/types.ts';
 
 export interface ActorLabel {
@@ -42,4 +43,123 @@ export function staffLabels(
 /** Keeps at most `max` labels, always the first ones (staff come before any guest label added later). */
 export function capLabels<T>(labels: readonly T[], max: number): T[] {
   return max <= 0 ? [] : labels.slice(0, max);
+}
+
+// ---------- v5 8.4: labels for everyone ----------
+
+export type NameMode = 'all' | 'staff' | 'off';
+
+export interface LabelCandidate {
+  id: string;
+  text: string;
+  priority: number;
+  owner: boolean;
+  soon: boolean;
+  played: boolean;
+  guest: boolean;
+}
+
+/** Priorities of the plan: played 100, focused 90, staff 80, interacting guests 50, everyone else 10. */
+export const LABEL_PRIORITY = { played: 100, focused: 90, staff: 80, interacting: 50, other: 10 } as const;
+
+const INTERACTING = new Set(['waiting_order', 'ordering', 'waiting_food', 'waiting_seat']);
+
+/** Every label that could be shown, best first. `mode` filters (off keeps only the played and focused characters). */
+export function labelCandidates(
+  snap: SimSnapshot | null,
+  staff: Record<StaffId, StaffContentEntry>,
+  roles: RolesContent,
+  lang: Lang | 'vi' | 'en',
+  opts: { mode: NameMode; played: string | null; focused: string | null },
+): LabelCandidate[] {
+  const out: LabelCandidate[] = [];
+  const keepAll = opts.mode === 'all';
+  for (const l of staffLabels(snap, staff, roles, lang)) {
+    const played = l.id === opts.played;
+    const focused = l.id === opts.focused;
+    if (opts.mode === 'off' && !played && !focused) continue;
+    const role = snap?.staff[l.id as StaffId]?.role ?? (l.owner ? 'owner' : 'cook');
+    const text = labelFor(roles, { kind: 'staff', name: l.name, role }, lang, { played });
+    out.push({
+      id: l.id,
+      text,
+      priority: played ? LABEL_PRIORITY.played : focused ? LABEL_PRIORITY.focused : LABEL_PRIORITY.staff,
+      owner: l.owner,
+      soon: l.soon,
+      played,
+      guest: false,
+    });
+  }
+  for (const g of snap?.guests ?? []) {
+    const played = g.id === opts.played;
+    const focused = g.id === opts.focused;
+    if (!keepAll && !played && !focused) continue;
+    out.push({
+      id: g.id,
+      text: labelFor(roles, { kind: 'guest', channel: g.channel }, lang, { played }),
+      priority: played
+        ? LABEL_PRIORITY.played
+        : focused
+          ? LABEL_PRIORITY.focused
+          : INTERACTING.has(g.phase)
+            ? LABEL_PRIORITY.interacting
+            : LABEL_PRIORITY.other,
+      owner: false,
+      soon: false,
+      played,
+      guest: true,
+    });
+  }
+  return out.sort((a, b) => b.priority - a.priority);
+}
+
+export interface LabelBox {
+  id: string;
+  priority: number;
+  /** Anchor in container pixels (centre x, bottom y just above the head) or null when off screen. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface PlacedLabel {
+  id: string;
+  x: number;
+  y: number;
+  /** Collapsed to a small dot because there was no free place. */
+  dot: boolean;
+}
+
+/**
+ * Greedy placement, best priority first. A label that overlaps a placed one moves up once; if it still overlaps it collapses to a
+ * dot (dots never block anything). The tier cap counts full labels; the played and focused ones are always kept.
+ */
+export function placeLabels(boxes: readonly LabelBox[], width: number, cap: number, keep: ReadonlySet<string> = new Set()): PlacedLabel[] {
+  const placed: Array<{ x: number; y: number; w: number; h: number }> = [];
+  const out: PlacedLabel[] = [];
+  let full = 0;
+  const hit = (x: number, y: number, w: number, h: number) =>
+    placed.some((q) => Math.abs(q.x - x) < (q.w + w) / 2 && Math.abs(q.y - y) < (q.h + h) / 2);
+  const sorted = [...boxes].sort((a, b) => b.priority - a.priority);
+  for (const b of sorted) {
+    const half = b.w / 2 + 2;
+    const x = width > half * 2 ? Math.min(width - half, Math.max(half, b.x)) : b.x;
+    const forced = keep.has(b.id);
+    if (full >= cap && !forced) {
+      out.push({ id: b.id, x: b.x, y: b.y, dot: true });
+      continue;
+    }
+    // y is the bottom of the label, so its centre is y - h / 2
+    let y = b.y;
+    if (hit(x, y - b.h / 2, b.w, b.h)) y = b.y - b.h - 2;
+    if (hit(x, y - b.h / 2, b.w, b.h) && !forced) {
+      out.push({ id: b.id, x: b.x, y: b.y, dot: true });
+      continue;
+    }
+    placed.push({ x, y: y - b.h / 2, w: b.w, h: b.h });
+    out.push({ id: b.id, x, y, dot: false });
+    if (!forced) full++;
+  }
+  return out;
 }

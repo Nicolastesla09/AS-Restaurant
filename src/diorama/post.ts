@@ -77,6 +77,8 @@ export interface Post {
   readonly colourTriangles: number;
   /** Points every pass at another camera (the interior view is perspective, the overview orthographic). */
   setCamera(camera: Camera): void;
+  /** Switches the tilt-shift blur off while the follow camera is up (it blurs the top and bottom of a third-person view). */
+  suppressTilt(on: boolean): void;
   render(dtSeconds: number): void;
   dispose(): void;
 }
@@ -115,6 +117,7 @@ export function createPost(renderer: WebGLRenderer, scene: Scene, camera: Camera
 
   let plan: PostPlan = postPlan({ tier: 'low', ao: 'off', bloomAtNight: false, tiltShift: false }, 0, false);
   let aoMode: 'off' | 'low' | 'medium' = 'off';
+  let tiltSuppressed = false;
   const apply: Post['apply'] = (q, night, reducedMotion) => {
     plan = postPlan(q, night, reducedMotion);
     ao.enabled = plan.ao !== 'off';
@@ -126,7 +129,7 @@ export function createPost(renderer: WebGLRenderer, scene: Scene, camera: Camera
     }
     bloomPass.enabled = plan.bloom;
     bloom.intensity = plan.bloomIntensity;
-    tiltPass.enabled = plan.tiltShift;
+    tiltPass.enabled = plan.tiltShift && !tiltSuppressed;
     smaaPass.enabled = plan.smaa;
     gradePass.enabled = plan.grade;
   };
@@ -145,6 +148,10 @@ export function createPost(renderer: WebGLRenderer, scene: Scene, camera: Camera
     },
     setSize(w, h) {
       composer.setSize(w, h, false);
+    },
+    suppressTilt(on) {
+      tiltSuppressed = on;
+      tiltPass.enabled = plan.tiltShift && !on;
     },
     setCamera(cam) {
       if (ao.camera === cam) return;

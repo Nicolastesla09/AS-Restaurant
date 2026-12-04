@@ -1,9 +1,15 @@
 // Per-device HUD preferences (name tags, sound, quality). Stored in localStorage when it is available; the HUD works
 // without it (private windows, blocked storage).
 export type QualityPref = 'auto' | 'low' | 'medium' | 'high';
+import type { NameMode } from '../../../diorama/labels.ts';
+export type { NameMode };
+export const ASSIST_CHOICES = [30, 60, 90, 180] as const;
 
 export interface Prefs {
-  nameTags: boolean;
+  /** Who gets a name and role label: everyone, only the staff, or nobody (the played character always keeps one). */
+  nameMode: NameMode;
+  /** Seconds an idle played character waits before the AI helps (30, 60, 90 or 180). */
+  assistSec: number;
   /** Sound is allowed; it still stays silent until the first tap on the page. */
   soundOn: boolean;
   /** 0 to 1. */
@@ -11,15 +17,21 @@ export interface Prefs {
   quality: QualityPref;
 }
 
-export const DEFAULT_PREFS: Prefs = { nameTags: true, soundOn: true, volume: 0.6, quality: 'auto' };
+export const DEFAULT_PREFS: Prefs = { nameMode: 'all', assistSec: 90, soundOn: true, volume: 0.6, quality: 'auto' };
 export const PREFS_KEY = 'mini_phoenix_prefs_v1';
 
 export function sanitizePrefs(raw: unknown): Prefs {
-  const o = (typeof raw === 'object' && raw !== null ? raw : {}) as Partial<Record<keyof Prefs, unknown>>;
+  const o = (typeof raw === 'object' && raw !== null ? raw : {}) as Partial<Record<keyof Prefs | 'nameTags', unknown>>;
   const quality = o.quality === 'low' || o.quality === 'medium' || o.quality === 'high' || o.quality === 'auto' ? o.quality : DEFAULT_PREFS.quality;
   const volume = typeof o.volume === 'number' && Number.isFinite(o.volume) ? Math.min(1, Math.max(0, o.volume)) : DEFAULT_PREFS.volume;
   return {
-    nameTags: typeof o.nameTags === 'boolean' ? o.nameTags : DEFAULT_PREFS.nameTags,
+    nameMode:
+      o.nameMode === 'all' || o.nameMode === 'staff' || o.nameMode === 'off'
+        ? o.nameMode
+        : o.nameTags === false // the v4 on/off switch
+          ? 'off'
+          : DEFAULT_PREFS.nameMode,
+    assistSec: typeof o.assistSec === 'number' && (ASSIST_CHOICES as readonly number[]).includes(o.assistSec) ? o.assistSec : DEFAULT_PREFS.assistSec,
     soundOn: typeof o.soundOn === 'boolean' ? o.soundOn : DEFAULT_PREFS.soundOn,
     volume,
     quality,

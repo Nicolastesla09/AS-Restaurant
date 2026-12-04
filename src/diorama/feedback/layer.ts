@@ -4,6 +4,7 @@
 import { BubbleQueue, BUBBLE_FADE_MS, type BubbleSpec } from './bubbles.ts';
 import { EMOTE_LABEL, EMOTE_POP_MS, type EmoteKind } from './emotes.ts';
 import { dishIconSvg, EMOTE_SVG } from './icons.ts';
+import { placeLabels, type LabelBox } from '../labels.ts';
 
 export interface WorldPoint {
   x: number;
@@ -34,6 +35,12 @@ export interface NameTag {
   owner?: boolean;
   /** Chip text after the label while a swap is coming (null or absent: none). */
   chip?: string | null;
+  /** Placement priority (higher keeps its place); absent means 80. */
+  priority?: number;
+  /** The character the player plays: always shown in full. */
+  played?: boolean;
+  /** Guests get a lighter look than staff. */
+  guest?: boolean;
 }
 
 export interface TapHint {
@@ -53,7 +60,7 @@ export interface FeedbackLayer {
   /** Sign-like chip anchored to a world point, e.g. the BRB sign. Null removes it. */
   setSign(text: string | null, world: WorldPoint | null): void;
   /** Name labels above actors (the staff). An empty list removes them. */
-  setLabels(tags: readonly NameTag[]): void;
+  setLabels(tags: readonly NameTag[], cap?: number): void;
   update(nowMs: number): void;
   /** Removes every bubble, emote, hint and sign (session switch). */
   clear(): void;
@@ -83,6 +90,8 @@ export function createFeedbackLayer(opts: FeedbackLayerOptions): FeedbackLayer {
   const waitEls = new Map<string, { node: HTMLElement; kind: EmoteKind }>();
   const reactionEls = new Map<string, { node: HTMLElement; kind: EmoteKind; until: number }>();
   const hintEls = new Map<string, { node: HTMLElement; hint: TapHint }>();
+  const tagInfo = new Map<string, { priority: number; forced: boolean }>();
+  let labelCap = 99;
   const tagEls = new Map<string, HTMLElement>();
   let signEl: HTMLElement | null = null;
   let signWorld: WorldPoint | null = null;
@@ -157,7 +166,10 @@ export function createFeedbackLayer(opts: FeedbackLayerOptions): FeedbackLayer {
         hintEls.set(h.id, { node, hint: h });
       }
     },
-    setLabels(tags) {
+    setLabels(tags, cap = 99) {
+      labelCap = cap;
+      tagInfo.clear();
+      for (const t of tags) tagInfo.set(t.id, { priority: t.priority ?? 80, forced: !!t.played });
       const keep = new Set(tags.map((t) => t.id));
       for (const [id, n] of tagEls) {
         if (!keep.has(id)) {
@@ -173,11 +185,14 @@ export function createFeedbackLayer(opts: FeedbackLayerOptions): FeedbackLayer {
           root.appendChild(n);
           tagEls.set(t.id, n);
         }
-        const sig = `${t.owner ? 1 : 0}|${t.label}|${t.chip ?? ''}`;
+        const sig = `${t.owner ? 1 : 0}|${t.label}|${t.chip ?? ''}|${t.played ? 1 : 0}|${t.guest ? 1 : 0}`;
         if (n.dataset.sig === sig) continue;
         n.dataset.sig = sig;
         n.dataset.owner = t.owner ? 'true' : 'false';
         n.dataset.soon = t.chip ? 'true' : 'false';
+        n.dataset.guest = t.guest ? 'true' : 'false';
+        n.dataset.played = t.played ? 'true' : 'false';
+        n.setAttribute('aria-hidden', 'true');
         n.innerHTML = `${t.owner ? KEY_SVG : ''}<span class="mp-nametag-text">${escapeHtml(t.label)}</span>${t.chip ? `<span class="mp-nametag-chip">${escapeHtml(t.chip)}</span>` : ''}`;
       }
     },
@@ -234,25 +249,28 @@ export function createFeedbackLayer(opts: FeedbackLayerOptions): FeedbackLayer {
           node.dataset.tail = tp ? (tp.x < p.x - 20 ? 'left' : tp.x > p.x + 20 ? 'right' : 'center') : 'center';
         }
       }
-      const tagBoxes: Array<{ x: number; y: number; w: number; h: number }> = [];
+      const boxes: LabelBox[] = [];
+      const hidden: HTMLElement[] = [];
+      const forced = new Set<string>();
       for (const [id, n] of tagEls) {
         const a = opts.anchorOf(id);
         const p = a ? opts.project(a) : null;
-        // keep the whole label on screen (the label is centred on its anchor, so clamp by half its width)
-        const bw = n.offsetWidth || 0;
-        const bh = n.offsetHeight || 18;
-        const half = bw / 2 + 2;
-        const w = root.clientWidth;
-        const x = p && w > half * 2 ? Math.min(w - half, Math.max(half, p.x)) : (p?.x ?? 0);
-        let y = (p?.y ?? 0) - 2;
-        // two labels that would cover each other (the staff meeting to swap) stack instead
-        for (let pass = 0; p && pass < 3; pass++) {
-          const hit = tagBoxes.find((q) => Math.abs(q.x - x) < (q.w + bw) / 2 && Math.abs(q.y - y) < (q.h + bh) / 2);
-          if (!hit) break;
-          y = hit.y - hit.h - 2;
+        if (!p) {
+          hidden.push(n);
+          continue;
         }
-        if (p) tagBoxes.push({ x, y, w: bw, h: bh });
-        place(n, p ? { x, y } : null);
+        const info = tagInfo.get(id);
+        if (info?.forced) forced.add(id);
+        // a collapsed label keeps its measured size (the dot is a style on the same node)
+        if (n.classList.contains('mp-label-dot')) n.classList.remove('mp-label-dot');
+        boxes.push({ id, priority: info?.priority ?? 80, x: p.x, y: p.y - 2, w: n.offsetWidth || 0, h: n.offsetHeight || 18 });
+      }
+      for (const n of hidden) place(n, null);
+      for (const pl of placeLabels(boxes, root.clientWidth, labelCap, forced)) {
+        const n = tagEls.get(pl.id);
+        if (!n) continue;
+        n.classList.toggle('mp-label-dot', pl.dot);
+        place(n, { x: pl.x, y: pl.dot ? pl.y + 6 : pl.y });
       }
       for (const [id, w] of waitEls) {
         const a = opts.anchorOf(id);

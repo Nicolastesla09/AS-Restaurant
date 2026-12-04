@@ -308,9 +308,9 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
   }, []);
   useEffect(() => {
     if (!ready) return;
-    handleRef.current?.setNameTags(prefs.nameTags);
+    handleRef.current?.setNameMode(prefs.nameMode);
     handleRef.current?.setQuality(prefs.quality);
-  }, [ready, prefs.nameTags, prefs.quality]);
+  }, [ready, prefs.nameMode, prefs.quality]);
   // sound is silent until the first tap or key press anywhere on the page (browser autoplay rules), then follows the preference
   useEffect(() => {
     const arm = () => {

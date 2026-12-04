@@ -90,3 +90,49 @@ test('orbit stays within 35 degrees and the dolly within 0.75 to 1.35', () => {
   assert.equal(views.orbitDeg, 0);
   assert.equal(views.dolly, 1);
 });
+
+test('follow: a 900 ms move from the overview, a cut with reduced motion, and the exit goes back to the exact overview', () => {
+  let reduced = false;
+  const cam = ortho();
+  const views = createViews({ spots, ortho: cam, overviewTarget: () => ({ x: 0, z: 3 }), reduced: () => reduced, onChange: () => undefined });
+  views.setViewport(390, 844);
+  const pose = { pivot: [2, 1, 2] as [number, number, number], dir: [0, 0.5, 0.87] as [number, number, number], dist: 3.2, halfH: 1.6 };
+  assert.equal(views.setFollow(() => pose), true);
+  assert.equal(views.following, true);
+  assert.equal(views.followPhase, 'in');
+  assert.equal(views.activeCamera.type, 'PerspectiveCamera');
+  assert.equal(views.setView('interior'), false, 'the base view cannot change while following');
+  views.tick(450);
+  assert.equal(views.followPhase, 'in');
+  views.tick(450);
+  assert.equal(views.followPhase, 'on');
+  views.tick(16);
+  const at = views.activeCamera.position;
+  assert.ok(Math.abs(at.y - (1 + 0.5 * 3.2)) < 1e-6);
+  // leave: back to the overview ortho camera after 900 ms
+  views.setFollow(null);
+  assert.equal(views.followPhase, 'out');
+  views.tick(900);
+  assert.equal(views.following, false);
+  assert.equal(views.activeCamera, cam, 'exactly the overview camera again');
+  // reduced motion: cuts both ways
+  reduced = true;
+  views.setFollow(() => pose);
+  assert.equal(views.followPhase, 'on');
+  views.setFollow(null);
+  assert.equal(views.following, false);
+  assert.equal(views.activeCamera, cam);
+});
+
+test('follow from the interior returns to the interior view (600 ms), not to the overview', () => {
+  const cam = ortho();
+  const views = createViews({ spots, ortho: cam, overviewTarget: () => ({ x: 0, z: 3 }), reduced: () => true, onChange: () => undefined });
+  views.setViewport(1280, 720);
+  views.setView('interior');
+  const pose = { pivot: [2, 1, 2] as [number, number, number], dir: [0, 0.5, 0.87] as [number, number, number], dist: 3.2, halfH: 1.6 };
+  views.setFollow(() => pose);
+  views.setFollow(null);
+  assert.equal(views.mode, 'interior');
+  assert.equal(views.activeCamera.type, 'PerspectiveCamera');
+  assert.equal(views.amount, 1);
+});

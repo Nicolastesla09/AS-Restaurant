@@ -115,10 +115,21 @@ export interface RoleText {
 
 export type RoleId = 'owner' | 'cashier' | 'cook' | 'guest_walk' | 'guest_car';
 
-/** src/content/roles.json (the `ui` and `reject` blocks arrive with role play, M14). */
+export interface BilingualText {
+  vi: string;
+  en: string;
+}
+
+export type RoleUiKey =
+  | 'tryRole' | 'tryYes' | 'tryNo' | 'assistHint' | 'exitRole' | 'you' | 'rotateNow' | 'nextShift' | 'swapSoon' | 'newWalkGuest' | 'newCarGuest'
+  | 'eatIn' | 'takeAway' | 'cash' | 'card' | 'drive' | 'liftNow' | 'crispy' | 'soggy' | 'assisted';
+
+/** src/content/roles.json: role names and descriptions, UI strings of the role play and one text per RejectReason. */
 export interface RolesContent {
   version: number;
   roles: Record<RoleId, RoleText>;
+  ui: Record<RoleUiKey, BilingualText>;
+  reject: Record<RejectReason, BilingualText>;
 }
 
 export interface GuestsContent {

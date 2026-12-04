@@ -7,6 +7,10 @@ import { OrthographicCamera, PerspectiveCamera, Vector3, type Camera } from 'thr
 import type { SpotsFile } from './loaders.ts';
 
 export type ViewMode = 'overview' | 'interior';
+/** The role-play follow camera sits on top of a base view; leaving it returns to that exact view. */
+export type FollowProvider = (aspect: number) => Pose | null;
+export const FOLLOW_FROM_OVERVIEW_MS = 900;
+export const FOLLOW_FROM_INTERIOR_MS = 600;
 
 export const VIEW_TRANSITION_MS = 700;
 export const INTERIOR_FOV_MIN = 42;
@@ -108,6 +112,12 @@ export interface Views {
   readonly orbitDeg: number;
   readonly dolly: number;
   setView(mode: ViewMode): boolean;
+  /** True from the start of the move into the follow camera until the move back has finished. */
+  readonly following: boolean;
+  /** 'in' and 'out' while a transition runs, 'on' while the follow camera is in charge, null otherwise. */
+  readonly followPhase: 'in' | 'on' | 'out' | null;
+  /** Starts the follow camera (900 ms from the overview, 600 ms from the interior; a cut with reduced motion) or, with null, leaves it. */
+  setFollow(provider: FollowProvider | null): boolean;
   setViewport(width: number, height: number): void;
   orbitBy(deg: number): void;
   dollyBy(factor: number): void;
@@ -127,6 +137,7 @@ export function createViews(opts: ViewsOptions): Views {
   let amount = 0;
   let move: { from: number; to: number; t: number; dur: number } | null = null;
   let using: Camera = opts.ortho;
+  let follow: { provider: FollowProvider; phase: 'in' | 'on' | 'out'; t: number; dur: number; from: Pose; last: Pose | null } | null = null;
   const available = !!(opts.spots.spots['SPOT_cam_room'] && opts.spots.spots['SPOT_room_centre']);
   const fovNow = () => interiorFov(aspect);
 
@@ -145,7 +156,23 @@ export function createViews(opts: ViewsOptions): Views {
     persp.updateMatrixWorld(true);
   };
 
+  const basePose = (): Pose | null => (mode === 'interior' ? interior() : overview());
+
   const refresh = () => {
+    if (follow) {
+      const live = follow.provider(aspect) ?? follow.last;
+      if (live) follow.last = live;
+      let pose: Pose | null = live;
+      if (follow.phase === 'in' && live) pose = poseAt(follow.from, live, easeInOutCubic(follow.t / follow.dur));
+      else if (follow.phase === 'out') {
+        const base = basePose();
+        pose = base && follow.from ? poseAt(follow.from, base, easeInOutCubic(follow.t / follow.dur)) : base;
+      }
+      if (pose) place(pose);
+      using = persp;
+      opts.onChange();
+      return;
+    }
     if (move) {
       const e = easeInOutCubic(move.t / move.dur);
       const a = overview();
@@ -192,7 +219,40 @@ export function createViews(opts: ViewsOptions): Views {
     get dolly() {
       return dolly;
     },
+    get following() {
+      return follow !== null;
+    },
+    get followPhase() {
+      return follow?.phase ?? null;
+    },
+    setFollow(provider) {
+      if (provider === null) {
+        if (!follow || follow.phase === 'out') return follow !== null;
+        if (opts.reduced()) {
+          follow = null;
+        } else {
+          follow = { ...follow, phase: 'out', t: 0, dur: mode === 'interior' ? FOLLOW_FROM_INTERIOR_MS : FOLLOW_FROM_OVERVIEW_MS, from: follow.last ?? follow.from };
+        }
+        refresh();
+        return true;
+      }
+      if (follow && follow.phase !== 'out') {
+        follow.provider = provider;
+        return true;
+      }
+      if (move) {
+        setAmount(move.to);
+        move = null;
+      }
+      const from = basePose();
+      if (!from) return false;
+      const reduced = opts.reduced();
+      follow = { provider, phase: reduced ? 'on' : 'in', t: 0, dur: mode === 'interior' ? FOLLOW_FROM_INTERIOR_MS : FOLLOW_FROM_OVERVIEW_MS, from, last: null };
+      refresh();
+      return true;
+    },
     setView(next) {
+      if (follow) return false;
       if (!available || next === mode) return available && next === mode;
       mode = next;
       const from = amount;
@@ -238,6 +298,17 @@ export function createViews(opts: ViewsOptions): Views {
       refresh();
     },
     tick(dtMs) {
+      if (follow) {
+        if (follow.phase !== 'on') {
+          follow.t = Math.min(follow.dur, follow.t + dtMs);
+          if (follow.t >= follow.dur) {
+            if (follow.phase === 'in') follow.phase = 'on';
+            else follow = null;
+          }
+        }
+        refresh();
+        return true;
+      }
       if (!move) return false;
       move.t = Math.min(move.dur, move.t + dtMs);
       const done = move.t >= move.dur;
@@ -254,6 +325,7 @@ export function createViews(opts: ViewsOptions): Views {
     },
     dispose() {
       move = null;
+      follow = null;
     },
   };
 }

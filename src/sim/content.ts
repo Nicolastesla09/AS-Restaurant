@@ -2,6 +2,7 @@
 // Each parser throws an Error naming the offending path.
 
 import type {
+  BilingualText,
   Channel,
   DialogueContent,
   DialogueLine,
@@ -11,7 +12,9 @@ import type {
   RecipeStep,
   RecipesContent,
   PostId,
+  RejectReason,
   RoleId,
+  RoleUiKey,
   RolesContent,
   SceneConfig,
   StaffContent,
@@ -233,5 +236,26 @@ export function parseRoles(raw: unknown): RolesContent {
     const r = obj(roles[id], p);
     out[id] = { vi: str(r.vi, `${p}.vi`), en: str(r.en, `${p}.en`), descVi: str(r.descVi, `${p}.descVi`), descEn: str(r.descEn, `${p}.descEn`) };
   }
-  return { version: num(o.version, 'roles.version'), roles: out };
+  const ui = {} as RolesContent['ui'];
+  const uiRaw = obj(o.ui, 'roles.ui');
+  for (const k of ROLE_UI_KEYS) ui[k] = bilingual(uiRaw[k], `roles.ui.${k}`);
+  const reject = {} as RolesContent['reject'];
+  const rejRaw = obj(o.reject, 'roles.reject');
+  for (const k of REJECT_REASONS) reject[k] = bilingual(rejRaw[k], `roles.reject.${k}`);
+  return { version: num(o.version, 'roles.version'), roles: out, ui, reject };
 }
+
+function bilingual(raw: unknown, path: string): BilingualText {
+  const r = obj(raw, path);
+  return { vi: str(r.vi, `${path}.vi`), en: str(r.en, `${path}.en`) };
+}
+
+export const ROLE_UI_KEYS: readonly RoleUiKey[] = [
+  'tryRole', 'tryYes', 'tryNo', 'assistHint', 'exitRole', 'you', 'rotateNow', 'nextShift', 'swapSoon', 'newWalkGuest', 'newCarGuest',
+  'eatIn', 'takeAway', 'cash', 'card', 'drive', 'liftNow', 'crispy', 'soggy', 'assisted',
+];
+
+export const REJECT_REASONS: readonly RejectReason[] = [
+  'no_control', 'wrong_role', 'unknown_target', 'not_ready', 'busy', 'rotating', 'station_busy', 'already_done', 'wrong_dish',
+  'table_dirty', 'table_occupied', 'table_too_small', 'invalid_line', 'on_break',
+];

@@ -18,6 +18,8 @@ import { buildWaypointGraph, createWaypointNav } from './waypoints.ts';
 import type { CharacterLook } from './palette.ts';
 import { counterQueuePlacement, guestClip, guestFace, guestTarget, indexSnapshot, seatedPlacement, spotPlacement, staffPlacement, type GuestMode, type Placement } from './slots.ts';
 import { createTraffic, type Traffic } from './traffic.ts';
+import { createPickProxies, type ActorPickable } from './pickProxies.ts';
+import { zoneForSlot, type FollowSubject, type ZoneName } from '../followCam.ts';
 import { loadFleet, type Fleet, type VehicleInstance } from './vehicle.ts';
 import { Walker } from './walker.ts';
 
@@ -81,6 +83,12 @@ export interface ActorSystem {
   snapToWalkable(x: number, z: number): { x: number; z: number };
   /** World point just above the head of a guest, driver or staff member (for bubbles and emotes), or null. */
   headOf(id: string): { x: number; y: number; z: number } | null;
+  /** Ids a tap can select: staff, guests on foot and the guests of the lane cars (every one has a pick proxy). */
+  ids(): string[];
+  /** Invisible pick proxies of everything tappable right now (v5 8.5). */
+  pickables(): ActorPickable[];
+  /** Position, heading and camera zone of a staff member, a guest or a car (by guest id), for the follow camera; null when it is gone. */
+  poseOf(id: string): FollowSubject | null;
   /** Plays a clip on Anh or Son (the story uses it for the lid lift); `face` is shown for a few seconds. */
   staffPlay(id: StaffId, clip: string, face?: 'smile' | 'big_smile'): boolean;
   /** Anh and Son meet at the window and high-five (a perfect rehearsal). */
@@ -130,6 +138,8 @@ interface LaneCarActor {
   route: 'lane' | 'street';
   /** Jump to the target on the next update (cars already in the lane when the view starts). */
   snap: boolean;
+  /** Invisible pick box that follows the car. */
+  proxy: Object3D;
   /** Extra driver yaw toward the window while stopped at the speaker or the window, radians. */
   look: number;
 }
@@ -154,6 +164,7 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
   let quality = opts.quality;
   let reduced = opts.reduced;
   const rng: VisualRng = createVisualRng(seed);
+  const proxies = createPickProxies();
   const root = new Group();
   root.name = 'Actors';
   opts.parent.add(root);
@@ -190,6 +201,7 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
     const look = LOOKS.heroes[id];
     const ch = kit.spawn(look, id, rng);
     ch.group.name = `staff:${id}`;
+    ch.group.add(proxies.person(id));
     root.add(ch.group);
     // the opening layout (Loan Anh in the kitchen, Son at the window); the first snapshot places them by post
     const home = staffPlacement(spots, id === 'anh' ? 'SPOT_stove' : 'SPOT_counter_staff');
@@ -296,7 +308,9 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
     if (!inst) return;
     const path = route === 'lane' ? laneRoute : streetW;
     const s = atTarget ?? 0;
-    const car: LaneCarActor = { id, guestId, inst, kin: { s, v: 0, braking: false }, spin: 0, heading: path.sample(s).yaw, exiting: false, driver: null, route, snap: false, look: 0 };
+    const proxy = proxies.car(guestId);
+    root.add(proxy);
+    const car: LaneCarActor = { id, guestId, inst, kin: { s, v: 0, braking: false }, spin: 0, heading: path.sample(s).yaw, exiting: false, driver: null, route, snap: false, look: 0, proxy };
     if (g && countCharacters() < walkerBudget() + 2) {
       const ch = kit.spawn(lookFor(g.archetype, g.id), g.id, rng);
       root.add(ch.group);
@@ -457,6 +471,7 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
         }
         const at = spawnPlacement(key);
         const ch = kit.spawn(lookFor(g.archetype, key, variant), key, rng);
+        if (!mate) ch.group.add(proxies.person(g.id));
         root.add(ch.group);
         const w = new Walker(ch, guestNav, at, { speed: 2.1 });
         a = { id: key, walker: w, mood: 'happy', leaving: false, goalKey: '', mainId: g.id };
@@ -559,6 +574,9 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
       car.heading = p.yaw;
       if (!reduced) car.spin += car.kin.v * dt / Math.max(0.2, car.inst.model.wheelRadius);
       car.inst.place(p.x, p.y, p.z, p.yaw, car.spin, car.kin.braking);
+      car.proxy.position.set(p.x, p.y, p.z);
+      car.proxy.rotation.y = p.yaw;
+      car.proxy.updateMatrix();
       if (car.driver) {
         car.inst.seatWorld(tmp);
         // Driver sits on the left (right-hand traffic: the window side), low enough that only head and shoulders clear the roof.
@@ -573,6 +591,7 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
         car.driver.update(dt, reduced);
       }
       if (car.exiting && car.kin.s >= path.length - 0.2) {
+        car.proxy.removeFromParent();
         car.driver?.char.dispose();
         car.inst.release();
         cars.delete(id);
@@ -707,6 +726,46 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
     },
     locate,
     snapToWalkable: (x, z) => guestNav.snap(x, z),
+    ids() {
+      const out: string[] = ['anh', 'son'];
+      for (const a of guests.values()) if (!a.leaving && a.id === a.mainId) out.push(a.id);
+      for (const c of cars.values()) if (!c.exiting) out.push(c.guestId);
+      return out;
+    },
+    pickables() {
+      const out: ActorPickable[] = [];
+      for (const [id, w] of staff) {
+        const proxy = w.char.group.children.find((c) => c.userData.pickId === id);
+        if (proxy) out.push({ id, proxy, owner: w.char.group });
+      }
+      for (const a of guests.values()) {
+        if (a.leaving || a.id !== a.mainId) continue;
+        const proxy = a.walker.char.group.children.find((c) => c.userData.pickId === a.id);
+        if (proxy) out.push({ id: a.id, proxy, owner: a.walker.char.group });
+      }
+      for (const c of cars.values()) if (!c.exiting) out.push({ id: c.guestId, proxy: c.proxy, owner: null });
+      return out;
+    },
+    poseOf(id) {
+      const st = staff.get(id as StaffId);
+      if (st) {
+        const slot = snapshot?.staff[id as StaffId]?.at;
+        return { x: st.x, y: st.y, z: st.z, yaw: st.yaw, kind: 'person', zone: zoneForSlot(slot) };
+      }
+      const g = guests.get(id);
+      if (g && !g.leaving) {
+        const sg = snapshot?.guests.find((x) => x.id === g.mainId);
+        const mode = g.goalKey.split(':')[0];
+        const zone: ZoneName = mode === 'seat' ? zoneForSlot(sg?.seatId) : mode === 'queue' || mode === 'pickup' ? 'front' : mode === 'wait_inside' ? 'floor' : mode === 'patio' ? 'patio' : 'front';
+        return { x: g.walker.x, y: g.walker.y, z: g.walker.z, yaw: g.walker.yaw, kind: 'person', zone };
+      }
+      const car = cars.get(id) ?? [...cars.values()].find((x) => x.guestId === id);
+      if (car && !car.exiting) {
+        const p = (car.route === 'lane' ? laneRoute : streetW).sample(car.kin.s);
+        return { x: p.x, y: p.y, z: p.z, yaw: car.heading, kind: 'car', zone: 'lane' };
+      }
+      return null;
+    },
     headOf(id) {
       const g = guests.get(id);
       if (g) {
@@ -768,6 +827,7 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
       }
       guests.clear();
       for (const c of cars.values()) {
+        c.proxy.removeFromParent();
         c.driver?.char.dispose();
         c.inst.release();
       }
@@ -822,6 +882,8 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
       for (const g of guests.values()) g.walker.char.dispose();
       for (const p of passers) p.w.char.dispose();
       for (const c of cars.values()) c.driver?.char.dispose();
+      for (const c of cars.values()) c.proxy.removeFromParent();
+      proxies.dispose();
       guestNav.dispose();
       staffNav.dispose();
       fleet.dispose();

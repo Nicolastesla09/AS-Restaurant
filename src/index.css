@@ -135,6 +135,18 @@
 }
 .mp-nametag { display: flex; align-items: center; gap: 4px; }
 .mp-nametag-key { color: #ffd27a; flex: none; }
+.mp-nametag[data-guest='true'] { background: rgba(255, 244, 222, 0.92); color: #2b2440; border-color: rgba(43, 36, 64, 0.55); font-weight: 600; } /* Night ink on cream: 13:1 */
+.mp-nametag[data-played='true'] { background: #ffd27a; color: #2b2440; border-color: #2b2440; box-shadow: 0 0 0 2px rgba(255, 210, 122, 0.55); } /* Night ink on gold: 9:1 */
+.mp-nametag.mp-label-dot {
+  width: 9px;
+  height: 9px;
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+  background: #ffd27a;
+  border: 1.5px solid #2b2440;
+}
+.mp-nametag.mp-label-dot > * { display: none; }
 .mp-nametag-chip {
   margin-left: 2px;
   padding: 0 6px;

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { ScrollText, X } from 'lucide-react';
-import type { Prefs, QualityPref } from './prefs.ts';
+import { ASSIST_CHOICES, type NameMode, type Prefs, type QualityPref } from './prefs.ts';
 import type { HudText } from './text.ts';
 
 interface SettingsPanelProps {
@@ -44,8 +44,32 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ open, prefs, t, re
 
       <div className="mt-2 space-y-3">
         <label className="flex items-center gap-3 min-h-[44px] text-sm font-semibold">
-          <input type="checkbox" className="w-5 h-5" checked={prefs.nameTags} onChange={(e) => onPrefs({ ...prefs, nameTags: e.target.checked })} data-testid="pref-nametags" />
-          {t.nameTags}
+          <span className="w-32">{t.nameTags}</span>
+          <select
+            value={prefs.nameMode}
+            onChange={(e) => onPrefs({ ...prefs, nameMode: e.target.value as NameMode })}
+            className="flex-1 min-h-[44px] rounded-xl border border-[#5E463E]/30 bg-white px-2"
+            data-testid="pref-nametags"
+          >
+            <option value="all">{t.nameModeAll}</option>
+            <option value="staff">{t.nameModeStaff}</option>
+            <option value="off">{t.nameModeOff}</option>
+          </select>
+        </label>
+        <label className="flex items-center gap-3 min-h-[44px] text-sm font-semibold">
+          <span className="w-32">{t.assistLabel}</span>
+          <select
+            value={prefs.assistSec}
+            onChange={(e) => onPrefs({ ...prefs, assistSec: Number(e.target.value) })}
+            className="flex-1 min-h-[44px] rounded-xl border border-[#5E463E]/30 bg-white px-2"
+            data-testid="pref-assist"
+          >
+            {ASSIST_CHOICES.map((n) => (
+              <option key={n} value={n}>
+                {t.assistSeconds.replace('{n}', String(n))}
+              </option>
+            ))}
+          </select>
         </label>
 
         <div>

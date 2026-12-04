@@ -18,7 +18,7 @@ import {
   WebGLRenderer,
 } from 'three';
 import { dialogueContent, guestsContent, recipesContent, rolesContent, sceneConfig, staffContent } from '../content/index.ts';
-import { capLabels, staffLabels } from './labels.ts';
+import { labelCandidates, type NameMode } from './labels.ts';
 import { DEFAULT_SIM_INPUTS } from '../sim/scenario.ts';
 import type { SimContent } from '../sim/engine.ts';
 import type { SimCommand, SimEvent, SimInputs, SimReport, SimSnapshot } from '../sim/types.ts';
@@ -36,12 +36,13 @@ import { loadScene, type LoadedScene } from './loaders.ts';
 import { MarkerError } from './markers.ts';
 import { PALETTE } from './materials/toon.ts';
 import { createPicker, type Picker } from './pick.ts';
+import { createCollider, createFollowRig, zonePose, type Collider, type FollowRig, type ZoneName } from './followCam.ts';
 import { createShopFx, hitTest, type HotspotId, type ShopFx } from './shopFx.ts';
 import { createVisualRng } from './visualRng.ts';
 import { addDays, createSky, goldenHourStartSec, phoenixToday, type PhoenixDate, type Sky, type SunState } from './sky.ts';
 
 export { CAMERA_PITCH_DEG, CAMERA_YAW_DEG };
-export type { PresetName, ComplimentInfo, SessionKind, HotspotId, BubbleSpec, PhoenixDate, SunState, ViewMode };
+export type { PresetName, ComplimentInfo, SessionKind, HotspotId, BubbleSpec, PhoenixDate, SunState, ViewMode, NameMode };
 
 /** Sky tint for the day view: Cream warmed toward Adobe (both plan 2.3 colours). */
 export const SKY_DAY = '#F6E3C2';
@@ -56,6 +57,8 @@ export const DEFAULT_SEED = 2026;
 
 /** A tap closer than this to a hot spot (CSS px) counts as a tap on it. */
 const TAP_RADIUS_PX = 30;
+/** A tap this close to a character's head or chest picks that character when no proxy was hit (CSS px). */
+const ACTOR_TAP_RADIUS_PX = 28;
 /** Pointer movement beyond this is a drag, not a tap. */
 const TAP_SLOP_PX = 8;
 /** Seconds of real time the golden-hour camera ease takes. */
@@ -88,6 +91,10 @@ export interface MiniPhoenixOptions {
   onCompliment?: (info: ComplimentInfo) => void;
   /** A tap on the sign, a pot, the mailbox or the ticket in the scene (each also has a labeled button in the HUD). */
   onHotspot?: (id: HotspotId) => void;
+  /** A tap on a person or a car in the scene (v5 8.5): the id is a staff id or a guest id. Every one is also in the Thử vai list. */
+  onActorTap?: (id: string) => void;
+  /** The follow camera ended: the user left (`exit`) or the character is gone (`gone`). */
+  onFollowEnd?: (info: { id: string; reason: 'exit' | 'gone' }) => void;
   /** Sun and light state after the sky updates (about twice a second). */
   onSky?: (state: SunState, localSec: number) => void;
   /** Fired when the automatic quality measurement settles or the tier is overridden. */
@@ -136,8 +143,14 @@ export interface MiniPhoenix {
   endRehearsal(): void;
   /** Report of the active session so far (rehearsal report). */
   requestReport(): Promise<SimReport>;
-  /** Name and role labels ("Loan Anh · Đầu bếp") above the two staff; a Settings toggle. */
-  setNameTags(on: boolean): void;
+  /** Name and role labels above everyone, only the staff, or nobody (the played character always keeps one). */
+  setNameMode(mode: NameMode): void;
+  /** Over-the-shoulder follow camera on a staff member, a guest or a car's guest; false when that actor is not in the scene. */
+  follow(id: string): boolean;
+  /** Leaves the follow camera and returns to the exact base view (overview or interior). */
+  endFollow(): void;
+  /** Id of the followed character, or null. */
+  readonly following: string | null;
   /** Quality override from the settings screen; 'auto' goes back to the frame-time measurement. */
   setQuality(tier: QualityTier | 'auto'): QualitySettings;
   readonly qualitySettings: QualitySettings;
@@ -157,6 +170,10 @@ export interface MiniPhoenix {
     /** Runs the actors forward by `sec` real seconds without drawing (screenshots in a slow headless browser). */
     advanceActors(sec: number): void;
     snapToWalkable(x: number, z: number): { x: number; z: number } | null;
+    /** Follow camera state for tests and screenshots (null when not following). */
+    followState(): { id: string; phase: string | null; pos: [number, number, number]; look: [number, number, number]; yaw: number; zone: string } | null;
+    /** Label placement result of the last frame: id, text, collapsed to a dot. */
+    labels(): Array<{ id: string; text: string; dot: boolean }>;
   };
   /** Re-reads the container size (full screen on iOS, where the visual viewport changes without a ResizeObserver entry). */
   resize(): void;
@@ -276,13 +293,26 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
   let detachControls: (() => void) | null = null;
   const abort = new AbortController();
 
+  // ---- follow camera state (v5 8.1): `followAmt` drives the interior scene switches while a character is followed
+  let followId: string | null = null;
+  let followRig: FollowRig | null = null;
+  let collider: Collider | null = null;
+  let followFirst = true;
+  let followZone: ZoneName = 'front';
+  let followAmt = 0;
+  let followAmtLive = false;
+  let focusedId: string | null = null;
+  const INDOOR_ZONES: readonly ZoneName[] = ['kitchen', 'front', 'floor'];
+  /** Interior scene amount in effect: the view's own amount, or the follow camera's while a character is followed. */
+  const effAmount = (): number => (followAmtLive ? followAmt : (views?.amount ?? 0));
+
   // ---- projection of world points to container pixels (bubbles, emotes, hints, taps)
   const tmpV = new Vector3();
   const project = (p: WorldPoint): ScreenPoint | null => {
     const cam = activeCam();
     if (!cam) return null;
     // inside, anything out of the building (the lane's cars, the patio) is clipped away, so its emotes and bubbles go too
-    if (roomBox && (views?.amount ?? 0) >= 0.5 && (p.x < roomBox.min.x || p.x > roomBox.max.x || p.z < roomBox.min.z || p.z > roomBox.max.z)) return null;
+    if (roomBox && effAmount() >= 0.5 && (p.x < roomBox.min.x || p.x > roomBox.max.x || p.z < roomBox.min.z || p.z > roomBox.max.z)) return null;
     tmpV.set(p.x, p.y, p.z).project(cam);
     if (!Number.isFinite(tmpV.x) || tmpV.z > 1) return null;
     const w = container.clientWidth;
@@ -326,25 +356,69 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     }
   };
 
-  let nameTagsOn = true;
+  let nameMode: NameMode = 'all';
   let lastSnapshot: SimSnapshot | null = null;
   let labelSig = '';
   const SOON_CHIP = { vi: 'Sắp đổi ca', en: 'Swap soon' } as const;
   const applyNameTags = () => {
     if (!feedback) return;
     const lang = document.documentElement.lang === 'en' ? 'en' : 'vi';
-    const list = nameTagsOn
-      ? capLabels(staffLabels(lastSnapshot, staffContent.staff, rolesContent, lang), quality.settings.maxLabels).map((l) => ({
-          id: l.id,
-          label: l.text,
-          owner: l.owner,
-          chip: l.soon ? SOON_CHIP[lang] : null,
-        }))
-      : [];
-    const sig = JSON.stringify(list);
+    const list = labelCandidates(lastSnapshot, staffContent.staff, rolesContent, lang, { mode: nameMode, played: followId, focused: focusedId }).map((l) => ({
+      id: l.id,
+      label: l.text,
+      owner: l.owner,
+      chip: l.soon ? SOON_CHIP[lang] : null,
+      priority: l.priority,
+      played: l.played,
+      guest: l.guest,
+    }));
+    const cap = quality.settings.maxLabels;
+    const sig = JSON.stringify([list, cap]);
     if (sig === labelSig) return;
     labelSig = sig;
-    feedback.setLabels(list);
+    feedback.setLabels(list, cap);
+  };
+
+  // ---- follow camera
+  const rebuildInterior = () => {
+    applyInterior(views?.mode === 'interior' && !followAmtLive ? 'interior' : 'overview', effAmount());
+  };
+  const stepFollow = (dtMs: number): void => {
+    // interior switches follow the zone of the character, eased over ~350 ms (a cut with reduced motion)
+    if (followAmtLive) {
+      const target = followId ? (INDOOR_ZONES.includes(followZone) ? 1 : 0) : (views?.amount ?? 0);
+      const k = reduced ? 1 : Math.min(1, dtMs / 350);
+      const next = Math.abs(target - followAmt) < 0.002 ? target : followAmt + (target - followAmt) * k;
+      if (next !== followAmt) {
+        followAmt = next;
+        rebuildInterior();
+      }
+      if (!followId && !(views?.following ?? false) && followAmt === target) {
+        followAmtLive = false;
+        rebuildInterior();
+      }
+    }
+    if (!followId || !actors || !followRig) return;
+    const s = actors.poseOf(followId);
+    if (!s) {
+      finishFollow('gone');
+      return;
+    }
+    followZone = s.zone;
+    followRig.step(Math.min(dtMs, 100) / 1000, s, followFirst);
+    followFirst = false;
+  };
+  const finishFollow = (reason: 'exit' | 'gone') => {
+    const id = followId;
+    if (!id) return;
+    followId = null;
+    actors?.highlight(null);
+    views?.setFollow(null);
+    post?.suppressTilt(false);
+    labelSig = '';
+    applyNameTags();
+    requestRender();
+    options.onFollowEnd?.({ id, reason });
   };
   let needsDraw = true;
   let tapStart: { x: number; y: number; t: number; id: number } | null = null;
@@ -360,14 +434,15 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       bridge.advance(dt);
       quality.frame(dt);
       const eased = rig.tick(Math.min(dt, 100));
-      const moving = views?.tick(Math.min(dt, 100)) ?? false;
+      stepFollow(dt);
+      const moving = (views?.tick(Math.min(dt, 100)) ?? false) || followAmtLive;
       updateSky(false);
       const moved = actors.update(dt, now);
       const pxPerMetre = renderer.domElement.height / Math.max(0.001, rig.camera.top - rig.camera.bottom);
       const fxMoved = fx?.update(Math.min(dt, 100) / 1000, pxPerMetre) ?? false;
       if (moved || fxMoved || eased || moving || needsDraw) {
         needsDraw = false;
-        cutaway?.setOpacity(Math.min(cutawayOpacityForZoom(rig.zoom, reduced), 1 - (views?.amount ?? 0)));
+        cutaway?.setOpacity(Math.min(cutawayOpacityForZoom(rig.zoom, reduced), 1 - effAmount()));
         renderFrame(dt);
         feedback?.update(now);
       }
@@ -375,7 +450,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       return;
     }
     views?.tick(16);
-    cutaway?.setOpacity(Math.min(cutawayOpacityForZoom(rig.zoom, reduced), 1 - (views?.amount ?? 0)));
+    cutaway?.setOpacity(Math.min(cutawayOpacityForZoom(rig.zoom, reduced), 1 - effAmount()));
     renderFrame(16);
   };
   const requestRender = () => {
@@ -417,11 +492,41 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     picker ??= createPicker(fx.pickTargets());
     const cam = activeCam();
     // inside, only the ticket and the pot answer a tap (the sign, mailbox and door are outside; the indoor menu board answers too)
-    const allowed = (id: HotspotId | null): HotspotId | null => (id && views?.mode === 'interior' && id !== 'ticket' && id !== 'pot' && id !== 'menu' ? null : id);
-    const direct = cam && rect.width > 0 ? allowed(picker.pick((px / rect.width) * 2 - 1, -(py / rect.height) * 2 + 1, cam)) : null;
-    const spots = views?.mode === 'interior' ? fx.hotspots().filter((h) => h.id === 'ticket' || h.id === 'pot' || h.id === 'menu') : fx.hotspots();
-    const hit = direct ?? hitTest(spots, project, px, py, TAP_RADIUS_PX);
-    if (hit) options.onHotspot?.(hit);
+    if (followId) return; // while playing, the HUD is the way to act; a tap on the scene does nothing
+    const insideNow = views?.mode === 'interior' || effAmount() >= 0.5;
+    const allowed = (id: HotspotId | null): HotspotId | null => (id && insideNow && id !== 'ticket' && id !== 'pot' && id !== 'menu' ? null : id);
+    // characters: a person or car that is clipped away indoors cannot be hit
+    const visibleActors = (actors?.pickables() ?? []).filter((a) => {
+      if (!insideNow || !roomBox) return true;
+      const at = actors?.locate(a.id);
+      return !!at && at.x >= roomBox.min.x && at.x <= roomBox.max.x && at.z >= roomBox.min.z && at.z <= roomBox.max.z;
+    });
+    const direct = cam && rect.width > 0 ? picker.pick((px / rect.width) * 2 - 1, -(py / rect.height) * 2 + 1, cam, visibleActors) : null;
+    if (direct?.kind === 'actor') {
+      options.onActorTap?.(direct.id);
+      return;
+    }
+    const directSpot = direct ? allowed(direct.id) : null;
+    if (directSpot) {
+      options.onHotspot?.(directSpot);
+      return;
+    }
+    // generous fallbacks for fat fingers: the nearest of a hot spot's anchor and a character's head or chest within reach
+    const spots = insideNow ? fx.hotspots().filter((h) => h.id === 'ticket' || h.id === 'pot' || h.id === 'menu') : fx.hotspots();
+    const spotHit = hitTest(spots, project, px, py, TAP_RADIUS_PX);
+    let actorHit: { id: string; d: number } | null = null;
+    for (const a of visibleActors) {
+      const head = actors?.headOf(a.id);
+      if (!head) continue;
+      for (const dy of [0, -0.7]) {
+        const sp = project({ x: head.x, y: head.y + dy, z: head.z });
+        if (!sp) continue;
+        const d = Math.hypot(sp.x - px, sp.y - py);
+        if (d <= ACTOR_TAP_RADIUS_PX && (!actorHit || d < actorHit.d)) actorHit = { id: a.id, d };
+      }
+    }
+    if (actorHit && !spotHit) options.onActorTap?.(actorHit.id);
+    else if (spotHit) options.onHotspot?.(spotHit);
   };
 
   const makeBridge = (kind: SessionKind, spec: SessionSpec): SimBridge => {
@@ -708,7 +813,9 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       bridgeOf()?.fastForward(gameSec);
     },
     focus(id) {
-      actors?.highlight(id);
+      actors?.highlight(id ?? followId);
+      focusedId = id;
+      applyNameTags();
       if (!id || !actors || !rig) return false;
       const at = actors.locate(id);
       if (!at) return false;
@@ -761,10 +868,48 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       const b = bridgeOf();
       return b ? b.requestReport() : Promise.reject(new Error('no session'));
     },
-    setNameTags(on) {
-      nameTagsOn = on;
+    setNameMode(mode) {
+      nameMode = mode;
       applyNameTags();
       requestRender();
+    },
+    follow(id) {
+      if (!actors || !views || !loaded || !rig) return false;
+      const s = actors.poseOf(id);
+      if (!s) return false;
+      if (followId === id) return true;
+      const wasFollowing = followId !== null;
+      collider ??= createCollider(loaded.markers.helpers.filter((n) => n.name.startsWith('COL_')));
+      followRig ??= createFollowRig(collider.cast);
+      followRig.reset();
+      followFirst = true;
+      followId = id;
+      followZone = s.zone;
+      followRig.step(0.016, s, true);
+      followFirst = false;
+      if (!wasFollowing) {
+        followAmt = views.amount;
+        followAmtLive = true;
+      }
+      const spots = loaded.spots;
+      const ok = views.setFollow((aspect) => (reduced ? zonePose(spots, followZone, aspect) : followRig!.pose(aspect)));
+      if (!ok) {
+        followId = null;
+        followAmtLive = false;
+        return false;
+      }
+      post?.suppressTilt(true);
+      actors.highlight(id);
+      labelSig = '';
+      applyNameTags();
+      requestRender();
+      return true;
+    },
+    endFollow() {
+      finishFollow('exit');
+    },
+    get following() {
+      return followId;
     },
     setQuality(tier) {
       const s = quality.override(tier);
@@ -794,6 +939,12 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
         fx,
         post,
         snapToWalkable: (x: number, z: number) => actors?.snapToWalkable(x, z) ?? null,
+        followState: () =>
+          followId && followRig
+            ? { id: followId, phase: views?.followPhase ?? null, pos: [...followRig.pos] as [number, number, number], look: [...followRig.look] as [number, number, number], yaw: followRig.yaw, zone: followZone }
+            : null,
+        labels: () =>
+          [...container.querySelectorAll<HTMLElement>('.mp-nametag')].map((n) => ({ id: n.dataset.actor ?? '', text: n.textContent ?? '', dot: n.classList.contains('mp-label-dot') })),
         advanceActors: (sec: number) => {
           for (let i = 0; i < Math.round(sec * 10); i++) actors?.update(100, performance.now());
           needsDraw = true;
@@ -811,6 +962,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       reducedQuery?.removeEventListener?.('change', onReducedChange);
       actors?.dispose();
       picker?.dispose();
+      collider?.dispose();
       fx?.dispose();
       feedback?.dispose();
       sky?.dispose();
