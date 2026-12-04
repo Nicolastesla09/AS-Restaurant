@@ -27,6 +27,7 @@ const REDUCED = opt('reduced', false) === true;
 const OUT = String(opt('out', 'tools/perf/results'));
 const SHOTS = opt('shots', null);
 const ABLATE = opt('ablate', null); // a tier: switch single costs off one at a time on that tier (overview) instead of the normal table
+const INTERIOR_TIERS = String(opt('interior-tiers', 'saver,low,medium')).split(','); // High is 40 s per frame in software GL
 const THROTTLE = Number(opt('throttle', 4));
 const port = Number(process.env.PERF_PORT ?? 4183);
 const base = `http://127.0.0.1:${port}`;
@@ -280,30 +281,31 @@ async function main() {
         await ctx.close();
         continue;
       }
-      const put = (tier, view, r) => results.rows.push({ viewport: vpName, tier, view, ...r });
+      const put = (tier, view, r) => {
+        results.rows.push({ viewport: vpName, tier, view, ...r });
+        mkdirSync(OUT, { recursive: true });
+        writeFileSync(`${OUT}/${label}.json`, JSON.stringify(results, null, 1)); // kept after every cell: a long run can be cut short
+      };
       for (const view of VIEWS.filter((v) => v !== 'follow')) {
         await hook(page, `m.setView('${view}')`);
         // the camera move runs on game frames (software GL needs many seconds for them): measure the steady view
         if (view === 'interior') await waitFor(page, 'm.debug.views.amount >= 0.999');
-        for (const tier of TIERS) {
+        for (const tier of view === 'interior' ? TIERS.filter((t) => INTERIOR_TIERS.includes(t)) : TIERS) {
           await hook(page, `m.setQuality('${tier}')`);
           // the interior is far heavier than the overview in software GL (seconds per frame): fewer frames, longer cap
-          const r = await measureWindow(page, cdp, `${tier} ${view}`, view === 'interior' ? { minFrames: 5, maxMs: 150_000, warmFrames: 3 } : {});
+          const r = await measureWindow(page, cdp, `${tier} ${view}`, view === 'interior' ? { minFrames: 3, maxMs: 90_000, warmFrames: 2 } : {});
           put(tier, view, r);
           if (SHOTS && view === 'overview') {
             mkdirSync(String(SHOTS), { recursive: true });
             await page.screenshot({ path: `${SHOTS}/${label}-${vpName}-${tier}.png` });
           }
         }
+        await hook(page, "m.setQuality('low')"); // coming back from a heavy tier takes forever in software GL
         await hook(page, "m.setView('overview')");
       }
       if (VIEWS.includes('follow')) {
         await hook(page, "m.setView('overview')");
-        await page.locator('[data-testid="open-role-panel"]').click();
-        await page.getByTestId('role-pick-anh').click();
-        const fs = page.getByTestId('try-role-fullscreen');
-        if (await fs.count()) await fs.uncheck();
-        await page.getByTestId('try-role-yes').click();
+        await hook(page, "m.follow('anh')"); // the same call the Thử vai dialog makes (Loan Anh is the cook at noon)
         await waitFor(page, "m.debug.views.followPhase === 'on'");
         await page.waitForTimeout(2000);
         for (const tier of TIERS) {
