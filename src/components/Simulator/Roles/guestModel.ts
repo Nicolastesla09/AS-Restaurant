@@ -1,11 +1,12 @@
 // Pure model of the guest and owner HUDs (v5 8.2): the checklist, queue position, ticket progress, lane strip, table plan.
 // No React, no DOM: node-tested in tests/story/guestRoles.test.ts.
-import { dialogueContent, recipesContent } from '../../../content/index.ts';
+import { banhMiContent, dialogueContent, menuContent, recipesContent } from '../../../content/index.ts';
+import { gameMenu } from '../../../sim/menu.ts';
 import { buildRecipeBook, stepsForDish } from '../../../sim/recipes.ts';
 import { realSeconds } from './roleModel.ts';
 import type { Lang as SimLang, SimSnapshot, SnapshotGuest, SnapshotTable, VehicleState } from '../../../sim/types.ts';
 
-const book = buildRecipeBook(recipesContent);
+const book = buildRecipeBook(recipesContent, banhMiContent, gameMenu(menuContent));
 
 // ---------- walk-in guest ----------
 

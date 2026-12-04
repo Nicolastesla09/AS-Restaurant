@@ -94,7 +94,7 @@ export const DEFAULT_SIM_INPUTS: SimInputs = {
   complimentChance: 0.7,
   assistAfterSec: 90,
   mistakePenaltySec: 8,
-  drinks: { enabled: false, addOnScale: 1, forgotIdShare: 0.12 },
+  drinks: { enabled: true, addOnScale: 1, forgotIdShare: 0.12 },
   roam: { holdSec: 20, returnSec: { same: 0, near: 4, far: 10 } },
   couple: { enabled: false, minGapSec: 600, maxPerDay: 8, replyWindowSec: 20, replyDelaySec: 3 },
 };

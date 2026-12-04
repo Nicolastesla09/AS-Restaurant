@@ -1,6 +1,4 @@
 import { banhMiContent, dialogueContent, guestsContent, menuContent, recipesContent, staffContent } from '../../src/content/index.ts';
-import { readFileSync } from 'node:fs';
-import { parseRecipes } from '../../src/sim/content.ts';
 import type { SimContent } from '../../src/sim/engine.ts';
 import { DEFAULT_SIM_INPUTS } from '../../src/sim/scenario.ts';
 import type { ScheduledArrival, SimEvent, SimInputs } from '../../src/sim/types.ts';
@@ -14,8 +12,8 @@ export const content: SimContent = {
   staff: staffContent,
 };
 
-/** The v6 recipes (every menu item, toast, extras, builder, checkId) on the same other content. */
-export const contentV6: SimContent = { ...content, recipes: parseRecipes(JSON.parse(readFileSync(new URL('./fixtures/recipes.v6.json', import.meta.url), 'utf8'))) };
+/** The v6 menu content (every menu item has a recipe, toast, extras, builder, checkId): the default content since the M18 golden commit. */
+export const contentV6: SimContent = content;
 
 export const SEED = 2026;
 
@@ -27,6 +25,8 @@ export function scripted(arrivals: ScheduledArrival[], patch: Partial<SimInputs>
     arrivalRates: [],
     channelSplit: null,
     scheduledArrivals: arrivals,
+    // the older tests count tickets and steps of the main dish only; the v6 tests switch drinks on themselves
+    drinks: { ...DEFAULT_SIM_INPUTS.drinks, enabled: false },
     ...patch,
   };
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MENU_ITEMS } from '../../src/data/menuData.ts';
-import { dialogueContent, guestsContent, recipesContent, sceneConfig } from '../../src/content/index.ts';
+import { dialogueContent, guestsContent, menuContent, recipesContent, sceneConfig } from '../../src/content/index.ts';
 import { parseDialogue, parseGuests, parseRecipes, parseSceneConfig } from '../../src/sim/content.ts';
 
 const EXISTING_ARCHETYPES = [
@@ -23,7 +23,7 @@ test('scene.config.json has the placeholder values from M0', () => {
 });
 
 test('recipes.json: required dishes exist, use real menu IDs, and have valid steps', () => {
-  const menuIds = new Set(MENU_ITEMS.map((m) => m.id));
+  const menuIds = new Set([...MENU_ITEMS.map((m) => m.id), ...menuContent.items.map((m) => m.id)]);
   for (const id of ['cn-thit-kho', 'bm-bbq-pork', 'fav-goi-cuon', 'ref-ca-phe-sua-da']) {
     assert.ok(recipesContent.dishes[id], `missing recipe for ${id}`);
   }

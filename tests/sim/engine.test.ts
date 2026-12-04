@@ -413,7 +413,7 @@ test('snapshot lists guests still in the shop with archetype, patience fraction 
   assert.equal(sim.snapshot().guests.length, 0, 'everyone has left by the end');
 });
 
-test('golden: the default scenario event log matches the M13 fixture (rotation off, skills 1.0; dine-in order changed on purpose)', () => {
+test('golden: the default scenario event log matches the fixture (rotation off, skills 1.0; regenerated once in M18 for the v6 menu)', () => {
   const expected = readFileSync(new URL('./fixtures/default-log.sha256', import.meta.url), 'utf8').trim();
   const actual = createHash('sha256').update(JSON.stringify(runScenario(content, DEFAULT_SIM_INPUTS, SEED).eventLog())).digest('hex');
   assert.equal(actual, expected);
@@ -775,4 +775,12 @@ test('snapshot size: a busy story shop stays under 16 KB', () => {
   }
   console.log(`snapshot size: largest ${biggest} bytes over 90 game minutes of the story shop`);
   assert.ok(biggest < 16 * 1024, `snapshot ${biggest} bytes`);
+});
+
+test('determinism with the v6 menu: three seeds, three runs each, byte-identical logs', () => {
+  for (const seed of [SEED, 7, 99]) {
+    const logs = [0, 1, 2].map(() => JSON.stringify(runScenario(contentV6, DEFAULT_SIM_INPUTS, seed).eventLog()));
+    assert.equal(logs[0], logs[1], `seed ${seed}`);
+    assert.equal(logs[1], logs[2], `seed ${seed}`);
+  }
 });
