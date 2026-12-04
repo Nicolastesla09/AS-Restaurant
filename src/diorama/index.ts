@@ -5,6 +5,8 @@
 import {
   Box3,
   type Camera,
+  Frustum,
+  Matrix4,
   type Mesh,
   type Object3D,
   Color,
@@ -29,7 +31,7 @@ import { createDirector, type ComplimentInfo, type Director, type SessionKind } 
 import type { BubbleSpec } from './feedback/bubbles.ts';
 import { createFeedbackLayer, type FeedbackLayer, type ScreenPoint, type TapHint, type WorldPoint } from './feedback/layer.ts';
 import { createPost, type Post } from './post.ts';
-import { createQuality, type QualityController, type QualitySettings, type QualityTier } from './quality.ts';
+import { ceilingFor, createQuality, deviceHints, loadAutoTier, pixelRatioFor, saveAutoTier, startTierFor, TIER_ORDER, type QualityController, type QualitySettings, type QualityTier } from './quality.ts';
 import { attachControls, CAMERA_PITCH_DEG, CAMERA_YAW_DEG, createCameraRig, presetBounds, type CameraRig, type ControlTarget, type PresetName } from './camera.ts';
 import { createViews, type Views, type ViewMode } from './views.ts';
 import { createCutaway, cutawayOpacityForZoom, type Cutaway } from './cutaway.ts';
@@ -165,7 +167,7 @@ export interface MiniPhoenix {
   /** Quality override from the settings screen; 'auto' goes back to the frame-time measurement. */
   setQuality(tier: QualityTier | 'auto'): QualitySettings;
   readonly qualitySettings: QualitySettings;
-  stats(): (ActorStats & { drawCalls: number; triangles: number; trianglesColour: number; fps: number; view: ViewMode }) | null;
+  stats(): (ActorStats & { drawCalls: number; triangles: number; trianglesColour: number; fps: number; view: ViewMode; tier: QualityTier; simThread: 'worker' | 'main' }) | null;
   /** Dev/test hook: the three scene and the loaded markers (used by screenshot scripts, never by the app). */
   readonly debug: {
     scene: Scene;
@@ -185,6 +187,11 @@ export interface MiniPhoenix {
     followState(): { id: string; phase: string | null; pos: [number, number, number]; look: [number, number, number]; yaw: number; zone: string } | null;
     /** Label placement result of the last frame: id, text, collapsed to a dot. */
     labels(): Array<{ id: string; text: string; dot: boolean }>;
+    /** Per-frame CPU time buckets of the draw loop (tools/perf). Off until `profile.on = true`; sums are in ms over `frames`. */
+    profile: { on: boolean; frames: number; sums: Record<string, number> };
+    /** Perf tooling only: the WebGL renderer and the sun, to switch single costs off and measure them. */
+    renderer: WebGLRenderer;
+    sun: DirectionalLight;
   };
   /** Re-reads the container size (full screen on iOS, where the visual viewport changes without a ResizeObserver entry). */
   resize(): void;
@@ -198,6 +205,10 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFSoftShadowMap;
+  // The shadow map is refreshed by hand (see refreshShadow): never every frame for static scenery, at most every few
+  // milliseconds for moving people and cars, and only when the sun has moved on the Battery saver tier.
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
   const canvas = renderer.domElement;
   canvas.style.display = 'block';
   canvas.style.width = '100%';
@@ -236,7 +247,20 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
   const reducedQuery = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
   let reduced = reducedQuery?.matches ?? false;
   const simulate = options.simulate === true;
-  const quality: QualityController = createQuality('medium');
+  const storage = (() => {
+    try {
+      return typeof localStorage === 'undefined' ? null : localStorage;
+    } catch {
+      return null;
+    }
+  })();
+  const hints = deviceHints();
+  const ceiling = ceilingFor(hints);
+  const rememberedTier = loadAutoTier(storage);
+  // Phones start on Low and may climb to Medium; PCs start on Medium and may climb to High. The tier the controller settled on
+  // last time is where the next visit starts. The controller keeps watching the frame time for the whole session.
+  const startTier: QualityTier = rememberedTier && TIER_ORDER.indexOf(rememberedTier) <= TIER_ORDER.indexOf(ceiling) ? rememberedTier : startTierFor(hints);
+  const quality: QualityController = createQuality({ start: startTier, ceiling });
 
   // ---- sessions: the story session (ambient shop) and an optional rehearsal, each with its own worker
   let storyBridge: SimBridge | null = null;
@@ -256,12 +280,40 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
   let post: Post | null = null;
   let nightAmount = 0;
   const applyPost = () => post?.apply(quality.settings, nightAmount, reduced);
-  /** Draws a frame: through the post-processing chain on Medium/High, straight to the screen on Low. */
+  // ---- shadows: refreshed by hand (renderer.shadowMap.autoUpdate is off)
+  let shadowDirty = true;
+  let lastShadowAt = -1e9;
+  const shadowDir = new Vector3();
+  const sunDir = new Vector3();
+  /** The sun must move this far (degrees) before the Battery saver tier redraws its static shadow map. */
+  const SHADOW_SUN_DEG = 0.35;
+  const refreshShadow = (nowMs: number) => {
+    const q = quality.settings;
+    if (!sun.castShadow || q.shadows === 'off') return;
+    if (q.shadows === 'static') {
+      if (!shadowDirty) return;
+      actors?.setCastShadows(false); // people and cars never go into the baked map
+    } else if (!shadowDirty && nowMs - lastShadowAt < q.shadowEveryMs) return;
+    renderer.shadowMap.needsUpdate = true;
+    lastShadowAt = nowMs;
+    shadowDirty = false;
+  };
+  /** Marks the shadow map stale when the sun has turned by more than SHADOW_SUN_DEG since it was last drawn. */
+  const noteSun = () => {
+    sunDir.copy(sun.position).sub(sun.target.position).normalize();
+    if (shadowDir.lengthSq() === 0 || sunDir.dot(shadowDir) < Math.cos((SHADOW_SUN_DEG * Math.PI) / 180)) {
+      shadowDir.copy(sunDir);
+      shadowDirty = true;
+    }
+  };
+
+  /** Draws a frame: through the post-processing chain on Medium/High, straight to the screen on Low and Battery saver. */
   const frameInfo = { calls: 0, triangles: 0, colour: 0 };
   renderer.info.autoReset = false; // one reset per frame, so the counters cover every pass of the chain
-  const renderFrame = (dtMs: number) => {
+  const renderFrame = (dtMs: number, nowMs = performance.now()) => {
     renderer.info.reset();
     const cam = activeCam();
+    refreshShadow(nowMs);
     if (post?.enabled && cam) {
       post.setCamera(cam);
       post.render(Math.max(0, dtMs) / 1000);
@@ -274,18 +326,26 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     frameInfo.triangles = renderer.info.render.triangles;
   };
   const applyQuality = (q: QualitySettings) => {
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.maxPixelRatio));
+    renderer.setPixelRatio(pixelRatioFor(q, window.devicePixelRatio || 1));
     if (sun.shadow.mapSize.x !== q.shadowMapSize) {
       sun.shadow.mapSize.set(q.shadowMapSize, q.shadowMapSize);
       sun.shadow.map?.dispose();
       sun.shadow.map = null;
     }
+    actors?.setCastShadows(q.shadows === 'dynamic');
+    shadowDirty = true;
     actors?.setQuality(q);
     post?.apply(q, nightAmount, reduced);
+    if (views) rebuildInterior();
     resize();
+    labelSig = '';
+    applyNameTags();
     options.onQuality?.(q);
   };
   quality.onChange(applyQuality);
+  quality.onChange((q) => {
+    if (!quality.forced) saveAutoTier(q.tier, storage);
+  });
   const onReducedChange = () => {
     reduced = reducedQuery?.matches ?? false;
     actors?.setReduced(reduced);
@@ -347,6 +407,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     if (!force && Math.abs(sec - lastSkySec) < 20) return;
     lastSkySec = sec;
     const state = sky.setLocalSec(sec);
+    noteSun();
     hemiBase.copy(hemi.color);
     if ((views?.amount ?? 0) > 0) hemi.color.lerp(WARM, 0.3 * (views?.amount ?? 0));
     options.onSky?.(state, sec);
@@ -383,11 +444,14 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       played: l.played,
       guest: l.guest,
     }));
-    const cap = quality.settings.maxLabels;
-    const sig = JSON.stringify([list, cap]);
+    const q = quality.settings;
+    const cap = q.maxLabels;
+    // without dots (Battery saver) only the best `cap` labels exist at all: the staff, the played and the focused character
+    const shown = q.labelDots ? list : list.slice(0, cap);
+    const sig = JSON.stringify([shown, cap, q.labelDots]);
     if (sig === labelSig) return;
     labelSig = sig;
-    feedback.setLabels(list, cap);
+    feedback.setLabels(shown, cap, q.labelDots);
   };
 
   // ---- follow camera
@@ -431,31 +495,104 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     requestRender();
     options.onFollowEnd?.({ id, reason });
   };
+  const profile = { on: false, frames: 0, sums: {} as Record<string, number> };
+  const lap = (name: string, t0: number): number => {
+    const t1 = performance.now();
+    profile.sums[name] = (profile.sums[name] ?? 0) + (t1 - t0);
+    return t1;
+  };
   let needsDraw = true;
+  let drewLast = false;
   let tapStart: { x: number; y: number; t: number; id: number } | null = null;
+  // ---- pausing: nothing is drawn (and game time does not run) while the tab is hidden or the canvas is off screen
+  let onScreen = true;
+  const isLive = () => onScreen && !(typeof document !== 'undefined' && document.hidden);
+  const resumeIfLive = () => {
+    if (disposed || !isLive()) return;
+    lastTs = 0; // the first frame after a pause must not see a huge dt
+    drewLast = false;
+    quality.resetWindow();
+    requestRender();
+  };
+  const onVisibility = () => resumeIfLive();
+  document.addEventListener('visibilitychange', onVisibility);
+  const intersection =
+    typeof IntersectionObserver !== 'undefined'
+      ? new IntersectionObserver((entries) => {
+          const last = entries[entries.length - 1];
+          if (!last) return;
+          onScreen = last.isIntersecting;
+          resumeIfLive();
+        })
+      : null;
+  intersection?.observe(canvas);
+  // ---- what the characters may skip: the camera frustum and the pixel size of a person at their distance
+  const viewProj = new Matrix4();
+  const viewFrustum = new Frustum();
+  let lodCam: Camera | null = null;
+  let lodHeight = 1;
+  const lodPxPerMetre = (x: number, y: number, z: number): number => {
+    const c = lodCam as (Camera & { isOrthographicCamera?: boolean; top: number; bottom: number; fov: number }) | null;
+    if (!c) return 1e3;
+    if (c.isOrthographicCamera) return lodHeight / Math.max(0.001, c.top - c.bottom);
+    const d = Math.hypot(c.position.x - x, c.position.y - y, c.position.z - z);
+    return lodHeight / Math.max(0.001, 2 * d * Math.tan((c.fov * Math.PI) / 360));
+  };
+  const updateActorView = () => {
+    const cam = activeCam();
+    if (!actors || !cam) return;
+    cam.updateMatrixWorld();
+    viewProj.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    viewFrustum.setFromProjectionMatrix(viewProj);
+    lodCam = cam;
+    lodHeight = Math.max(1, container.clientHeight);
+    actors.lod.frustum = viewFrustum;
+    actors.lod.pxPerMetre = lodPxPerMetre;
+  };
   const draw = (ts?: number) => {
     frame = 0;
     if (disposed || !rig) return;
+    if (!isLive()) return; // the loop stops here; resumeIfLive restarts it
     if (simulate && actors && bridgeOf()) {
       const bridge = bridgeOf()!;
       const now = ts ?? performance.now();
+      // frame cap (Battery saver): leave this vsync alone when the last drawn frame is too recent
+      const cap = quality.settings.fpsCap;
+      if (cap > 0 && lastTs && now - lastTs < (1000 / cap) * 0.9) {
+        frame = requestAnimationFrame(draw);
+        return;
+      }
       const dt = lastTs ? now - lastTs : 16;
       lastTs = now;
       if (dt > 0 && dt < 1000) fps = fps ? fps * 0.9 + (1000 / dt) * 0.1 : 1000 / dt;
+      let t = profile.on ? performance.now() : 0;
       bridge.advance(dt);
-      quality.frame(dt);
+      if (profile.on) t = lap('bridge', t);
       const eased = rig.tick(Math.min(dt, 100));
       stepFollow(dt);
       const moving = (views?.tick(Math.min(dt, 100)) ?? false) || followAmtLive;
       updateSky(false);
+      if (profile.on) t = lap('camera+sky', t);
+      updateActorView();
       const moved = actors.update(dt, now);
+      if (profile.on) t = lap('actors', t);
       const pxPerMetre = renderer.domElement.height / Math.max(0.001, rig.camera.top - rig.camera.bottom);
       const fxMoved = fx?.update(Math.min(dt, 100) / 1000, pxPerMetre) ?? false;
-      if (moved || fxMoved || eased || moving || needsDraw) {
+      if (profile.on) t = lap('fx', t);
+      const drawing = moved || fxMoved || eased || moving || needsDraw;
+      // only the interval between two frames that were both drawn says how fast this device renders (idle frames are cheap)
+      if (drawing && drewLast) quality.frame(dt);
+      drewLast = drawing;
+      if (drawing) {
         needsDraw = false;
         cutaway?.setOpacity(Math.min(cutawayOpacityForZoom(rig.zoom, reduced), 1 - effAmount()));
-        renderFrame(dt);
+        renderFrame(dt, now);
+        if (profile.on) t = lap('render', t);
         feedback?.update(now);
+        if (profile.on) {
+          lap('labels', t);
+          profile.frames++;
+        }
       }
       frame = requestAnimationFrame(draw);
       return;
@@ -597,7 +734,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       nowMs: () => performance.now(),
       reduced: () => reduced,
       session: () => active,
-      mistOn: () => (sky?.state.altitudeDeg ?? 0) > 35 && quality.settings.tier !== 'low',
+      mistOn: () => (sky?.state.altitudeDeg ?? 0) > 35 && quality.settings.tier !== 'low' && quality.settings.tier !== 'saver',
       onBubble: (spec2, session) => options.onBubble?.(spec2, session),
       onCompliment: (info) => options.onCompliment?.(info),
     });
@@ -633,10 +770,16 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
   let farNodes: Object3D[] = [];
   let outdoorsHidden = false;
   let lanternNode: Object3D | null = null;
+  let interiorSig = '';
   let roomBox: Box3 | null = null;
   const applyInterior = (mode: ViewMode, amount: number) => {
     const inside = amount > 0.001 || mode === 'interior';
     const full = amount >= 0.999;
+    const sig = `${inside ? 1 : 0}${full ? 1 : 0}${amount >= 0.5 ? 1 : 0}`;
+    if (sig !== interiorSig) {
+      interiorSig = sig;
+      shadowDirty = true; // roof, far ground and signs switch on or off: the baked shadow map has to follow
+    }
     for (const n of insideNodes) n.visible = !inside || !full;
     for (const n of loaded?.markers.cutaway ?? []) n.visible = !full;
     for (const n of farNodes) n.visible = !full;
@@ -653,7 +796,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     });
     const tier = quality.settings.tier;
     const day = 1 - nightAmount;
-    roomLight.intensity = tier === 'low' ? 0 : (1.2 * day + 2.2 * nightAmount) * amount;
+    roomLight.intensity = tier === 'low' || tier === 'saver' ? 0 : (1.2 * day + 2.2 * nightAmount) * amount;
     hemi.color.copy(hemiBase).lerp(WARM, 0.3 * amount);
     needsDraw = true;
     requestRender();
@@ -955,7 +1098,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     },
     stats() {
       if (!actors) return null;
-      return { ...actors.stats(), drawCalls: frameInfo.calls, triangles: frameInfo.triangles, trianglesColour: frameInfo.colour, fps: Math.round(fps), view: views?.mode ?? 'overview' };
+      return { ...actors.stats(), drawCalls: frameInfo.calls, triangles: frameInfo.triangles, trianglesColour: frameInfo.colour, fps: Math.round(fps), view: views?.mode ?? 'overview', tier: quality.settings.tier, simThread: bridgeOf()?.simThread ?? 'worker' };
     },
     get debug() {
       return {
@@ -979,6 +1122,9 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
             : null,
         labels: () =>
           [...container.querySelectorAll<HTMLElement>('.mp-nametag')].map((n) => ({ id: n.dataset.actor ?? '', text: n.textContent ?? '', dot: n.classList.contains('mp-label-dot') })),
+        profile,
+        renderer,
+        sun,
         advanceActors: (sec: number) => {
           for (let i = 0; i < Math.round(sec * 10); i++) actors?.update(100, performance.now());
           needsDraw = true;
@@ -1005,6 +1151,8 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       abort.abort();
       if (frame) cancelAnimationFrame(frame);
       observer?.disconnect();
+      intersection?.disconnect();
+      document.removeEventListener('visibilitychange', onVisibility);
       detachControls?.();
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointerup', onPointerUp);

@@ -1,12 +1,14 @@
 // Plan 13: default camera, noon, mid-rush: the reviewer can find Anh, Son, both burners, the window, the lane, the patio
 // and the mailbox without zooming. Fixed seed (the default scenario seed), game time 12:00, "Về giữa" preset, 2 percent tolerance.
 import { expect, test } from '@playwright/test';
-import { fastForward, openScene } from './helpers.ts';
+import { fastForward, hook, openScene } from './helpers.ts';
 
 for (const [name, viewport] of [['phone', { width: 390, height: 844 }], ['desktop', { width: 1280, height: 800 }]] as const) {
   test(`mid-rush at noon, centre preset (${name})`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await openScene(page, 'opening=skip');
+    // software GL is slow, so the adaptive quality would keep walking down while this test runs: pin the tier the baselines were taken on
+    await hook(page, "m.setQuality('low')");
     await page.getByRole('button', { name: 'Về giữa' }).click();
     // The shop opens at 11:00. Advance in small steps so the actors see every arrival, then freeze the sim at noon.
     for (let i = 0; i < 8; i++) {

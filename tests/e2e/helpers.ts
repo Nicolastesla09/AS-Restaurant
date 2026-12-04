@@ -4,7 +4,17 @@ export const FALLBACK_TEXT = 'Thư được giao riêng cho Anh.';
 export const FIXED_DATE = '2026-12-03';
 
 /** Opens the app on the Mini Phoenix scene and waits until the sim and the actors are running. */
-export async function openScene(page: Page, query = 'opening=skip', opts: { clock?: boolean } = {}): Promise<void> {
+export async function openScene(page: Page, query = 'opening=skip', opts: { clock?: boolean; quality?: 'auto' | 'saver' | 'low' | 'medium' | 'high' } = {}): Promise<void> {
+  // Software GL runs far below 30 fps, so the adaptive quality would keep stepping down while a test runs: tests start with the
+  // tier the app used to settle on in this browser (Low) unless they ask for another. The preference is read by the app at start.
+  const quality = opts.quality ?? 'low';
+  await page.addInitScript((q) => {
+    try {
+      if (!localStorage.getItem('mini_phoenix_prefs_v1')) localStorage.setItem('mini_phoenix_prefs_v1', JSON.stringify({ quality: q }));
+    } catch {
+      // storage blocked: the app falls back to auto
+    }
+  }, quality);
   await page.goto(`/?${query}&date=${FIXED_DATE}`);
   await page.waitForFunction(() => (window as unknown as { __miniPhoenix?: { stats(): unknown } }).__miniPhoenix?.stats() != null, undefined, { timeout: 120_000 });
   await expect(page.getByTestId('mini-phoenix-canvas')).toBeVisible();

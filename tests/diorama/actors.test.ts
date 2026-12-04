@@ -5,7 +5,7 @@ import { clampDt, createBridge, MAX_ADVANCE_MS, SnapshotBuffer, type WorkerLike 
 import { createVisualRng } from '../../src/diorama/visualRng.ts';
 import { createArcPath, DEFAULT_CAR, joinPoints, laneTargets, spacingOf, stepCar, type CarKin, type LaneCar } from '../../src/diorama/actors/arcPath.ts';
 import { counterQueuePlacement, guestClip, insideWaitPlacement, pickupWaitPlacement, queuePlacement, QUEUE_SPACING, guestTarget, indexSnapshot, OFFSTAGE, patioWaitPlacement, spotPlacement, staffPlacement, COUNTER_SPACING } from '../../src/diorama/actors/slots.ts';
-import { createQuality, HIGH_MS, MEDIUM_MS, QUALITY, tierForFrameTime } from '../../src/diorama/quality.ts';
+import { QUALITY } from '../../src/diorama/quality.ts';
 import type { PathsFile, SpotsFile } from '../../src/diorama/loaders.ts';
 import { createSim } from '../../src/sim/engine.ts';
 import type { SimEvent, SimSnapshot, SnapshotGuest } from '../../src/sim/types.ts';
@@ -238,11 +238,7 @@ test('lane convoy: six cars from the lane entry keep 1.2 car lengths all the way
 
 // ------------------------------------------------------------------------------------------------ quality
 
-test('quality tiers: frame-time thresholds, caps per plan 9.4, auto measuring and override', () => {
-  assert.equal(tierForFrameTime(HIGH_MS), 'high');
-  assert.equal(tierForFrameTime(HIGH_MS + 1), 'medium');
-  assert.equal(tierForFrameTime(MEDIUM_MS), 'medium');
-  assert.equal(tierForFrameTime(MEDIUM_MS + 1), 'low');
+test('quality tiers: caps per plan 9.4 and the lighter tiers below them', () => {
   assert.equal(QUALITY.low.maxGuests, 15);
   assert.equal(QUALITY.low.maxCars, 8);
   assert.equal(QUALITY.medium.maxGuests, 25);
@@ -251,20 +247,9 @@ test('quality tiers: frame-time thresholds, caps per plan 9.4, auto measuring an
   assert.equal(QUALITY.low.maxPixelRatio, 1);
   assert.equal(QUALITY.low.shadowMapSize, 1024);
   assert.equal(QUALITY.high.tiltShift, true);
-  const q = createQuality('medium', 1000);
-  const changes: string[] = [];
-  q.onChange((s) => changes.push(s.tier));
-  let result = null;
-  for (let i = 0; i < 100 && !result; i++) result = q.frame(40);
-  assert.equal(result?.tier, 'low');
-  assert.deepEqual(changes, ['low']);
-  assert.equal(q.settled, true);
-  assert.equal(q.override('high').tier, 'high');
-  assert.equal(q.frame(100), null, 'an override stops the measuring');
-  assert.deepEqual(changes, ['low', 'high']);
-  const slow = createQuality('high', 500);
-  assert.equal(slow.frame(900), null, 'a tab-switch gap does not count');
-});
+  assert.ok(QUALITY.saver.maxGuests < QUALITY.low.maxGuests && QUALITY.saver.maxCars < QUALITY.low.maxCars);
+}
+);
 
 // ------------------------------------------------------------------------------------------------ visual RNG isolation
 

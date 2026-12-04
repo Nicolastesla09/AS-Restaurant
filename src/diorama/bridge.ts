@@ -61,6 +61,8 @@ export interface WorkerLike {
   postMessage(message: WorkerIn): void;
   onmessage: ((e: { data: WorkerOut }) => void) | null;
   terminate(): void;
+  /** Where the sim runs: a Worker thread, or the main thread after the fallback. Absent on test doubles (they count as a worker). */
+  thread?(): 'worker' | 'main';
 }
 
 export interface BridgeOptions {
@@ -90,6 +92,8 @@ export interface SimBridge {
   /** Asks the worker for every command applied in this session so far (v5 9.1). */
   requestCommandLog(): Promise<CommandLogEntry[]>;
   readonly paused: boolean;
+  /** Where the sim runs (a Worker in a normal browser; the main thread only when the page may not create one). */
+  readonly simThread: 'worker' | 'main';
   readonly ready: boolean;
   readonly error: string | null;
   dispose(): void;
@@ -101,7 +105,7 @@ export interface SimBridge {
  * WorkerLike API. The sim is pure, so the results are identical; only the frame budget differs.
  */
 export function createResilientWorker(): WorkerLike {
-  const outer: WorkerLike = { postMessage, onmessage: null, terminate };
+  const outer: WorkerLike = { postMessage, onmessage: null, terminate, thread: () => (local || localQueue ? 'main' : 'worker') };
   const log: WorkerIn[] = []; // replayed into the fallback if the worker dies before it is ready
   let real: Worker | null = null;
   let ready = false;
@@ -277,6 +281,9 @@ export function createBridge(options: BridgeOptions = {}): SimBridge {
     },
     get paused() {
       return vis?.hidden ?? false;
+    },
+    get simThread() {
+      return worker.thread?.() ?? 'worker';
     },
     get ready() {
       return ready;

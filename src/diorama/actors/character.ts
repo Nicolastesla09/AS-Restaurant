@@ -5,6 +5,7 @@ import {
   AnimationClip,
   AnimationMixer,
   Bone,
+  Frustum,
   Group,
   LinearFilter,
   LoopOnce,
@@ -15,6 +16,7 @@ import {
   Object3D,
   Skeleton,
   SkinnedMesh,
+  Sphere,
   SRGBColorSpace,
   Texture,
   type BufferGeometry,
@@ -53,8 +55,26 @@ export const CLIP_PROPS: Record<string, Array<[string, 'R' | 'L']>> = {
 /** Clips that play once and then hand control back to the idle clip. */
 export const ONE_SHOT = new Set(['lift_lid', 'hand_off', 'ring_bell', 'wave', 'bow', 'nod', 'cheer', 'high_five', 'take_payment', 'wipe_brow', 'laugh']);
 
+/**
+ * What the characters need to know about the camera to skip work nobody sees (set once per frame by the renderer): a character
+ * outside the view is neither drawn nor animated, a small one far from the camera animates at a lower rate.
+ */
+export interface CharacterLod {
+  frustum: Frustum | null;
+  /** Pixels per metre at a world point, or null when unknown (everyone counts as near). */
+  pxPerMetre: ((x: number, y: number, z: number) => number) | null;
+}
+
+/** Height of a character in metres (the chibi rig at ACTOR_SCALE), used to turn pixels per metre into pixels. */
+const CHAR_HEIGHT_M = 2;
+/** Characters are tested as a sphere this big (props and long shadows included). */
+const CULL_RADIUS_M = 2.4;
+const cullSphere = new Sphere();
+
 export interface CharacterKit {
   readonly layout: CharLayout;
+  /** Shared view state for culling and animation levels of detail. */
+  readonly lod: CharacterLod;
   readonly clips: ReadonlyMap<string, AnimationClip>;
   spawn(look: CharacterLook, id: string, rng: VisualRng): Character;
   /** Triangles of the parts a look uses (for the budget report). */
@@ -120,8 +140,10 @@ export async function loadCharacterKit(baseUrl: string, factory: ToonFactory, si
     return names;
   };
 
+  const lod: CharacterLod = { frustum: null, pxPerMetre: null };
   const kit: CharacterKit = {
     layout,
+    lod,
     clips,
     trianglesOf(look) {
       return partNames(look).reduce((n, name) => n + (parts.get(name) ? triCount(parts.get(name)!.geometry) : 0), 0);
@@ -169,7 +191,7 @@ export async function loadCharacterKit(baseUrl: string, factory: ToonFactory, si
       const sc = look.scale ?? 1;
       const w = look.wide ?? 1;
       group.scale.set(sc * w * ACTOR_SCALE, sc * ACTOR_SCALE, sc * w * ACTOR_SCALE);
-      return new Character({ id, group, mesh, rootBone, uv, f0, f1, faceBase, layout, clips, props, rng: rng.fork(`char:${id}`), geometry: merged });
+      return new Character({ id, group, mesh, rootBone, uv, f0, f1, faceBase, layout, clips, props, rng: rng.fork(`char:${id}`), geometry: merged, lod });
     },
     dispose() {
       material.dispose();
@@ -196,6 +218,7 @@ interface CharacterParts {
   props: ReadonlyMap<string, PropProto>;
   rng: VisualRng;
   geometry: BufferGeometry;
+  lod: CharacterLod;
 }
 
 export class Character {
@@ -224,6 +247,9 @@ export class Character {
   private readonly props: ReadonlyMap<string, PropProto>;
   private readonly rng: VisualRng;
   private readonly geometry: BufferGeometry;
+  private readonly lod: CharacterLod;
+  private lodTick: number;
+  private lodAcc = 0;
   private hatKind: string | null = null;
   private hatNode: Mesh | null = null;
 
@@ -241,6 +267,8 @@ export class Character {
     this.props = parts.props;
     this.rng = parts.rng;
     this.geometry = parts.geometry;
+    this.lod = parts.lod;
+    this.lodTick = Math.floor(parts.rng.range(0, 6)); // spread the reduced-rate characters over different frames
     const { group, layout, rng } = parts;
     this.mixer = new AnimationMixer(group);
     this.blinkAt = rng.range(...layout.faces.blinkSec);
@@ -373,7 +401,29 @@ export class Character {
       this.mixer.update(0);
       return;
     }
-    this.mixer.update(dt);
+    // out of the camera's view: not drawn, not animated; small on screen: animated every 2nd or 3rd frame with the time that passed
+    let stride = 1;
+    const lod = this.lod;
+    if (lod.frustum) {
+      const p = this.group.position;
+      cullSphere.center.set(p.x, p.y + CHAR_HEIGHT_M / 2, p.z);
+      cullSphere.radius = CULL_RADIUS_M;
+      const inView = lod.frustum.intersectsSphere(cullSphere);
+      if (this.group.visible !== inView) this.group.visible = inView;
+      if (!inView) {
+        this.lodAcc = 0;
+        return;
+      }
+      if (lod.pxPerMetre) {
+        const px = lod.pxPerMetre(p.x, p.y, p.z) * CHAR_HEIGHT_M;
+        stride = px < 18 ? 3 : px < 34 ? 2 : 1;
+      }
+    } else if (!this.group.visible) this.group.visible = true;
+    this.lodAcc += dt;
+    if (stride > 1 && ++this.lodTick % stride !== 0) return;
+    const step = this.lodAcc;
+    this.lodAcc = 0;
+    this.mixer.update(step);
     if (this.faceUntil && this.clock >= this.faceUntil) {
       this.faceUntil = 0;
       this.writeFace(this.baseFace);

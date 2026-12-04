@@ -69,8 +69,8 @@ export interface FeedbackLayer {
   setHints(hints: readonly TapHint[]): void;
   /** Sign-like chip anchored to a world point, e.g. the BRB sign. Null removes it. */
   setSign(text: string | null, world: WorldPoint | null): void;
-  /** Name labels above actors (the staff). An empty list removes them. */
-  setLabels(tags: readonly NameTag[], cap?: number): void;
+  /** Name labels above actors (the staff). An empty list removes them. Without `dots`, labels over the cap are not drawn at all. */
+  setLabels(tags: readonly NameTag[], cap?: number, dots?: boolean): void;
   /** Progress rings over stations. An empty list removes them. */
   setRings(rings: readonly RingBadge[]): void;
   update(nowMs: number): void;
@@ -104,6 +104,7 @@ export function createFeedbackLayer(opts: FeedbackLayerOptions): FeedbackLayer {
   const hintEls = new Map<string, { node: HTMLElement; hint: TapHint }>();
   const tagInfo = new Map<string, { priority: number; forced: boolean }>();
   let labelCap = 99;
+  let labelDots = true;
   const tagEls = new Map<string, HTMLElement>();
   const ringEls = new Map<string, { node: HTMLElement; ring: RingBadge }>();
   let signEl: HTMLElement | null = null;
@@ -118,13 +119,63 @@ export function createFeedbackLayer(opts: FeedbackLayerOptions): FeedbackLayer {
     return n;
   };
 
+  // ---- cheap DOM updates: no layout reads per frame. Sizes are measured once per node (and again when its text changes or
+  // the fonts arrive), the container size comes from a ResizeObserver, and a style is only written when it changed.
+  let rootW = opts.container.clientWidth || 0;
+  let rootH = opts.container.clientHeight || 0;
+  const sizeObserver =
+    typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver((entries) => {
+          const r = entries[entries.length - 1]?.contentRect;
+          if (r) {
+            rootW = r.width;
+            rootH = r.height;
+          }
+        })
+      : null;
+  sizeObserver?.observe(root);
+  let sizes = new WeakMap<HTMLElement, { w: number; h: number }>();
+  void (typeof document !== 'undefined' && document.fonts?.ready?.then(() => {
+    sizes = new WeakMap();
+  }));
+  /** Layout size of a node, measured the first time it is asked for (never while it is display:none). */
+  const sizeOf = (node: HTMLElement, fallbackW: number, fallbackH: number): { w: number; h: number } => {
+    const known = sizes.get(node);
+    if (known) return known;
+    if (node.style.display === 'none') {
+      node.style.display = '';
+      written.delete(node);
+    }
+    const wasDot = node.classList.contains('mp-label-dot');
+    if (wasDot) node.classList.remove('mp-label-dot'); // a collapsed label keeps the size of the full one
+    const w = node.offsetWidth;
+    const h = node.offsetHeight;
+    if (wasDot) node.classList.add('mp-label-dot');
+    if (w > 0 && h > 0) {
+      const s = { w, h };
+      sizes.set(node, s);
+      return s;
+    }
+    return { w: w || fallbackW, h: h || fallbackH };
+  };
+  const written = new WeakMap<HTMLElement, string>();
+  const MARGIN_X = 80;
+  const MARGIN_TOP = 40;
+  const MARGIN_BOTTOM = 100;
   const place = (node: HTMLElement, p: ScreenPoint | null, dx = 0, dy = 0) => {
-    if (!p) {
+    // out of the picture (or behind the camera): hidden, so the browser does no work for it
+    const x = p ? Math.round(p.x + dx) : 0;
+    const y = p ? Math.round(p.y + dy) : 0;
+    const hide = !p || (rootW > 0 && (x < -MARGIN_X || x > rootW + MARGIN_X)) || (rootH > 0 && (y < -MARGIN_TOP || y > rootH + MARGIN_BOTTOM));
+    const next = hide ? 'none' : `translate(${x}px, ${y}px)`;
+    if (written.get(node) === next) return;
+    written.set(node, next);
+    if (hide) {
       node.style.display = 'none';
       return;
     }
     node.style.display = '';
-    node.style.transform = `translate(${Math.round(p.x + dx)}px, ${Math.round(p.y + dy)}px)`;
+    node.style.transform = next;
   };
 
   return {
@@ -179,8 +230,9 @@ export function createFeedbackLayer(opts: FeedbackLayerOptions): FeedbackLayer {
         hintEls.set(h.id, { node, hint: h });
       }
     },
-    setLabels(tags, cap = 99) {
+    setLabels(tags, cap = 99, dots = true) {
       labelCap = cap;
+      labelDots = dots;
       tagInfo.clear();
       for (const t of tags) tagInfo.set(t.id, { priority: t.priority ?? 80, forced: !!t.played });
       const keep = new Set(tags.map((t) => t.id));
@@ -201,6 +253,7 @@ export function createFeedbackLayer(opts: FeedbackLayerOptions): FeedbackLayer {
         const sig = `${t.owner ? 1 : 0}|${t.label}|${t.chip ?? ''}|${t.played ? 1 : 0}|${t.guest ? 1 : 0}`;
         if (n.dataset.sig === sig) continue;
         n.dataset.sig = sig;
+        sizes.delete(n);
         n.dataset.owner = t.owner ? 'true' : 'false';
         n.dataset.soon = t.chip ? 'true' : 'false';
         n.dataset.guest = t.guest ? 'true' : 'false';
@@ -261,7 +314,7 @@ export function createFeedbackLayer(opts: FeedbackLayerOptions): FeedbackLayer {
       }
       // bubbles: above the head; a bubble that would overlap an earlier one is pushed up (and sideways when the stack gets tall)
       const placed: Array<{ x: number; cy: number; w: number; h: number }> = [];
-      const width = root.clientWidth || Number.POSITIVE_INFINITY;
+      const width = rootW || Number.POSITIVE_INFINITY;
       for (const b of queue.all) {
         const node = bubbleEls.get(b.spec.id);
         if (!node) continue;
@@ -271,8 +324,9 @@ export function createFeedbackLayer(opts: FeedbackLayerOptions): FeedbackLayer {
           place(node, null);
           continue;
         }
-        const bw = node.offsetWidth || 160;
-        const bh = node.offsetHeight || 30;
+        const bs = sizeOf(node, 160, 30);
+        const bw = bs.w;
+        const bh = bs.h;
         const half = bw / 2 + 4;
         const x = width > half * 2 ? Math.min(width - half, Math.max(half, p.x)) : p.x;
         let y = p.y - 34;
@@ -304,15 +358,16 @@ export function createFeedbackLayer(opts: FeedbackLayerOptions): FeedbackLayer {
         const info = tagInfo.get(id);
         if (info?.forced) forced.add(id);
         // a collapsed label keeps its measured size (the dot is a style on the same node)
-        if (n.classList.contains('mp-label-dot')) n.classList.remove('mp-label-dot');
-        boxes.push({ id, priority: info?.priority ?? 80, x: p.x, y: p.y - 2, w: n.offsetWidth || 0, h: n.offsetHeight || 18 });
+        const ls = sizeOf(n, 0, 18);
+        boxes.push({ id, priority: info?.priority ?? 80, x: p.x, y: p.y - 2, w: ls.w, h: ls.h });
       }
       for (const n of hidden) place(n, null);
-      for (const pl of placeLabels(boxes, root.clientWidth, labelCap, forced)) {
+      for (const pl of placeLabels(boxes, rootW, labelCap, forced)) {
         const n = tagEls.get(pl.id);
         if (!n) continue;
-        n.classList.toggle('mp-label-dot', pl.dot);
-        place(n, { x: pl.x, y: pl.dot ? pl.y + 6 : pl.y });
+        if (n.classList.contains('mp-label-dot') !== pl.dot) n.classList.toggle('mp-label-dot', pl.dot);
+        // without dots (Battery saver) a label that found no room is simply not drawn
+        place(n, pl.dot && !labelDots ? null : { x: pl.x, y: pl.dot ? pl.y + 6 : pl.y });
       }
       for (const [id, w] of waitEls) {
         const a = opts.anchorOf(id);
@@ -351,6 +406,7 @@ export function createFeedbackLayer(opts: FeedbackLayerOptions): FeedbackLayer {
       return queue.visible.length;
     },
     dispose() {
+      sizeObserver?.disconnect();
       tagEls.clear();
       root.remove();
       bubbleEls.clear();

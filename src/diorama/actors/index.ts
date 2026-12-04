@@ -12,12 +12,13 @@ import { PALETTE } from '../materials/toon.ts';
 import type { QualitySettings } from '../quality.ts';
 import { createVisualRng, type VisualRng } from '../visualRng.ts';
 import { createArcPath, DEFAULT_CAR, joinPoints, laneTargets, stepCar, subPath, type ArcPath, type CarKin, type LaneCar, type P3 } from './arcPath.ts';
-import { ACTOR_SCALE, loadCharacterKit, type CharacterKit } from './character.ts';
+import { ACTOR_SCALE, loadCharacterKit, type CharacterKit, type CharacterLod } from './character.ts';
 import { createNav, createStraightNav, type Nav } from './crowd.ts';
 import { buildWaypointGraph, createWaypointNav } from './waypoints.ts';
 import type { CharacterLook } from './palette.ts';
 import { counterQueuePlacement, guestClip, guestFace, guestTarget, indexSnapshot, seatedPlacement, spotPlacement, staffPlacement, type GuestMode, type Placement } from './slots.ts';
 import { createTraffic, type Traffic } from './traffic.ts';
+import { createBlobShadows } from './blobShadows.ts';
 import { createPickProxies, type ActorPickable } from './pickProxies.ts';
 import { zoneForSlot, type FollowSubject, type ZoneName } from '../followCam.ts';
 import { loadFleet, type Fleet, type VehicleInstance } from './vehicle.ts';
@@ -98,6 +99,13 @@ export interface ActorSystem {
   /** Interior view: passers-by and ambient traffic leave the picture (and are not spawned) until it ends. */
   setInterior(on: boolean): void;
   setQuality(q: QualitySettings): void;
+  /**
+   * People and cars cast shadows (on) or not (off, for the baked shadow map of the Battery saver tier). Meshes that never cast
+   * (hats) are left alone; everything switched off here comes back on with `true`.
+   */
+  setCastShadows(on: boolean): void;
+  /** Camera view for culling and the animation level of detail; the renderer fills it in once per frame. */
+  readonly lod: CharacterLod;
   setReduced(reduced: boolean): void;
   /** Night amount 0..1 (head and tail lamp glow). */
   setNight(amount: number): void;
@@ -254,6 +262,8 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
   /** Seconds during which a staff member's walk goal is held (a wave before leaving for a break, the high-five). */
   const staffHold = new Map<StaffId, number>([['anh', 0], ['son', 0]]);
   let highFiveLeft = 0;
+  /** Meshes setCastShadows(false) switched off, so true can put exactly those back. */
+  const suppressedCasters: Mesh[] = [];
 
   const modelNames = [...new Set(fleet.models.map((m) => m.model))];
   const traffic: Traffic = createTraffic(
@@ -263,6 +273,9 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
     { cap: quality.ambientCars }
   );
   const ambient = new Map<number, { inst: VehicleInstance | null; heading: number }>();
+
+  // contact shadows stand in for the shadow map's people and cars on the Battery saver tier
+  const blobs = createBlobShadows(root);
 
   // ---- highlight ring
   const ring = new Mesh(new RingGeometry(0.55, 0.72, 28).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: new Color(PALETTE.lantern), transparent: true, opacity: 0.9, depthTest: false }));
@@ -720,6 +733,17 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
         if (at) ring.position.set(at.x, 0.2, at.z);
         if (!reduced) ring.scale.setScalar(1 + 0.08 * Math.sin(clockSec * 6));
       }
+      if (blobs.enabled) {
+        blobs.begin();
+        for (const w of staff.values()) blobs.person(w.x, w.y, w.z);
+        for (const a of guests.values()) if (a.walker.char.group.visible) blobs.person(a.walker.x, a.walker.y, a.walker.z);
+        for (const p of passers) if (p.w.char.group.visible) blobs.person(p.w.x, p.w.y, p.w.z);
+        for (const car of cars.values()) {
+          const at = (car.route === 'lane' ? laneRoute : streetW).sample(car.kin.s);
+          blobs.car(at.x, at.y, at.z, at.yaw);
+        }
+        blobs.end();
+      }
       const changed = dirty || !reduced;
       dirty = false;
       return changed;
@@ -852,6 +876,22 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
       ring.visible = false;
       dirty = true;
     },
+    lod: kit.lod,
+    setCastShadows(on) {
+      blobs.setEnabled(!on);
+      if (on) {
+        for (const m of suppressedCasters) m.castShadow = true;
+        suppressedCasters.length = 0;
+        return;
+      }
+      root.traverse((o) => {
+        const m = o as Mesh;
+        if (m.isMesh && m.castShadow) {
+          m.castShadow = false;
+          suppressedCasters.push(m);
+        }
+      });
+    },
     setQuality(q) {
       quality = q;
       traffic.setCap(q.ambientCars);
@@ -884,6 +924,7 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
       for (const c of cars.values()) c.driver?.char.dispose();
       for (const c of cars.values()) c.proxy.removeFromParent();
       proxies.dispose();
+      blobs.dispose();
       guestNav.dispose();
       staffNav.dispose();
       fleet.dispose();

@@ -11,6 +11,8 @@ interface SettingsPanelProps {
   reducedMotion: boolean;
   /** True once sound has actually started (the first tap happened). */
   soundLive: boolean;
+  /** Tier the automatic quality control is using right now. */
+  activeQuality?: QualityPref;
   onPrefs: (next: Prefs) => void;
   onOpenCredits: () => void;
   onClose: () => void;
@@ -19,7 +21,7 @@ interface SettingsPanelProps {
 const FIELD = 'min-h-[44px] rounded-lg border border-[#5E463E]/25 bg-white px-2 text-sm text-[#241916]';
 
 /** Settings (plan 10.1): name tags, sound and volume, quality, credits. Preferences are kept on this device. */
-export const SettingsPanel: React.FC<SettingsPanelProps> = ({ open, prefs, t, reducedMotion, soundLive, onPrefs, onOpenCredits, onClose }) => {
+export const SettingsPanel: React.FC<SettingsPanelProps> = ({ open, prefs, t, reducedMotion, soundLive, activeQuality, onPrefs, onOpenCredits, onClose }) => {
   const closeRef = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     if (!open) return;
@@ -104,12 +106,18 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ open, prefs, t, re
             <span className="w-24">{t.quality}</span>
             <select value={prefs.quality} onChange={(e) => onPrefs({ ...prefs, quality: e.target.value as QualityPref })} className={FIELD} data-testid="pref-quality">
               <option value="auto">{t.qualityAuto}</option>
-              <option value="low">Low</option>
-              <option value="medium">Medium</option>
-              <option value="high">High</option>
+              <option value="saver">{t.qualitySaver}</option>
+              <option value="low">{t.qualityLow}</option>
+              <option value="medium">{t.qualityMedium}</option>
+              <option value="high">{t.qualityHigh}</option>
             </select>
           </label>
           <p className="text-xs text-[#5E463E]">{t.qualityHelp}</p>
+          {prefs.quality === 'auto' && activeQuality && activeQuality !== 'auto' ? (
+            <p className="text-xs text-[#5E463E]" data-testid="quality-now">
+              {t.qualityNow}: {{ saver: t.qualitySaver, low: t.qualityLow, medium: t.qualityMedium, high: t.qualityHigh }[activeQuality]}
+            </p>
+          ) : null}
         </div>
 
         <p className="text-xs text-[#5E463E]" data-testid="motion-note">

@@ -36,7 +36,7 @@ import { CreditsPanel } from './Hud/CreditsPanel.tsx';
 import { MenuPanel } from './Hud/MenuPanel.tsx';
 import { FullscreenButton } from './Hud/FullscreenButton.tsx';
 import { JournalPanel } from './Hud/JournalPanel.tsx';
-import { loadPrefs, savePrefs, type Prefs } from './Hud/prefs.ts';
+import { loadPrefs, savePrefs, type Prefs, type QualityPref } from './Hud/prefs.ts';
 import { RehearsalPanel } from './Hud/RehearsalPanel.tsx';
 import { RehearsalReport } from './Hud/RehearsalReport.tsx';
 import { SceneHeader } from './Hud/SceneHeader.tsx';
@@ -71,6 +71,9 @@ function dateFromQuery(query: string): PhoenixDate | undefined {
   return m ? { year: Number(m[1]), month: Number(m[2]), day: Number(m[3]) } : undefined;
 }
 
+/** The HUD takes a new snapshot at most this often (4 a second). */
+const HUD_SNAPSHOT_MS = 250;
+
 /** React host for src/diorama plus the HUD: story buttons, camera buttons, status and the aria-live activity log. */
 interface MiniPhoenixViewProps {
   /** Read-only hand-off of a rehearsal's dish counts to the Prep Advisor. */
@@ -91,7 +94,46 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
   const [status, setStatus] = useState<SceneStatus>({ phase: 'loading' });
   const [startError, setStartError] = useState<string | null>(null);
   const [log, setLog] = useState<string[]>([]);
-  const [snapshot, setSnapshot] = useState<SimSnapshot | null>(null);
+  const [snapshot, setSnapshotNow] = useState<SimSnapshot | null>(null);
+  // The sim sends up to 10 snapshots a second; the HUD only re-renders for the newest one at most every HUD_SNAPSHOT_MS (4 a
+  // second). The first snapshot and a reset (null) go through at once; actions read the live value from snapshotRef.
+  const snapThrottle = useRef<{ last: number; timer: ReturnType<typeof setTimeout> | null; pending: SimSnapshot | null }>({ last: 0, timer: null, pending: null });
+  const setSnapshot = useCallback((snap: SimSnapshot | null) => {
+    const th = snapThrottle.current;
+    if (snap === null) {
+      if (th.timer) clearTimeout(th.timer);
+      th.timer = null;
+      th.pending = null;
+      th.last = 0;
+      setSnapshotNow(null);
+      return;
+    }
+    const wait = HUD_SNAPSHOT_MS - (performance.now() - th.last);
+    if (wait <= 0) {
+      if (th.timer) clearTimeout(th.timer);
+      th.timer = null;
+      th.pending = null;
+      th.last = performance.now();
+      setSnapshotNow(snap);
+      return;
+    }
+    th.pending = snap;
+    th.timer ??= setTimeout(() => {
+      th.timer = null;
+      const next = th.pending;
+      th.pending = null;
+      if (next) {
+        th.last = performance.now();
+        setSnapshotNow(next);
+      }
+    }, wait);
+  }, []);
+  useEffect(
+    () => () => {
+      if (snapThrottle.current.timer) clearTimeout(snapThrottle.current.timer);
+    },
+    []
+  );
   const [speed, setSpeed] = useState(15);
   const [focused, setFocused] = useState<string | null>(null);
   const handleHotspotRef = useRef<(id: HotspotId) => void>(() => undefined);
@@ -104,6 +146,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
   const [archetypeNames, setArchetypeNames] = useState<Record<string, string>>({});
   const [prefs, setPrefs] = useState<Prefs>(() => loadPrefs());
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [activeTier, setActiveTier] = useState<QualityPref | undefined>(undefined);
   const [creditsOpen, setCreditsOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [soundLive, setSoundLive] = useState(false);
@@ -308,6 +351,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
           announce(view === 'interior' ? 'interior' : 'exterior');
         },
         onSky: (state) => soundService.setNight(state.lights),
+        onQuality: (q) => setActiveTier(q.tier),
         onStatus: (s) => {
           setStatus(s);
           if (s.phase === 'ready') {
@@ -329,7 +373,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
       const message = e instanceof Error ? e.message : String(e);
       queueMicrotask(() => setStartError(message));
     }
-  }, [announce, applyEffects, config, pushLog, story]);
+  }, [announce, applyEffects, config, pushLog, setSnapshot, story]);
 
   useEffect(() => {
     containerRef.current?.querySelector('canvas')?.setAttribute('aria-label', t.sceneHelp);
@@ -463,7 +507,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
     setSpeed(speedByKind.current.story);
     h.setSpeed(speedByKind.current.story);
     pushLog(HUD_TEXT[langRef.current].log_actions.rehearsalEnd);
-  }, [pushLog, role]);
+  }, [pushLog, role, setSnapshot]);
 
   useEffect(() => {
     finishRehearsalRef.current = (snap: SimSnapshot) => {
@@ -560,7 +604,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
     setSpeed(run.spec.speed ?? 60);
     setCanReplay(false);
     pushLog(HUD_TEXT[langRef.current].log_actions.rehearsalStart);
-  }, [report, role, pushLog]);
+  }, [report, role, pushLog, setSnapshot]);
 
   const doHandoff = useCallback(() => {
     if (!report) return;
@@ -1000,6 +1044,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
         t={t}
         reducedMotion={reducedMotion}
         soundLive={soundLive}
+        activeQuality={activeTier}
         onPrefs={updatePrefs}
         onOpenCredits={() => setCreditsOpen(true)}
         onClose={() => setSettingsOpen(false)}

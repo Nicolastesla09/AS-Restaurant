@@ -1,6 +1,6 @@
 // Per-device HUD preferences (name tags, sound, quality). Stored in localStorage when it is available; the HUD works
 // without it (private windows, blocked storage).
-export type QualityPref = 'auto' | 'low' | 'medium' | 'high';
+export type QualityPref = 'auto' | 'saver' | 'low' | 'medium' | 'high';
 import type { NameMode } from '../../../diorama/labels.ts';
 export type { NameMode };
 export const ASSIST_CHOICES = [30, 60, 90, 180] as const;
@@ -22,7 +22,7 @@ export const PREFS_KEY = 'mini_phoenix_prefs_v1';
 
 export function sanitizePrefs(raw: unknown): Prefs {
   const o = (typeof raw === 'object' && raw !== null ? raw : {}) as Partial<Record<keyof Prefs | 'nameTags', unknown>>;
-  const quality = o.quality === 'low' || o.quality === 'medium' || o.quality === 'high' || o.quality === 'auto' ? o.quality : DEFAULT_PREFS.quality;
+  const quality = o.quality === 'saver' || o.quality === 'low' || o.quality === 'medium' || o.quality === 'high' || o.quality === 'auto' ? o.quality : DEFAULT_PREFS.quality;
   const volume = typeof o.volume === 'number' && Number.isFinite(o.volume) ? Math.min(1, Math.max(0, o.volume)) : DEFAULT_PREFS.volume;
   return {
     nameMode:

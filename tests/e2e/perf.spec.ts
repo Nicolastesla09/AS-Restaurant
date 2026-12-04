@@ -5,9 +5,9 @@ import { expect, test } from '@playwright/test';
 import { fastForward, hook, openScene, settle } from './helpers.ts';
 
 const BUDGET = {
-  overview: { low: 140, medium: 150, high: 150 },
-  interior: { low: 120, medium: 135, high: 140 },
-  follow: { low: 130, medium: 140, high: 150 },
+  overview: { saver: 140, low: 140, medium: 150, high: 150 },
+  interior: { saver: 120, low: 120, medium: 135, high: 140 },
+  follow: { saver: 130, low: 130, medium: 140, high: 150 },
 } as const;
 
 test('draw-call budgets per view and tier with 30 guests and 12 cars; the HUD re-renders at most 10 times a second', async ({ browser }) => {
@@ -37,7 +37,7 @@ test('draw-call budgets per view and tier with 30 guests and 12 cars; the HUD re
     await settle(page, 5000);
     return hook<number>(page, 'm.stats().drawCalls');
   };
-  for (const tier of ['low', 'medium', 'high'] as const) {
+  for (const tier of ['saver', 'low', 'medium', 'high'] as const) {
     await hook(page, "m.setView('overview')");
     const over = await calls(tier);
     await hook(page, "m.setView('interior')");
@@ -75,5 +75,36 @@ test('draw-call budgets per view and tier with 30 guests and 12 cars; the HUD re
   );
   console.log('HUD_MUTATION_BATCHES_PER_SEC', perSec);
   expect(perSec).toBeLessThanOrEqual(10);
+  await ctx.close();
+});
+
+test('Battery saver is in Cài đặt and wins over auto; auto steps down when the frames are slow; the sim runs in the Worker', async ({ browser }) => {
+  test.setTimeout(300_000);
+  // full motion: with reduced motion the scene is only drawn when something changes, and idle frames say nothing about speed
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await ctx.newPage();
+  await openScene(page);
+  // a Worker, not the main thread, in a normal browser
+  expect(await hook<string>(page, 'm.stats().simThread')).toBe('worker');
+  // the select offers the Battery saver (Vietnamese text)
+  await page.getByTestId('open-settings').click();
+  const select = page.getByTestId('pref-quality');
+  await expect(select.locator('option')).toHaveText(['Tự động', 'Tiết kiệm pin', 'Thấp', 'Vừa', 'Cao']);
+  await select.selectOption('saver');
+  await expect.poll(() => hook<string>(page, 'm.stats().tier')).toBe('saver');
+  const saver = await hook<{ post: boolean | undefined; cap: number; dots: number }>(
+    page,
+    '({ post: m.debug.post?.enabled, cap: m.qualitySettings.fpsCap, dots: m.debug.labels().filter((l) => l.dot).length })'
+  );
+  expect(saver.post).toBe(false); // no composer on the bottom tier
+  expect(saver.cap).toBe(30);
+  expect(saver.dots).toBe(0); // and no dot labels
+  // an explicit choice wins: it stays Medium however slow software GL is
+  await select.selectOption('medium');
+  await page.waitForTimeout(12_000);
+  expect(await hook<string>(page, 'm.stats().tier')).toBe('medium');
+  // auto watches the frame time: software GL is far below 30 fps, so it has to step down on its own
+  await select.selectOption('auto');
+  await expect.poll(() => hook<string>(page, 'm.stats().tier'), { timeout: 150_000, intervals: [1000] }).not.toBe('medium');
   await ctx.close();
 });
