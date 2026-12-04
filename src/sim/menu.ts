@@ -56,3 +56,14 @@ export const BOARD_COLUMNS: ReadonlyArray<{ key: 'banh_mi' | 'com_pho' | 'nuoc';
   { key: 'com_pho', classes: ['com', 'bun_pho', 'small'] },
   { key: 'nuoc', classes: ['coffee', 'tea_juice', 'beer_wine'] },
 ];
+
+/** Default order mix of the whole game menu (v6 2.1): main dishes by `mix`, non-alcoholic drinks as a main by `weight / 100` (beer and wine never as a main). */
+export function menuDishMix(items: readonly GameMenuItem[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const m of items) {
+    if (m.kind === 'drink') {
+      if (!m.alcohol) out[m.id] = Math.round(m.weight) / 100;
+    } else out[m.id] = m.mix;
+  }
+  return out;
+}

@@ -1,4 +1,6 @@
-import { dialogueContent, guestsContent, recipesContent, staffContent } from '../../src/content/index.ts';
+import { banhMiContent, dialogueContent, guestsContent, menuContent, recipesContent, staffContent } from '../../src/content/index.ts';
+import { readFileSync } from 'node:fs';
+import { parseRecipes } from '../../src/sim/content.ts';
 import type { SimContent } from '../../src/sim/engine.ts';
 import { DEFAULT_SIM_INPUTS } from '../../src/sim/scenario.ts';
 import type { ScheduledArrival, SimEvent, SimInputs } from '../../src/sim/types.ts';
@@ -7,8 +9,13 @@ export const content: SimContent = {
   recipes: recipesContent,
   dialogue: dialogueContent,
   guests: guestsContent,
+  banhmi: banhMiContent,
+  menu: menuContent,
   staff: staffContent,
 };
+
+/** The v6 recipes (every menu item, toast, extras, builder, checkId) on the same other content. */
+export const contentV6: SimContent = { ...content, recipes: parseRecipes(JSON.parse(readFileSync(new URL('./fixtures/recipes.v6.json', import.meta.url), 'utf8'))) };
 
 export const SEED = 2026;
 

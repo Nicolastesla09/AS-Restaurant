@@ -169,6 +169,9 @@ export function formToInputs(form: RehearsalForm): SimInputs {
       claypotPortions: f.portions,
       porkPortions: Math.max(1, Math.round(base.porkPortions * scale)),
       drinkPortions: Math.max(1, Math.round(base.drinkPortions * scale)),
+      chickenPortions: Math.max(1, Math.round(base.chickenPortions * scale)),
+      noodlePortions: Math.max(1, Math.round(base.noodlePortions * scale)),
+      barUnits: Math.max(1, Math.round(base.barUnits * scale)),
     },
   };
 }

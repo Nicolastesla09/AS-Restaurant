@@ -37,6 +37,14 @@ export const ACTION_ROLES: Record<PlayerActionKind, readonly RoleId[]> = {
   drive: ['guest_car'],
   say: ['guest_walk'],
   leave: ['guest_walk', 'guest_car'],
+  drink_step: ['cashier'],
+  check_id: ['cashier'],
+  build_start: ['cook'],
+  build_add: ['cook'],
+  build_done: ['cook'],
+  move_to: ['cook', 'cashier', 'owner', 'guest_walk'],
+  couple_say: ['cook', 'cashier', 'owner'],
+  help_partner: ['cook', 'cashier', 'owner'],
 };
 
 /** The prompt (action) kind that a scoped task becomes. */

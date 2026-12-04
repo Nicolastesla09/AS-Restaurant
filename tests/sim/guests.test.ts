@@ -11,6 +11,7 @@ import {
 } from '../../src/sim/guests.ts';
 import { createRng, createStreams } from '../../src/sim/rng.ts';
 import { DEFAULT_SIM_INPUTS } from '../../src/sim/scenario.ts';
+import { gameMenu } from '../../src/sim/menu.ts';
 import { content } from './helpers.ts';
 
 const dishIds = Object.keys(content.recipes.dishes).sort();
@@ -19,6 +20,8 @@ const ctx = (patch = {}) => ({
   dishIds,
   inputs: { ...DEFAULT_SIM_INPUTS, ...patch },
   streams: createStreams(1),
+  banhmi: content.banhmi,
+  menu: gameMenu(content.menu),
 });
 
 test('piecewise arrival rates by game time', () => {
@@ -139,4 +142,25 @@ test('a compliment needs satisfaction at the threshold and a lucky roll', () => 
   assert.equal(earnsCompliment(90, { rolls: { compliment: 0.4, line: 0 } }, inputs), true);
   assert.equal(earnsCompliment(90, { rolls: { compliment: 0.6, line: 0 } }, inputs), false);
   assert.equal(earnsCompliment(80, { rolls: { compliment: 0.1, line: 0 } }, inputs), false);
+});
+
+test('v6 streams: every AI guest draws exactly 10 numbers from banhmi and 4 from drinks, whatever the dish and channel', () => {
+  for (const [dish, channel] of [['fav-goi-cuon', 'drive_thru'], ['bm-bbq-pork', 'dine_in'], ['ref-ca-phe-sua-da', 'walk_up']] as const) {
+    const c = ctx();
+    createGuest(c, 'G001', 0, { atSec: 0, dishId: dish, channel });
+    const ref = createStreams(1);
+    for (let i = 0; i < 10; i++) ref.banhmi.next();
+    for (let i = 0; i < 4; i++) ref.drinks.next();
+    assert.equal(c.streams.banhmi.next(), ref.banhmi.next(), `${dish} ${channel}: banhmi`);
+    assert.equal(c.streams.drinks.next(), ref.drinks.next(), `${dish} ${channel}: drinks`);
+  }
+});
+
+test('a guest carries the order it will speak: the bánh mì spec follows the dish, the drink never goes on top of a drink', () => {
+  const c = ctx({ drinks: { enabled: true, addOnScale: 2, forgotIdShare: 0 } });
+  const bm = createGuest(c, 'G001', 0, { atSec: 0, dishId: 'bm-bbq-pork', channel: 'dine_in' });
+  assert.equal(bm.order.spec?.filling, 'thit_nuong');
+  const coffee = createGuest(c, 'G002', 0, { atSec: 0, dishId: 'ref-ca-phe-sua-da', channel: 'dine_in' });
+  assert.equal(coffee.order.spec, null);
+  assert.equal(coffee.order.drinkId, null);
 });

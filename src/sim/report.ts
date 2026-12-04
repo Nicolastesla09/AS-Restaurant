@@ -6,6 +6,9 @@ import type {
   LimitingEntry,
   LimitingResourceId,
   PostId,
+  BanhMiPart,
+  BanhMiReport,
+  MenuReport,
   SimEvent,
   SimReport,
   StaffId,
@@ -76,6 +79,8 @@ export function createReportCollector(opts: {
   quotedWindowSec: number;
   stationCapacity: Partial<Record<StationId, number>>;
   graceSec: number;
+  /** Item kinds for the menu block (drinks, alcohol); without it the block counts dishes only. */
+  menu?: ReadonlyArray<{ id: string; kind: string; alcohol: boolean }>;
 }): ReportCollector {
   const guests = new Map<string, GuestInfo>();
   const tickets = new Map<string, TicketInfo>();
@@ -101,6 +106,11 @@ export function createReportCollector(opts: {
   const seated: Record<TableArea, number> = { indoor: 0, patio: 0 };
   const occupancy: Record<TableArea, { taken: number; total: number }> = { indoor: { taken: 0, total: 0 }, patio: { taken: 0, total: 0 } };
   let tableChecks = 0;
+  const menuKind = new Map((opts.menu ?? []).map((m) => [m.id, m]));
+  /** What each placed order is worth once it is handed off. */
+  const orderInfo = new Map<string, { dishId: string; drinkId: string | null; priceUsd: number }>();
+  const menuBlock: MenuReport = { byDish: {}, drinks: 0, alcohol: 0, idChecks: 0, idForgot: 0, salesUsd: 0, avgTicketUsd: 0 };
+  const banhMi: BanhMiReport = { built: 0, byPlayer: 0, perfect: 0, playerPerfect: 0, mismatchByPart: {}, reactions: { perfect: 0, minor: 0, wrong: 0 } };
 
   const ticketFor = (id: string): TicketInfo | undefined => tickets.get(id);
 
@@ -132,6 +142,23 @@ export function createReportCollector(opts: {
             limiting: 'none',
           });
           ticketOrder.push(e.ticketId);
+          orderInfo.set(e.ticketId, { dishId: e.dishId, drinkId: e.drinkId ?? null, priceUsd: e.priceUsd ?? 0 });
+          break;
+        case 'id_checked':
+          menuBlock.idChecks += 1;
+          if (!e.ok) menuBlock.idForgot += 1;
+          break;
+        case 'banh_mi_built':
+          banhMi.built += 1;
+          if (e.by === 'player') banhMi.byPlayer += 1;
+          if (e.mismatches.length === 0) {
+            banhMi.perfect += 1;
+            if (e.by === 'player') banhMi.playerPerfect += 1;
+          }
+          for (const part of e.mismatches as BanhMiPart[]) banhMi.mismatchByPart[part] = (banhMi.mismatchByPart[part] ?? 0) + 1;
+          break;
+        case 'guest_reacted':
+          banhMi.reactions[e.verdict] += 1;
           break;
         case 'order_stocked_out': {
           stockedOut += 1;
@@ -163,6 +190,20 @@ export function createReportCollector(opts: {
         case 'handed_off': {
           const t = ticketFor(e.ticketId);
           const g = guests.get(e.guestId);
+          const sold = orderInfo.get(e.ticketId);
+          if (sold) {
+            menuBlock.byDish[sold.dishId] = (menuBlock.byDish[sold.dishId] ?? 0) + 1;
+            const main = menuKind.get(sold.dishId);
+            if (main?.kind === 'drink') {
+              menuBlock.drinks += 1;
+              if (main.alcohol) menuBlock.alcohol += 1;
+            }
+            if (sold.drinkId) {
+              menuBlock.drinks += 1;
+              if (menuKind.get(sold.drinkId)?.alcohol) menuBlock.alcohol += 1;
+            }
+            menuBlock.salesUsd += sold.priceUsd;
+          }
           if (t) {
             t.handedOffAt = e.t;
             if (t.readyAt !== null) longestHandoffWaitSec = Math.max(longestHandoffWaitSec, e.t - t.readyAt);
@@ -325,6 +366,13 @@ export function createReportCollector(opts: {
         stationUtilization,
         queueByMinute: [...queueByMinute],
         tickets: ticketReports,
+        menu: {
+          ...menuBlock,
+          byDish: { ...menuBlock.byDish },
+          salesUsd: Math.round(menuBlock.salesUsd * 100) / 100,
+          avgTicketUsd: allWaits.length ? Math.round((menuBlock.salesUsd / allWaits.length) * 100) / 100 : 0,
+        },
+        banhMi: { ...banhMi, mismatchByPart: { ...banhMi.mismatchByPart }, reactions: { ...banhMi.reactions } },
       };
     },
   };

@@ -11,6 +11,10 @@ export const DEFAULT_STATION_CAPACITY: Record<StationId, number> = {
   pack: 1,
   'window': 1,
   counter: 1,
+  oven: 2,
+  soup: 2,
+  fryer: 1,
+  bar: 2,
 };
 
 export const DEFAULT_CHANNEL_SPLIT: Record<Channel, number> = {
@@ -48,6 +52,10 @@ export const DEFAULT_SIM_INPUTS: SimInputs = {
     drinks: 4,
     pack: 1,
     'window': 1,
+    oven: 2,
+    soup: 2,
+    fryer: 1,
+    bar: 2,
   },
   sonPresent: true,
   crossCover: false,
@@ -76,7 +84,7 @@ export const DEFAULT_SIM_INPUTS: SimInputs = {
   checkTableAfterSec: 90,
   checkTableBonus: 5,
   eatSec: { base: 600, spread: 240 },
-  inventory: { baguettes: 60, claypotPortions: 40, porkPortions: 80, drinkPortions: 60 },
+  inventory: { baguettes: 60, claypotPortions: 40, porkPortions: 80, drinkPortions: 60, chickenPortions: 40, noodlePortions: 40, barUnits: 48 },
   patienceEnabled: true,
   ackWithinSec: 30,
   ackBonusSec: 60,
@@ -86,6 +94,9 @@ export const DEFAULT_SIM_INPUTS: SimInputs = {
   complimentChance: 0.7,
   assistAfterSec: 90,
   mistakePenaltySec: 8,
+  drinks: { enabled: false, addOnScale: 1, forgotIdShare: 0.12 },
+  roam: { holdSec: 20, returnSec: { same: 0, near: 4, far: 10 } },
+  couple: { enabled: false, minGapSec: 600, maxPerDay: 8, replyWindowSec: 20, replyDelaySec: 3 },
 };
 
 export function withoutSon(inputs: SimInputs): SimInputs {
@@ -104,6 +115,9 @@ export function mergeInputs(base: SimInputs, patch: SimInputsPatch): SimInputs {
     tables: normalizeTables(patch.tables ?? base.tables),
     stationCapacity: { ...base.stationCapacity, ...(patch.stationCapacity ?? {}) },
     inventory: { ...base.inventory, ...(patch.inventory ?? {}) },
+    drinks: { ...base.drinks, ...(patch.drinks ?? {}) },
+    roam: { ...base.roam, ...(patch.roam ?? {}), returnSec: { ...base.roam.returnSec, ...(patch.roam?.returnSec ?? {}) } },
+    couple: { ...base.couple, ...(patch.couple ?? {}) },
     rotation: { ...base.rotation, ...(patch.rotation ?? {}) },
     staffProfiles: {
       anh: mergeProfile(base.staffProfiles.anh, patch.staffProfiles?.anh),

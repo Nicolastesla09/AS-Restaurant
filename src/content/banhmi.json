@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "note": "Bánh mì options, guest preference profiles, spoken phrases and scoring (v6 3, v6.1 2.1). All editable. The larger loaf is shown as \"Ổ lớn / Large loaf\" everywhere; the key `big` is a code key and is never shown.",
+  "breads": {
+    "regular": { "vi": "Bánh thường", "en": "Regular", "priceAdd": 0 },
+    "big": { "vi": "Ổ lớn", "en": "Large loaf", "priceAdd": 2.0 }
+  },
+  "fillings": {
+    "thit_nuong": { "vi": "Thịt nướng than", "en": "Charcoal-grilled pork", "tray": "tray_thit_nuong" },
+    "ga_xe": { "vi": "Gà xé", "en": "Shredded chicken", "tray": "tray_ga_xe" },
+    "dac_biet": { "vi": "Đặc biệt (chả lụa, thịt nguội, xá xíu)", "en": "Special (pork roll, ham, char siu)", "tray": "tray_dac_biet" },
+    "heo_quay": { "vi": "Heo quay", "en": "Crispy pork belly", "tray": "tray_heo_quay" },
+    "chay": { "vi": "Đậu hũ sả", "en": "Lemongrass tofu", "tray": "tray_chay", "vegan": true }
+  },
+  "parts": [
+    { "id": "bread", "type": "choice", "values": ["regular", "big"], "default": "regular", "step": 1 },
+    { "id": "pate", "type": "bool", "vi": "Pate", "en": "Pâté", "step": 2, "defaultBy": { "dac_biet": true, "*": false }, "notFor": ["chay"] },
+    { "id": "mayo", "type": "bool", "vi": "Bơ (sốt trứng)", "en": "Egg butter (mayo)", "step": 2, "default": true, "veganLabel": { "vi": "Sốt chay", "en": "Vegan spread" } },
+    { "id": "filling", "type": "filling", "step": 3 },
+    { "id": "egg", "type": "bool", "vi": "Trứng ốp la", "en": "Fried egg", "step": 3, "default": false, "priceAdd": 1.5, "notFor": ["chay"] },
+    { "id": "cucumber", "type": "bool", "vi": "Dưa leo", "en": "Cucumber", "step": 4, "default": true },
+    { "id": "pickles", "type": "bool", "vi": "Đồ chua (cải chua)", "en": "Pickled carrot & daikon", "step": 4, "default": true },
+    { "id": "herbs", "type": "bool", "vi": "Rau ngò", "en": "Cilantro", "step": 4, "default": true },
+    { "id": "chili", "type": "level", "values": [0, 1, 2], "vi": ["Không ớt", "Ít ớt", "Nhiều ớt"], "en": ["No chili", "A little chili", "Extra chili"], "step": 5, "default": 1 },
+    { "id": "soy", "type": "bool", "vi": "Nước tương", "en": "Soy drizzle", "step": 6, "default": true }
+  ],
+  "steps": [
+    { "n": 1, "vi": "Chọn bánh & nướng", "en": "Bread & toast" },
+    { "n": 2, "vi": "Phết pate, bơ", "en": "Pâté & butter" },
+    { "n": 3, "vi": "Cho nhân", "en": "Filling" },
+    { "n": 4, "vi": "Rau & đồ chua", "en": "Veg & pickles" },
+    { "n": 5, "vi": "Ớt", "en": "Chili" },
+    { "n": 6, "vi": "Nước tương", "en": "Soy" },
+    { "n": 7, "vi": "Gói lại", "en": "Wrap it" }
+  ],
+  "prefs": {
+    "default": { "big": 0.2, "pateFlip": 0.25, "mayoOff": 0.08, "egg": 0.12, "cucumberOff": 0.08, "picklesOff": 0.1, "herbsOff": 0.15, "chili": [0.25, 0.45, 0.3], "soyOff": 0.1 },
+    "byArchetype": {
+      "AZ Spice Lover": { "chili": [0.02, 0.18, 0.8] },
+      "Snowbird": { "chili": [0.6, 0.35, 0.05], "herbsOff": 0.3 },
+      "Vietnamese Expat": { "pateFlip": 0.1, "chili": [0.1, 0.4, 0.5] },
+      "construction-worker": { "big": 0.6, "egg": 0.35 }
+    }
+  },
+  "phrases": {
+    "big": { "vi": "ổ lớn", "en": "large loaf", "mix": "ổ lớn" },
+    "pate:true": { "vi": "thêm pate", "en": "with pâté", "mix": "thêm pate" },
+    "pate:false": { "vi": "không pate", "en": "no pâté", "mix": "no pate nha" },
+    "mayo:false": { "vi": "không bơ", "en": "no mayo", "mix": "no mayo" },
+    "egg:true": { "vi": "thêm trứng", "en": "add an egg", "mix": "thêm trứng" },
+    "cucumber:false": { "vi": "không dưa leo", "en": "no cucumber", "mix": "no dưa leo" },
+    "pickles:false": { "vi": "không đồ chua", "en": "no pickles", "mix": "no đồ chua" },
+    "herbs:false": { "vi": "không ngò", "en": "no cilantro", "mix": "no ngò" },
+    "chili:0": { "vi": "không ớt", "en": "no chili", "mix": "no chili" },
+    "chili:2": { "vi": "nhiều ớt", "en": "extra chili", "mix": "nhiều ớt" },
+    "soy:false": { "vi": "không nước tương", "en": "no soy", "mix": "no soy sauce" }
+  },
+  "scoring": { "perfectBonus": 5, "perPart": 6, "wrongFilling": 20, "wrongBread": 8, "maxPenalty": 30, "minBuildSec": 20, "perLayerSec": 4 }
+}

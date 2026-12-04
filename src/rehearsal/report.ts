@@ -15,6 +15,10 @@ export const RESOURCE_NAME_EN: Record<LimitingResourceId, string> = {
   portions: 'Out of ingredients',
   break: 'Break time',
   rotation: 'Shift swap',
+  oven: 'Bánh mì oven',
+  soup: 'Broth pots',
+  fryer: 'Fryer',
+  bar: 'Beer and drinks bar',
 };
 export const RESOURCE_NAME: Record<LimitingResourceId, string> = {
   burner: 'Lò niêu',
@@ -25,6 +29,10 @@ export const RESOURCE_NAME: Record<LimitingResourceId, string> = {
   portions: 'Hết nguyên liệu',
   break: 'Giờ nghỉ',
   rotation: 'Đang đổi ca',
+  oven: 'Lò nướng bánh',
+  soup: 'Nồi nước dùng',
+  fryer: 'Bếp chiên',
+  bar: 'Quầy bia & nước',
 };
 
 /** One plain sentence per resource: what it means for the shop. */
@@ -37,6 +45,10 @@ export const RESOURCE_PLAIN: Record<LimitingResourceId, string> = {
   portions: 'Hết nguyên liệu nên có món không làm được.',
   break: 'Có người đang nghỉ nên bếp hoặc cửa sổ thiếu một tay.',
   rotation: 'Hai người đang đi đổi ca và bàn giao nên đơn kế tiếp phải chờ.',
+  oven: 'Lò nướng bánh mì đang đầy, bánh mì mới phải chờ lò trống.',
+  soup: 'Hai nồi nước dùng đang bận, phở và bún bò phải chờ.',
+  fryer: 'Bếp chiên đang bận nên chả giò phải chờ.',
+  bar: 'Quầy bia và nước đang bận nên đồ uống phải chờ.',
 };
 
 export const RESOURCE_PLAIN_EN: Record<LimitingResourceId, string> = {
@@ -48,6 +60,10 @@ export const RESOURCE_PLAIN_EN: Record<LimitingResourceId, string> = {
   portions: 'Ingredients ran out, so some dishes cannot be made.',
   break: 'Someone is on a break, so the kitchen or the window is a pair of hands short.',
   rotation: 'Both people are walking over and handing the posts over, so the next order waits.',
+  oven: 'The bánh mì oven is full, so new sandwiches wait for a free slot.',
+  soup: 'Both broth pots are busy, so phở and bún bò wait.',
+  fryer: 'The fryer is busy, so spring rolls wait.',
+  bar: 'The beer and drinks bar is busy, so drinks wait.',
 };
 
 export const CHANNEL_NAME: Record<Channel, string> = { drive_thru: 'Xe qua cửa sổ', walk_up: 'Mang đi', dine_in: 'Ăn tại quán' };
@@ -62,6 +78,10 @@ const STATION_NAME_EN: Record<StationId, string> = {
   pack: 'Packing table',
   window: 'Window',
   counter: 'Cashier counter',
+  oven: 'Banh mi oven',
+  soup: 'Broth pots',
+  fryer: 'Fryer',
+  bar: 'Beer and drinks bar',
 };
 const STATION_NAME: Record<StationId, string> = {
   burner: 'Lò niêu',
@@ -72,6 +92,10 @@ const STATION_NAME: Record<StationId, string> = {
   pack: 'Bàn gói',
   window: 'Cửa sổ',
   counter: 'Quầy thu ngân',
+  oven: 'Lò nướng bánh',
+  soup: 'Nồi nước dùng',
+  fryer: 'Bếp chiên',
+  bar: 'Quầy bia & nước',
 };
 
 export const resourceName = (id: LimitingResourceId | 'none', lang: ReportLang = 'vi'): string =>

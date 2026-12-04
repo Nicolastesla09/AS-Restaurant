@@ -23,6 +23,12 @@
       "partySize": {
         "min": 1,
         "max": 2
+      },
+      "drinkChance": 0.55,
+      "drinkMix": {
+        "coffee": 0.55,
+        "tea_juice": 0.35,
+        "beer_wine": 0.1
       }
     },
     {
@@ -46,6 +52,12 @@
       "partySize": {
         "min": 1,
         "max": 1
+      },
+      "drinkChance": 0.6,
+      "drinkMix": {
+        "coffee": 0.6,
+        "tea_juice": 0.25,
+        "beer_wine": 0.15
       }
     },
     {
@@ -92,6 +104,12 @@
       "partySize": {
         "min": 1,
         "max": 2
+      },
+      "drinkChance": 0.4,
+      "drinkMix": {
+        "coffee": 0.35,
+        "tea_juice": 0.4,
+        "beer_wine": 0.25
       }
     },
     {
@@ -115,6 +133,12 @@
       "partySize": {
         "min": 1,
         "max": 3
+      },
+      "drinkChance": 0.55,
+      "drinkMix": {
+        "coffee": 0.5,
+        "tea_juice": 0.25,
+        "beer_wine": 0.25
       }
     },
     {
@@ -161,6 +185,12 @@
       "partySize": {
         "min": 2,
         "max": 2
+      },
+      "drinkChance": 0.35,
+      "drinkMix": {
+        "coffee": 0.3,
+        "tea_juice": 0.6,
+        "beer_wine": 0.1
       }
     },
     {
@@ -207,6 +237,12 @@
       "partySize": {
         "min": 1,
         "max": 1
+      },
+      "drinkChance": 0.5,
+      "drinkMix": {
+        "coffee": 0.2,
+        "tea_juice": 0.4,
+        "beer_wine": 0.4
       }
     },
     {
@@ -276,6 +312,12 @@
       "partySize": {
         "min": 2,
         "max": 2
+      },
+      "drinkChance": 0.5,
+      "drinkMix": {
+        "coffee": 0.3,
+        "tea_juice": 0.3,
+        "beer_wine": 0.4
       }
     },
     {
@@ -299,6 +341,12 @@
       "partySize": {
         "min": 1,
         "max": 1
+      },
+      "drinkChance": 0.3,
+      "drinkMix": {
+        "coffee": 0.5,
+        "tea_juice": 0.5,
+        "beer_wine": 0.0
       }
     },
     {
@@ -391,6 +439,12 @@
       "partySize": {
         "min": 1,
         "max": 1
+      },
+      "drinkChance": 0.6,
+      "drinkMix": {
+        "coffee": 0.3,
+        "tea_juice": 0.3,
+        "beer_wine": 0.4
       }
     }
   ]

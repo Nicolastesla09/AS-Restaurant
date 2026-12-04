@@ -12,7 +12,10 @@ import {
   type GuestRecord,
 } from './guests.ts';
 import { createLane, type LaneModel, type LaneNotice } from './lane.ts';
-import { buildRecipeBook, portionsFor, stepsForDish, type RecipeBook } from './recipes.ts';
+import { buildRecipeBook, companionStepsFor, portionsFor, stepsForDish, type RecipeBook } from './recipes.ts';
+import { mismatches, PART_ORDER, penalty, priceAdd, verdict } from './banhmi.ts';
+import { gameMenu, type GameMenuItem } from './menu.ts';
+import { assistSpec, plainSpec } from './guests.ts';
 import { createReportCollector, type ReportCollector } from './report.ts';
 import { createStreams, type Streams } from './rng.ts';
 import { canSeat, chooseTable, createTables, type TableRec } from './tables.ts';
@@ -45,6 +48,11 @@ import {
   type StaffState,
 } from './staff.ts';
 import type {
+  BanhMiContent,
+  BanhMiPart,
+  BanhMiSpec,
+  GuestOrder,
+  MenuContent,
   DialogueContent,
   GuestsContent,
   Lang,
@@ -80,6 +88,10 @@ export interface SimContent {
   recipes: RecipesContent;
   dialogue: DialogueContent;
   guests: GuestsContent;
+  /** Bánh mì options and preference profiles (v6 3.1). */
+  banhmi: BanhMiContent;
+  /** The game menu (v6 2.1): kinds, classes, alcohol flags, portions and mix. */
+  menu: MenuContent;
   /** Display names and the owner flag, as data (the sim never hard-codes a person's name). */
   staff: StaffContent;
 }
@@ -129,6 +141,16 @@ interface TicketRec {
   urgent: boolean;
   crispy: boolean | null;
   running: boolean;
+  /** The bánh mì this ticket makes (null for every other dish and for a drink add-on). */
+  spec: BanhMiSpec | null;
+  drinkId: string | null;
+  /** v6 4.2: a drink add-on points at its main ticket; a main ticket lists its add-ons. */
+  companionOf: string | null;
+  companions: string[];
+  priceUsd: number;
+  /** What was built at the bench: the ticket's own spec for an AI build (set when the builder step ends). */
+  built: BanhMiSpec | null;
+  builtBy: 'ai' | 'player' | 'assist' | null;
 }
 
 type Job =
@@ -137,7 +159,8 @@ type Job =
   | { id: number; kind: 'bus'; finishAt: number; staff: StaffId; tableIndex: number }
   | { id: number; kind: 'seat'; finishAt: number; staff: StaffId; guestId: string; tableIndex: number }
   | { id: number; kind: 'check'; finishAt: number; staff: StaffId; guestId: string; tableIndex: number }
-  | { id: number; kind: 'greet'; finishAt: number; staff: StaffId; guestId: string };
+  | { id: number; kind: 'greet'; finishAt: number; staff: StaffId; guestId: string }
+  | { id: number; kind: 'check_id'; finishAt: number; staff: StaffId; guestId: string };
 
 type EngineTask = SchedTask & {
   kind: 'step' | 'take_order' | 'bus' | 'seat' | 'check';
@@ -158,18 +181,27 @@ const SLOT_FOR_STATION: Record<StationId, string> = {
   pack: 'SPOT_pack',
   'window': 'SPOT_window',
   counter: 'SPOT_counter_staff',
+  oven: 'SPOT_oven',
+  soup: 'SPOT_soup',
+  fryer: 'SPOT_fryer',
+  bar: 'SPOT_bar',
 };
 
 const pad = (n: number, width = 3) => String(n).padStart(width, '0');
+/** Snapshot numbers keep three decimals: it is a view, and it keeps the message small. */
+const round3 = (x: number): number => Math.round(x * 1000) / 1000;
 
 export function createSim(content: SimContent, initialInputs: SimInputs, seed: number): Sim {
-  const book: RecipeBook = buildRecipeBook(content.recipes);
+  const menu: GameMenuItem[] = gameMenu(content.menu);
+  const menuById = new Map(menu.map((m) => [m.id, m]));
+  const book: RecipeBook = buildRecipeBook(content.recipes, content.banhmi, menu);
   const dishIds = Object.keys(book.dishes).sort();
   const takeOrderStep = book.service.takeOrder[0];
   const busStep = book.service.bus[0];
   const seatStep = book.service.seat[0];
   const checkStep = book.service.checkTable[0];
   const greetStep = book.service.greet[0];
+  const checkIdStep = book.service.checkId?.[0] ?? null;
 
   let inputs: SimInputs = mergeInputs(initialInputs, {});
   const clock = createClock(inputs.startLocalSec);
@@ -178,6 +210,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     quotedWindowSec: inputs.quotedWindowSec,
     stationCapacity: stationCapacities(inputs),
     graceSec: inputs.limitGraceSec,
+    menu,
   });
 
   const log: SimEvent[] = [];
@@ -241,7 +274,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
   const nameOf = (id: StaffId): string => content.staff.staff[id].name;
 
   function resourceForStation(task: EngineTask, station: StationId): LimitingResourceId {
-    if (station === 'burner') return 'burner';
+    if (station === 'burner' || station === 'oven' || station === 'soup' || station === 'fryer' || station === 'bar') return station;
     return task.step.role === 'cook' ? 'cook' : 'front';
   }
 
@@ -309,6 +342,11 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     t.cancelled = true;
     t.status = 'abandoned';
     if (!t.running) releaseUnit(t);
+    // a cancelled main ticket cancels its drink add-ons (v6 4.2)
+    for (const id of t.companions) {
+      const c = tickets.get(id);
+      if (c && !c.cancelled && c.status !== 'closed') cancelTicket(c);
+    }
   }
 
   function abandon(g: GuestRecord, now: number) {
@@ -329,7 +367,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
 
   function spawnGuest(now: number, scheduled?: ScheduledArrival) {
     const id = `G${pad(nextGuest++)}`;
-    const g = createGuest({ guests: content.guests, dishIds, inputs, streams }, id, now, scheduled);
+    const g = createGuest({ guests: content.guests, dishIds, inputs, streams, banhmi: content.banhmi, menu }, id, now, scheduled);
     guests.set(id, g);
     counts.arrived += 1;
     emit({
@@ -375,6 +413,8 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       const ts = t.steps[t.cursor];
       if (ts.state !== 'pending') continue;
       const g = guests.get(t.guestId)!;
+      // the first service step waits until every drink add-on is ready: one bag, one tray (v6 4.2)
+      if (ts.phase === 'service' && t.companions.some((id) => tickets.get(id)?.status !== 'ready')) continue;
       // food is carried out only to a guest who has a table
       if (g.channel === 'dine_in' && ts.phase === 'service' && ts.step.name === 'run' && g.seatId === null) continue;
       if (g.channel === 'drive_thru' && ts.phase === 'service' && ts.step.station === 'window') {
@@ -407,7 +447,8 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
         since: g.readyToOrderAt,
         waitingSince: g.readyToOrderAt,
         role: takeOrderStep.role,
-        handsSec: takeOrderStep.handsSec,
+        // an alcoholic drink adds the ID check to the same job (v6 4.3)
+        handsSec: takeOrderStep.handsSec + (checkIdStep && g.idCheck === 'needed' ? checkIdStep.handsSec : 0),
         station: null,
         guestId: g.id,
         step: takeOrderStep,
@@ -497,6 +538,14 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     return m ? `SPOT_table_${m[1]}` : 'SPOT_dining';
   }
 
+  /** The cashier looks at the ID: an alcoholic drink stays, or (the guest forgot it) becomes the non-alcoholic fallback. */
+  function runIdCheck(g: GuestRecord, who: StaffId, now: number) {
+    const ok = g.order.alcoholFallback === null;
+    g.idCheck = ok ? 'ok' : 'forgot';
+    if (!ok) g.order = { ...g.order, drinkId: g.order.alcoholFallback };
+    emit({ t: now, type: 'id_checked', guestId: g.id, staff: who, ok, drinkId: g.order.drinkId ?? '' });
+  }
+
   function startAssignment(a: Assignment<EngineTask>, unitChosen: number | null, now: number) {
     const task = a.task;
     const person = staff[a.staff];
@@ -508,6 +557,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     if (task.kind === 'take_order') {
       const g = guests.get(task.guestId!)!;
       g.phase = 'ordering';
+      if (checkIdStep && g.idCheck === 'needed') runIdCheck(g, a.staff, now);
       if (!g.acknowledged) {
         const waited = now - (g.readyToOrderAt ?? now);
         const within = waited <= inputs.ackWithinSec;
@@ -599,12 +649,47 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
 
   // ---------- job completion ----------
 
+  const v6Events = book.extras !== undefined;
+
+  function makeTicket(
+    g: GuestRecord,
+    dishId: string,
+    plan: ReturnType<typeof stepsForDish>,
+    now: number,
+    extra: { spec: BanhMiSpec | null; drinkId: string | null; priceUsd: number }
+  ): TicketRec {
+    return {
+      id: `T${pad(nextTicket++)}`,
+      guestId: g.id,
+      dishId,
+      channel: g.channel,
+      status: 'placed',
+      steps: plan.map((p) => ({ step: p.step, phase: p.phase, state: 'pending', eligibleAt: now })),
+      cursor: 0,
+      placedAt: now,
+      cookCount: plan.filter((p) => p.phase === 'cook').length,
+      held: null,
+      cancelled: false,
+      urgent: false,
+      crispy: null,
+      running: false,
+      spec: extra.spec,
+      drinkId: extra.drinkId,
+      companionOf: null,
+      companions: [],
+      priceUsd: extra.priceUsd,
+      built: null,
+      builtBy: null,
+    };
+  }
+
   function completeJob(job: Job, now: number) {
     if (job.kind === 'take_order') {
       const g = guests.get(job.guestId)!;
       if (g.phase === 'done') return;
       emit({ t: now, type: 'step_finished', ticketId: null, guestId: g.id, step: takeOrderStep.name });
-      const needs = portionsFor(g.dishId);
+      const order = g.order;
+      const needs = portionsFor(g.dishId, menu);
       if (needs.some((k) => inventory[k] <= 0)) {
         emit({ t: now, type: 'order_stocked_out', guestId: g.id, dishId: g.dishId });
         collector.limit('portions', now, `${g.id} could not get ${g.dishId} because prepared portions reached 0.`);
@@ -614,29 +699,37 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
         if (car) applyLaneNotices(lane.leave(car.id, now), now);
         return;
       }
+      // a drink add-on whose portions ran out is simply left off
+      let drinkId = order.drinkId;
+      if (drinkId && portionsFor(drinkId, menu).some((k) => inventory[k] <= 0)) drinkId = null;
       for (const k of needs) inventory[k] -= 1;
-      const plan = stepsForDish(book, g.dishId, g.channel);
-      const ticket: TicketRec = {
-        id: `T${pad(nextTicket++)}`,
-        guestId: g.id,
-        dishId: g.dishId,
-        channel: g.channel,
-        status: 'placed',
-        steps: plan.map((p) => ({ step: p.step, phase: p.phase, state: 'pending', eligibleAt: now })),
-        cursor: 0,
-        placedAt: now,
-        cookCount: plan.filter((p) => p.phase === 'cook').length,
-        held: null,
-        cancelled: false,
-        urgent: false,
-        crispy: null,
-        running: false,
-      };
+      if (drinkId) for (const k of portionsFor(drinkId, menu)) inventory[k] -= 1;
+      const spec = order.spec;
+      const mainItem = menuById.get(g.dishId);
+      const mainPrice = mainItem ? mainItem.priceUsd + (spec ? priceAdd(spec, content.banhmi) : 0) : 0;
+      const plan = stepsForDish(book, g.dishId, g.channel, { spec });
+      const ticket = makeTicket(g, g.dishId, plan, now, { spec, drinkId, priceUsd: mainPrice });
       tickets.set(ticket.id, ticket);
       g.ticketId = ticket.id;
+      let companion: TicketRec | null = null;
+      if (drinkId) {
+        const drinkItem = menuById.get(drinkId);
+        companion = makeTicket(g, drinkId, companionStepsFor(book, drinkId), now, { spec: null, drinkId: null, priceUsd: drinkItem?.priceUsd ?? 0 });
+        companion.companionOf = ticket.id;
+        ticket.companions.push(companion.id);
+        tickets.set(companion.id, companion);
+      }
       // dine-in guests now wait for a table (the kitchen already has the ticket); everyone else waits for food
       g.phase = g.channel === 'dine_in' ? 'waiting_seat' : 'waiting_food';
-      emit({ t: now, type: 'order_placed', ticketId: ticket.id, guestId: g.id, dishId: g.dishId });
+      emit({
+        t: now,
+        type: 'order_placed',
+        ticketId: ticket.id,
+        guestId: g.id,
+        dishId: g.dishId,
+        // the v6 fields appear with the v6 recipes, so a log made with older content stays byte-identical
+        ...(v6Events ? { ...(spec ? { spec } : {}), ...(drinkId ? { drinkId } : {}), ...(companion ? { companionId: companion.id } : {}), priceUsd: mainPrice + (companion?.priceUsd ?? 0) } : {}),
+      });
       const car = carOf(g);
       if (car) lane.markOrdered(car.id);
       return;
@@ -653,6 +746,10 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     }
     if (job.kind === 'greet') {
       emit({ t: now, type: 'step_finished', ticketId: null, guestId: job.guestId, step: greetStep.name });
+      return;
+    }
+    if (job.kind === 'check_id') {
+      emit({ t: now, type: 'step_finished', ticketId: null, guestId: job.guestId, step: checkIdStep?.name ?? 'check_id' });
       return;
     }
     if (job.kind === 'check') {
@@ -686,6 +783,17 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     t.cursor = job.stepIndex + 1;
     if (next) next.eligibleAt = now;
     const g = guests.get(t.guestId)!;
+    if (ts.step.builder && t.spec) {
+      // the AI cook builds exactly what the ticket says (v6 3.5); a played build sets `built` itself
+      t.built = t.spec;
+      t.builtBy = 'ai';
+      emit({ t: now, type: 'banh_mi_built', ticketId: t.id, by: 'ai', spec: t.spec, mismatches: [], accuracy: 1 });
+    }
+    if (t.companionOf) {
+      // a drink add-on has no hand-off of its own: it is ready for the main ticket's bag or tray
+      if (job.stepIndex + 1 === t.steps.length) t.status = 'ready';
+      return;
+    }
     if (job.stepIndex + 1 === t.cookCount) {
       t.status = 'ready';
       emit({ t: now, type: 'ticket_ready', ticketId: t.id, guestId: g.id });
@@ -694,9 +802,22 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     }
     if (job.stepIndex + 1 === t.steps.length) {
       t.status = 'handed_off';
+      for (const id of t.companions) {
+        const c = tickets.get(id);
+        if (c) c.status = 'closed'; // carried out together with the main ticket
+      }
       emit({ t: now, type: 'handed_off', ticketId: t.id, guestId: g.id, staff: job.staff });
       g.waitSec = now - g.arrivedAt;
       g.satisfaction = satisfactionScore(g.waitSec, inputs.quotedWindowSec, t.crispy);
+      if (t.spec && t.steps.some((x) => x.step.builder)) {
+        // v6 3.5: every bánh mì hand-off carries a reaction; only a played perfect build earns the bonus
+        const miss = mismatches(t.spec, t.built ?? t.spec);
+        const v = verdict(miss);
+        const delta = v === 'perfect' ? (t.builtBy === 'player' ? content.banhmi.scoring.perfectBonus : 0) : -penalty(miss, content.banhmi);
+        g.satisfaction = Math.max(0, Math.min(100, g.satisfaction + delta));
+        g.reaction = v;
+        emit({ t: now, type: 'guest_reacted', guestId: g.id, ticketId: t.id, verdict: v, mismatches: miss, delta });
+      }
       counts.served += 1;
       const car = carOf(g);
       if (car) lane.markHandedOff(car.id);
@@ -981,6 +1102,14 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
         return `The kitchen post (${nameOf(holderOf('kitchen'))}) was busy when ${what} needed it (${at}).`;
       case 'front':
         return `The front post (${nameOf(holderOf('front'))}) was busy when ${what} needed it (${at}).`;
+      case 'oven':
+        return `Lò nướng bánh: both toaster-oven slots were busy when ${what} needed one (${at}).`;
+      case 'soup':
+        return `Nồi nước dùng: both stockpots were busy when ${what} needed one (${at}).`;
+      case 'fryer':
+        return `Bếp chiên: the fryer was busy when ${what} needed it (${at}).`;
+      case 'bar':
+        return `Quầy bia & nước: the bar was busy when ${what} needed it (${at}).`;
       case 'rotation':
         return `${what} waited for the shift swap (${at}).`;
       case 'break':
@@ -1101,8 +1230,23 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
   };
 
   /** What auto-assist would choose for a player guest (pre-drawn from the `player` stream). */
-  function assistChoice(g: GuestRecord): { dishId: string; dineIn: boolean; payment: 'card' } {
-    return { dishId: dishIds[Math.min(dishIds.length - 1, Math.floor(g.assistRolls.dish * dishIds.length))], dineIn: g.assistRolls.dineIn < 0.5, payment: 'card' };
+  const mainDishIds = dishIds.filter((d) => menuById.get(d)?.kind !== 'drink');
+  function assistChoice(g: GuestRecord): { dishId: string; dineIn: boolean; payment: 'card'; spec: BanhMiSpec | null } {
+    const pool = mainDishIds.length > 0 ? mainDishIds : dishIds;
+    const dishId = pool[Math.min(pool.length - 1, Math.floor(g.assistRolls.dish * pool.length))];
+    return { dishId, dineIn: g.assistRolls.dineIn < 0.5, payment: 'card', spec: assistSpec(menu, content.banhmi, dishId, g.assistRolls.spec) };
+  }
+
+  const optionsOf = (spec: BanhMiSpec): Omit<BanhMiSpec, 'filling'> => {
+    const { filling: _filling, ...rest } = spec;
+    return rest;
+  };
+
+  /** What a `choose_order` becomes: absent options are the dish's defaults, an absent drink is none (v6 3.4 leniency). */
+  function orderFromChoice(dishId: string, options: Omit<BanhMiSpec, 'filling'> | undefined, drinkId: string | null | undefined): GuestOrder {
+    const base = plainSpec(menu, content.banhmi, dishId);
+    const spec = base ? (options ? { ...options, filling: base.filling } : base) : null;
+    return { dishId, spec, drinkId: drinkId ?? null, alcoholFallback: null };
   }
 
   /** The player leaves a guest that is still in the shop: the AI carries on with it. */
@@ -1117,6 +1261,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     if (g.dishId === '') {
       const c = assistChoice(g);
       g.dishId = c.dishId;
+      g.order = { dishId: c.dishId, spec: c.spec, drinkId: null, alcoholFallback: null };
       if (g.channel !== 'drive_thru') g.channel = c.dineIn ? 'dine_in' : 'walk_up';
     }
   }
@@ -1185,7 +1330,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     if (control) releaseControl('player', now);
     // own id sequences, so the ids of the AI guests and cars never shift when a player guest appears
     const id = `P${pad(nextPlayerGuest++)}`;
-    const g = createPlayerGuest({ guests: content.guests, dishIds, inputs, streams }, id, now, channel);
+    const g = createPlayerGuest({ guests: content.guests, dishIds, inputs, streams, banhmi: content.banhmi, menu }, id, now, channel);
     guests.set(id, g);
     counts.arrived += 1;
     emit({ t: now, type: 'guest_arrived', guestId: id, archetype: g.archetype, channel: g.channel, language: g.language, dishId: '', partySize: 1, player: true });
@@ -1232,6 +1377,12 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
         if (g.dishId !== '') return 'already_done';
         if (g.phase !== 'waiting_order' || g.readyToOrderAt === null || (car ? car.state !== 'order_point' : !atCounterHead(g))) return 'not_ready';
         if (!dishIds.includes(action.dishId)) return 'unknown_target';
+        if (action.drinkId) {
+          const drink = menuById.get(action.drinkId);
+          if (!drink || drink.kind !== 'drink' || !dishIds.includes(action.drinkId)) return 'unknown_target';
+          if (menuById.get(action.dishId)?.kind === 'drink') return 'wrong_option';
+          if (drink.alcohol && (car || !action.dineIn)) return 'no_alcohol';
+        }
         return null;
       }
       case 'pay': {
@@ -1268,6 +1419,9 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       case 'choose_order':
         g.dishId = action.dishId;
         if (!car) g.channel = action.dineIn ? 'dine_in' : 'walk_up';
+        g.order = orderFromChoice(action.dishId, action.options, action.drinkId);
+        // a guest who plays always has their ID: the check happens and passes
+        g.idCheck = g.order.drinkId && menuById.get(g.order.drinkId)?.alcohol ? 'needed' : 'none';
         g.payment = action.payment ?? (car ? null : 'card');
         if (!car && g.channel === 'walk_up') g.partySize = 1;
         break;
@@ -1308,7 +1462,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     switch (prompt.kind) {
       case 'choose_order': {
         const c = assistChoice(g);
-        action = { kind: 'choose_order', dishId: c.dishId, dineIn: g.channel === 'drive_thru' ? false : c.dineIn, payment: g.channel === 'drive_thru' ? null : c.payment };
+        action = { kind: 'choose_order', dishId: c.dishId, dineIn: g.channel === 'drive_thru' ? false : c.dineIn, payment: g.channel === 'drive_thru' ? null : c.payment, ...(c.spec ? { options: optionsOf(c.spec) } : {}) };
         break;
       }
       case 'pay':
@@ -1438,6 +1592,19 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     jobs.push({ id: nextJob++, kind: 'greet', finishAt: now + hands, staff: id, guestId: g.id });
   }
 
+  /** The first part of the order that differs from what the guest wants (`drink` for the drink), or null. */
+  function optionMistake(g: GuestRecord, options: Omit<BanhMiSpec, 'filling'> | undefined, drinkId: string | null | undefined): BanhMiPart | 'drink' | null {
+    const want = g.order.spec;
+    if (options && want) {
+      for (const part of PART_ORDER) {
+        if (part === 'filling') continue;
+        if (options[part] !== want[part]) return part;
+      }
+    }
+    if (drinkId !== undefined && (drinkId ?? null) !== (g.order.drinkId ?? null)) return 'drink';
+    return null;
+  }
+
   function playerAction(action: PlayerAction, now: number) {
     const refuse = (reason: RejectReason) => {
       if (control) {
@@ -1523,8 +1690,49 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
           emit({ t: now, type: 'order_mistake', guestId: g.id, wrongDishId: action.dishId, dishId: g.dishId });
           return;
         }
+        // v6: options and drink are optional (absent: the guest's own order); present ones are checked part by part
+        const drinkAsked = action.drinkId;
+        if (drinkAsked && menuById.get(drinkAsked)?.alcohol) {
+          if (g.channel !== 'dine_in') return refuse('no_alcohol');
+          if (g.idCheck === 'needed') return refuse('id_needed');
+        }
+        const wrongPart = optionMistake(g, action.options, drinkAsked);
+        if (wrongPart) {
+          refuse('wrong_option');
+          control.stats.mistakes += 1;
+          playerTotals.mistakes += 1;
+          const person = staff[id];
+          const penaltySec = Math.round(inputs.mistakePenaltySec / 2);
+          person.busyUntil = now + penaltySec;
+          person.busySec += penaltySec;
+          person.at = slotFor(task);
+          person.task = 'order_mistake';
+          person.taskTicket = null;
+          emit({ t: now, type: 'order_mistake', guestId: g.id, wrongDishId: action.dishId, dishId: g.dishId, part: wrongPart });
+          return;
+        }
         accept();
         tryStart(task, id, now);
+        return;
+      }
+      case 'check_id': {
+        const g = guests.get(action.guestId);
+        if (!g || g.phase === 'done') return refuse('unknown_target');
+        if (g.idCheck === 'ok' || g.idCheck === 'forgot') return refuse('already_done');
+        if (g.idCheck !== 'needed' || !checkIdStep || g.phase !== 'waiting_order' || g.readyToOrderAt === null) return refuse('not_ready');
+        const hands = skilledHands(checkIdStep.handsSec, checkIdStep.role, staff[id], skillTable());
+        const block = actorBlock(id, now, hands);
+        if (block) return refuse(block);
+        accept();
+        const person = staff[id];
+        person.busyUntil = now + hands;
+        person.busySec += hands;
+        person.at = g.channel === 'drive_thru' ? 'SPOT_window' : 'SPOT_counter_staff';
+        person.task = checkIdStep.name;
+        person.taskTicket = null;
+        runIdCheck(g, id, now);
+        emit({ t: now, type: 'step_started', ticketId: null, guestId: g.id, step: checkIdStep.name, staff: id, station: null, unit: null, handsSec: hands, penalized: false });
+        jobs.push({ id: nextJob++, kind: 'check_id', finishAt: now + hands, staff: id, guestId: g.id });
         return;
       }
       case 'seat': {
@@ -1691,7 +1899,20 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       ticketId: busy ? p.taskTicket : null,
       reserved: p.reserved,
       rotating: busy && p.task === 'rotate',
+      roam: null,
+      building: null,
+      resting: false,
+      home: false,
     };
+  }
+
+  /** A guest's order is visible to the HUD only once it is spoken: the greeting, the order itself, or the car at the speaker (v6 3.3). */
+  function orderSpoken(g: GuestRecord): boolean {
+    if (g.dishId === '') return false;
+    if (g.manual) return true;
+    if (g.acknowledged || g.phase === 'ordering' || g.phase === 'waiting_food' || g.phase === 'eating' || g.phase === 'seating' || g.phase === 'waiting_seat') return true;
+    const car = carOf(g);
+    return !!car && (car.state === 'order_point' || car.state === 'creep' || car.state === 'window');
   }
 
   function snapshot(): SimSnapshot {
@@ -1727,7 +1948,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
           channel: g.channel,
           language: g.language,
           phase: g.phase,
-          patience: g.patienceStart > 0 ? Math.max(0, Math.min(1, g.patience / g.patienceStart)) : 1,
+          patience: g.patienceStart > 0 ? round3(Math.max(0, Math.min(1, g.patience / g.patienceStart))) : 1,
           vehicleId: g.vehicleId,
           seatId: g.seatId,
           partySize: g.partySize,
@@ -1740,7 +1961,11 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
           paid: g.paid,
           carState: carOf(g) ? (carOf(g)!.state === 'despawned' ? null : (carOf(g)!.state as VehicleState)) : null,
           gate: carOf(g) && carOf(g)!.manual && !carOf(g)!.go && carOf(g)!.notified === carOf(g)!.state ? (carOf(g)!.state as VehicleState) : null,
-          eaten: g.phase === 'eating' ? Math.max(0, Math.min(1, (now - (g.arrivedAt + (g.waitSec ?? 0))) / Math.max(1, g.eatSec))) : null,
+          eaten: g.phase === 'eating' ? round3(Math.max(0, Math.min(1, (now - (g.arrivedAt + (g.waitSec ?? 0))) / Math.max(1, g.eatSec)))) : null,
+          order: orderSpoken(g) ? { dishId: g.order.dishId, spec: g.order.spec, drinkId: g.order.drinkId } : null,
+          idCheck: orderSpoken(g) ? g.idCheck : 'none',
+          roam: null,
+          reaction: g.reaction,
         })),
       seats,
       staff: { anh: snapshotStaff('anh', now), son: snapshotStaff('son', now) },
@@ -1759,9 +1984,15 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
           status: t.status,
           step: t.cursor < t.steps.length ? t.steps[t.cursor].step.name : null,
           crispy: t.crispy,
+          companionOf: t.companionOf,
+          spec: t.spec,
+          drinkId: t.drinkId,
+          priceUsd: t.priceUsd,
+          build: null,
         })),
       player: snapshotPlayer(),
       counts: { ...counts },
+      couple: { open: null, count: 0 },
     };
   }
 

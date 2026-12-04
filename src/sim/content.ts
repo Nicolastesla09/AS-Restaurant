@@ -8,6 +8,11 @@ import type {
   DialogueLine,
   GuestArchetypeDef,
   GuestsContent,
+  BanhMiContent,
+  BanhMiPartDef,
+  BanhMiPart,
+  BanhMiPrefs,
+  FillingId,
   MenuContent,
   MenuItemDef,
   PortionKey,
@@ -38,6 +43,10 @@ const STATIONS: readonly StationId[] = [
   'pack',
   'window',
   'counter',
+  'oven',
+  'soup',
+  'fryer',
+  'bar',
 ];
 
 function fail(path: string, msg: string): never {
@@ -97,6 +106,7 @@ function parseStep(v: unknown, path: string): RecipeStep {
     handsSec: num(o.handsSec, `${path}.handsSec`),
     stationSec: num(o.stationSec, `${path}.stationSec`),
     ...(o.label === undefined ? {} : { label: parseLabel(o.label, `${path}.label`) }),
+    ...(o.builder === true ? { builder: true } : {}),
   };
 }
 
@@ -114,10 +124,20 @@ export function parseRecipes(raw: unknown): RecipesContent {
     dishes[id] = { steps: parseSteps(obj(d, `recipes.dishes.${id}`).steps, `recipes.dishes.${id}.steps`) };
   }
   const svc = obj(o.service, 'recipes.service');
+  let extras: RecipesContent['extras'];
+  if (o.extras !== undefined) {
+    const ex = obj(o.extras, 'recipes.extras');
+    extras = { egg: parseSteps(ex.egg, 'recipes.extras.egg'), bigBread: { toastSec: num(obj(ex.bigBread, 'recipes.extras.bigBread').toastSec, 'recipes.extras.bigBread.toastSec') } };
+  }
+  for (const [id, d] of Object.entries(dishes)) {
+    const builders = d.steps.filter((x) => x.builder).length;
+    if (builders > 1) fail(`recipes.dishes.${id}.steps`, 'has more than one builder step');
+  }
   return {
     version: num(o.version, 'recipes.version'),
     note: typeof o.note === 'string' ? o.note : undefined,
     dishes,
+    ...(extras ? { extras } : {}),
     service: {
       greet: parseSteps(svc.greet, 'recipes.service.greet'),
       takeOrder: parseSteps(svc.takeOrder, 'recipes.service.takeOrder'),
@@ -127,6 +147,7 @@ export function parseRecipes(raw: unknown): RecipesContent {
       checkTable: parseSteps(svc.checkTable, 'recipes.service.checkTable'),
       patioRun: parseSteps(svc.patioRun, 'recipes.service.patioRun'),
       bus: parseSteps(svc.bus, 'recipes.service.bus'),
+      ...(svc.checkId !== undefined ? { checkId: parseSteps(svc.checkId, 'recipes.service.checkId') } : {}),
     },
   };
 }
@@ -174,6 +195,8 @@ export function parseGuests(raw: unknown): GuestsContent {
         spread: num(pat.spread, `${p}.patienceSec.spread`),
       },
       partySize: { min, max },
+      ...(ao.drinkChance !== undefined ? { drinkChance: Math.min(1, num(ao.drinkChance, `${p}.drinkChance`)) } : {}),
+      ...(ao.drinkMix !== undefined ? { drinkMix: parseDrinkMix(ao.drinkMix, `${p}.drinkMix`) } : {}),
     };
   });
   if (archetypes.length === 0) fail('guests.archetypes', 'must not be empty');
@@ -182,6 +205,13 @@ export function parseGuests(raw: unknown): GuestsContent {
     note: typeof o.note === 'string' ? o.note : undefined,
     archetypes,
   };
+}
+
+function parseDrinkMix(v: unknown, path: string): Record<string, number> {
+  const o = obj(v, path);
+  const out: Record<string, number> = {};
+  for (const k of ['coffee', 'tea_juice', 'beer_wine']) out[k] = num(o[k], `${path}.${k}`);
+  return out;
 }
 
 export function parseSceneConfig(raw: unknown): SceneConfig {
@@ -261,6 +291,7 @@ export const ROLE_UI_KEYS: readonly RoleUiKey[] = [
 export const REJECT_REASONS: readonly RejectReason[] = [
   'no_control', 'wrong_role', 'unknown_target', 'not_ready', 'busy', 'rotating', 'station_busy', 'already_done', 'wrong_dish',
   'table_dirty', 'table_occupied', 'table_too_small', 'invalid_line', 'on_break',
+  'wrong_option', 'id_needed', 'no_alcohol', 'not_building', 'invalid_part', 'not_walkable', 'no_moment', 'nothing_to_help',
 ];
 
 const PORTION_KEYS: readonly PortionKey[] = ['baguettes', 'claypotPortions', 'porkPortions', 'drinkPortions', 'chickenPortions', 'noodlePortions', 'barUnits'];
@@ -330,4 +361,108 @@ export function parseMenu(raw: unknown, knownIds: ReadonlySet<string>): MenuCont
   });
   if (items.filter((x) => x.board).length > MENU_BOARD_MAX) fail('menu.items', `more than ${MENU_BOARD_MAX} items are on the board`);
   return { version: num(o.version, 'menu.version'), note: typeof o.note === 'string' ? o.note : undefined, currency: str(o.currency, 'menu.currency'), classes, items };
+}
+
+
+const FILLINGS: readonly FillingId[] = ['thit_nuong', 'ga_xe', 'dac_biet', 'heo_quay', 'chay'];
+const PART_IDS: readonly BanhMiPart[] = ['bread', 'pate', 'mayo', 'filling', 'egg', 'cucumber', 'pickles', 'herbs', 'chili', 'soy'];
+
+function prob(v: unknown, path: string): number {
+  const n = num(v, path);
+  if (n > 1) fail(path, 'must be a probability between 0 and 1');
+  return n;
+}
+
+function parsePrefs(v: unknown, path: string, partial: boolean): Partial<BanhMiPrefs> {
+  const o = obj(v, path);
+  const out: Partial<BanhMiPrefs> = {};
+  for (const k of ['big', 'pateFlip', 'mayoOff', 'egg', 'cucumberOff', 'picklesOff', 'herbsOff', 'soyOff'] as const) {
+    if (o[k] === undefined) {
+      if (!partial) fail(`${path}.${k}`, 'is required');
+      continue;
+    }
+    out[k] = prob(o[k], `${path}.${k}`);
+  }
+  if (o.chili === undefined) {
+    if (!partial) fail(`${path}.chili`, 'is required');
+  } else {
+    const c = arr(o.chili, `${path}.chili`);
+    if (c.length !== 3) fail(`${path}.chili`, 'must have 3 weights');
+    out.chili = [prob(c[0], `${path}.chili[0]`), prob(c[1], `${path}.chili[1]`), prob(c[2], `${path}.chili[2]`)];
+    if (out.chili[0] + out.chili[1] + out.chili[2] <= 0) fail(`${path}.chili`, 'weights must not all be zero');
+  }
+  return out;
+}
+
+/** Bánh mì options (v6 3.1). Every part of BanhMiSpec exactly once; probabilities in 0..1; a phrase for every non-default value. */
+export function parseBanhMi(raw: unknown): BanhMiContent {
+  const o = obj(raw, 'banhmi');
+  const breadsRaw = obj(o.breads, 'banhmi.breads');
+  const bread = (k: 'regular' | 'big') => {
+    const b = obj(breadsRaw[k], `banhmi.breads.${k}`);
+    return { vi: str(b.vi, `banhmi.breads.${k}.vi`), en: str(b.en, `banhmi.breads.${k}.en`), priceAdd: num(b.priceAdd, `banhmi.breads.${k}.priceAdd`) };
+  };
+  const fillRaw = obj(o.fillings, 'banhmi.fillings');
+  const fillings = {} as BanhMiContent['fillings'];
+  for (const f of FILLINGS) {
+    const r = obj(fillRaw[f], `banhmi.fillings.${f}`);
+    fillings[f] = { vi: str(r.vi, `banhmi.fillings.${f}.vi`), en: str(r.en, `banhmi.fillings.${f}.en`), tray: str(r.tray, `banhmi.fillings.${f}.tray`), ...(r.vegan === true ? { vegan: true } : {}) };
+  }
+  const seen = new Set<string>();
+  const parts: BanhMiPartDef[] = arr(o.parts, 'banhmi.parts').map((x, i) => {
+    const p = `banhmi.parts[${i}]`;
+    const r = obj(x, p);
+    const id = oneOf(r.id, PART_IDS, `${p}.id`);
+    if (seen.has(id)) fail(`${p}.id`, `"${id}" is listed twice`);
+    seen.add(id);
+    const def: BanhMiPartDef = { id, type: oneOf(r.type, ['choice', 'bool', 'filling', 'level'] as const, `${p}.type`), step: num(r.step, `${p}.step`, 1) };
+    if (r.vi !== undefined) def.vi = r.vi as string | string[];
+    if (r.en !== undefined) def.en = r.en as string | string[];
+    if (r.values !== undefined) def.values = r.values as (string | number)[];
+    if (r.default !== undefined) def.default = r.default as boolean | number | string;
+    if (r.defaultBy !== undefined) def.defaultBy = r.defaultBy as Record<string, boolean>;
+    if (r.notFor !== undefined) def.notFor = arr(r.notFor, `${p}.notFor`).map((f, j) => oneOf(f, FILLINGS, `${p}.notFor[${j}]`));
+    if (r.priceAdd !== undefined) def.priceAdd = num(r.priceAdd, `${p}.priceAdd`);
+    if (r.veganLabel !== undefined) def.veganLabel = parseLabel(r.veganLabel, `${p}.veganLabel`);
+    return def;
+  });
+  for (const id of PART_IDS) if (!seen.has(id)) fail('banhmi.parts', `is missing the part "${id}"`);
+  const steps = arr(o.steps, 'banhmi.steps').map((x, i) => {
+    const r = obj(x, `banhmi.steps[${i}]`);
+    return { n: num(r.n, `banhmi.steps[${i}].n`, 1), vi: str(r.vi, `banhmi.steps[${i}].vi`), en: str(r.en, `banhmi.steps[${i}].en`) };
+  });
+  const prefsRaw = obj(o.prefs, 'banhmi.prefs');
+  const byRaw = obj(prefsRaw.byArchetype, 'banhmi.prefs.byArchetype');
+  const byArchetype: Record<string, Partial<BanhMiPrefs>> = {};
+  for (const k of Object.keys(byRaw)) byArchetype[k] = parsePrefs(byRaw[k], `banhmi.prefs.byArchetype.${k}`, true);
+  const phrasesRaw = obj(o.phrases, 'banhmi.phrases');
+  const phrases: BanhMiContent['phrases'] = {};
+  for (const k of Object.keys(phrasesRaw)) {
+    const r = obj(phrasesRaw[k], `banhmi.phrases.${k}`);
+    phrases[k] = { vi: str(r.vi, `banhmi.phrases.${k}.vi`), en: str(r.en, `banhmi.phrases.${k}.en`), mix: str(r.mix, `banhmi.phrases.${k}.mix`) };
+  }
+  // every value that differs from some default has a phrase in all three languages
+  for (const need of ['big', 'pate:true', 'pate:false', 'mayo:false', 'egg:true', 'cucumber:false', 'pickles:false', 'herbs:false', 'chili:0', 'chili:2', 'soy:false']) {
+    if (!phrases[need]) fail('banhmi.phrases', `is missing "${need}"`);
+  }
+  const sc = obj(o.scoring, 'banhmi.scoring');
+  return {
+    version: num(o.version, 'banhmi.version'),
+    note: typeof o.note === 'string' ? o.note : undefined,
+    breads: { regular: bread('regular'), big: bread('big') },
+    fillings,
+    parts,
+    steps,
+    prefs: { default: parsePrefs(prefsRaw.default, 'banhmi.prefs.default', false) as BanhMiPrefs, byArchetype },
+    phrases,
+    scoring: {
+      perfectBonus: num(sc.perfectBonus, 'banhmi.scoring.perfectBonus'),
+      perPart: num(sc.perPart, 'banhmi.scoring.perPart'),
+      wrongFilling: num(sc.wrongFilling, 'banhmi.scoring.wrongFilling'),
+      wrongBread: num(sc.wrongBread, 'banhmi.scoring.wrongBread'),
+      maxPenalty: num(sc.maxPenalty, 'banhmi.scoring.maxPenalty', 1),
+      minBuildSec: num(sc.minBuildSec, 'banhmi.scoring.minBuildSec'),
+      perLayerSec: num(sc.perLayerSec, 'banhmi.scoring.perLayerSec'),
+    },
+  };
 }

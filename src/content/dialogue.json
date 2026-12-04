@@ -859,6 +859,468 @@
       "lang": "mix",
       "text": "Đồ ăn đây, drive safe nha!",
       "trigger": "window_pay"
+    },
+    {
+      "id": "order-counter-prefs-vi-1",
+      "lang": "vi",
+      "text": "Cho em một {dish}, {prefs} nha chị.",
+      "trigger": "order_counter_prefs"
+    },
+    {
+      "id": "order-counter-prefs-vi-2",
+      "lang": "vi",
+      "text": "Lấy mình một {dish}, {prefs}, ăn ở đây nha.",
+      "trigger": "order_counter_prefs"
+    },
+    {
+      "id": "order-counter-prefs-vi-3",
+      "lang": "vi",
+      "text": "Một {dish} mang về nha bạn, {prefs}.",
+      "trigger": "order_counter_prefs"
+    },
+    {
+      "id": "order-counter-prefs-en-1",
+      "lang": "en",
+      "text": "Could I get the {dish}, {prefs}, please?",
+      "trigger": "order_counter_prefs"
+    },
+    {
+      "id": "order-counter-prefs-en-2",
+      "lang": "en",
+      "text": "One {dish} for here, {prefs}, thanks!",
+      "trigger": "order_counter_prefs"
+    },
+    {
+      "id": "order-counter-prefs-mix-1",
+      "lang": "mix",
+      "text": "Cho mình một {dish}, {prefs} nha.",
+      "trigger": "order_counter_prefs"
+    },
+    {
+      "id": "order-counter-prefs-mix-2",
+      "lang": "mix",
+      "text": "Một {dish}, {prefs}, to go nha chị.",
+      "trigger": "order_counter_prefs"
+    },
+    {
+      "id": "order-speaker-prefs-vi-1",
+      "lang": "vi",
+      "text": "Cho anh một {dish}, {prefs} nha em.",
+      "trigger": "order_speaker_prefs"
+    },
+    {
+      "id": "order-speaker-prefs-vi-2",
+      "lang": "vi",
+      "text": "Dạ cho chị một {dish}, {prefs}, cảm ơn em.",
+      "trigger": "order_speaker_prefs"
+    },
+    {
+      "id": "order-speaker-prefs-vi-3",
+      "lang": "vi",
+      "text": "Một {dish}, {prefs} thôi em.",
+      "trigger": "order_speaker_prefs"
+    },
+    {
+      "id": "order-speaker-prefs-en-1",
+      "lang": "en",
+      "text": "Hi, can I get one {dish}, {prefs}?",
+      "trigger": "order_speaker_prefs"
+    },
+    {
+      "id": "order-speaker-prefs-en-2",
+      "lang": "en",
+      "text": "Yeah, the {dish}, {prefs}, thanks.",
+      "trigger": "order_speaker_prefs"
+    },
+    {
+      "id": "order-speaker-prefs-mix-1",
+      "lang": "mix",
+      "text": "Hi em, cho anh một {dish}, {prefs} nha.",
+      "trigger": "order_speaker_prefs"
+    },
+    {
+      "id": "order-speaker-prefs-mix-2",
+      "lang": "mix",
+      "text": "One {dish}, {prefs}, cảm ơn!",
+      "trigger": "order_speaker_prefs"
+    },
+    {
+      "id": "order-with-drink-vi-1",
+      "lang": "vi",
+      "text": "Thêm một ly {drink} nha.",
+      "trigger": "order_with_drink"
+    },
+    {
+      "id": "order-with-drink-vi-2",
+      "lang": "vi",
+      "text": "Cho mình thêm {drink} luôn nha em.",
+      "trigger": "order_with_drink"
+    },
+    {
+      "id": "order-with-drink-vi-3",
+      "lang": "vi",
+      "text": "À, và một {drink} nữa nhé.",
+      "trigger": "order_with_drink"
+    },
+    {
+      "id": "order-with-drink-en-1",
+      "lang": "en",
+      "text": "And a {drink}, please.",
+      "trigger": "order_with_drink"
+    },
+    {
+      "id": "order-with-drink-en-2",
+      "lang": "en",
+      "text": "Add a {drink} too, thanks!",
+      "trigger": "order_with_drink"
+    },
+    {
+      "id": "order-with-drink-mix-1",
+      "lang": "mix",
+      "text": "Thêm một {drink} nha em.",
+      "trigger": "order_with_drink"
+    },
+    {
+      "id": "order-with-drink-mix-2",
+      "lang": "mix",
+      "text": "And {drink} nữa nhé!",
+      "trigger": "order_with_drink"
+    },
+    {
+      "id": "order-option-correction-vi-1",
+      "lang": "vi",
+      "text": "Dạ không, {fix} nha em.",
+      "trigger": "order_option_correction"
+    },
+    {
+      "id": "order-option-correction-vi-2",
+      "lang": "vi",
+      "text": "Ủa, {fix} mà em ơi.",
+      "trigger": "order_option_correction"
+    },
+    {
+      "id": "order-option-correction-vi-3",
+      "lang": "vi",
+      "text": "Không phải đâu, {fix} cơ.",
+      "trigger": "order_option_correction"
+    },
+    {
+      "id": "order-option-correction-en-1",
+      "lang": "en",
+      "text": "Sorry, {fix}, please.",
+      "trigger": "order_option_correction"
+    },
+    {
+      "id": "order-option-correction-en-2",
+      "lang": "en",
+      "text": "Oh, I said {fix}.",
+      "trigger": "order_option_correction"
+    },
+    {
+      "id": "order-option-correction-mix-1",
+      "lang": "mix",
+      "text": "Không em, {fix} nha.",
+      "trigger": "order_option_correction"
+    },
+    {
+      "id": "order-option-correction-mix-2",
+      "lang": "mix",
+      "text": "Sorry, {fix} mới đúng.",
+      "trigger": "order_option_correction"
+    },
+    {
+      "id": "banhmi-perfect-vi-1",
+      "lang": "vi",
+      "text": "Đúng ý luôn! Bánh giòn quá.",
+      "trigger": "banhmi_perfect"
+    },
+    {
+      "id": "banhmi-perfect-vi-2",
+      "lang": "vi",
+      "text": "Ngon quá, đúng như mình dặn!",
+      "trigger": "banhmi_perfect"
+    },
+    {
+      "id": "banhmi-perfect-vi-3",
+      "lang": "vi",
+      "text": "Bánh nóng giòn, vừa ý lắm.",
+      "trigger": "banhmi_perfect"
+    },
+    {
+      "id": "banhmi-perfect-en-1",
+      "lang": "en",
+      "text": "Exactly how I like it!",
+      "trigger": "banhmi_perfect"
+    },
+    {
+      "id": "banhmi-perfect-en-2",
+      "lang": "en",
+      "text": "Perfect, the crust is great.",
+      "trigger": "banhmi_perfect"
+    },
+    {
+      "id": "banhmi-perfect-mix-1",
+      "lang": "mix",
+      "text": "Đúng ý luôn, crispy quá!",
+      "trigger": "banhmi_perfect"
+    },
+    {
+      "id": "banhmi-perfect-mix-2",
+      "lang": "mix",
+      "text": "Perfect nha, ngon ghê.",
+      "trigger": "banhmi_perfect"
+    },
+    {
+      "id": "banhmi-minor-vi-1",
+      "lang": "vi",
+      "text": "Hơi {miss} xíu, mà vẫn ngon.",
+      "trigger": "banhmi_minor"
+    },
+    {
+      "id": "banhmi-minor-vi-2",
+      "lang": "vi",
+      "text": "Có {miss} một chút, không sao đâu.",
+      "trigger": "banhmi_minor"
+    },
+    {
+      "id": "banhmi-minor-vi-3",
+      "lang": "vi",
+      "text": "Chỉ lệch {miss} thôi, vẫn ngon nha.",
+      "trigger": "banhmi_minor"
+    },
+    {
+      "id": "banhmi-minor-en-1",
+      "lang": "en",
+      "text": "A little {miss}, still great.",
+      "trigger": "banhmi_minor"
+    },
+    {
+      "id": "banhmi-minor-en-2",
+      "lang": "en",
+      "text": "Just a bit of {miss}, but it's good.",
+      "trigger": "banhmi_minor"
+    },
+    {
+      "id": "banhmi-minor-mix-1",
+      "lang": "mix",
+      "text": "Hơi {miss} xíu, but still ngon.",
+      "trigger": "banhmi_minor"
+    },
+    {
+      "id": "banhmi-minor-mix-2",
+      "lang": "mix",
+      "text": "Lệch {miss} chút thôi nha.",
+      "trigger": "banhmi_minor"
+    },
+    {
+      "id": "banhmi-wrong-vi-1",
+      "lang": "vi",
+      "text": "Ủa, mình dặn {miss} mà…",
+      "trigger": "banhmi_wrong"
+    },
+    {
+      "id": "banhmi-wrong-vi-2",
+      "lang": "vi",
+      "text": "Em ơi, mình xin {miss} mà.",
+      "trigger": "banhmi_wrong"
+    },
+    {
+      "id": "banhmi-wrong-vi-3",
+      "lang": "vi",
+      "text": "Hình như nhầm {miss} rồi em.",
+      "trigger": "banhmi_wrong"
+    },
+    {
+      "id": "banhmi-wrong-en-1",
+      "lang": "en",
+      "text": "Oh, I asked for {miss}…",
+      "trigger": "banhmi_wrong"
+    },
+    {
+      "id": "banhmi-wrong-en-2",
+      "lang": "en",
+      "text": "Hmm, that's not {miss}.",
+      "trigger": "banhmi_wrong"
+    },
+    {
+      "id": "banhmi-wrong-mix-1",
+      "lang": "mix",
+      "text": "Ủa, I asked {miss} mà…",
+      "trigger": "banhmi_wrong"
+    },
+    {
+      "id": "banhmi-wrong-mix-2",
+      "lang": "mix",
+      "text": "Nhầm {miss} rồi em ơi.",
+      "trigger": "banhmi_wrong"
+    },
+    {
+      "id": "id-check-ask-vi-1",
+      "lang": "vi",
+      "text": "Cho em xem ID xíu nha anh/chị.",
+      "trigger": "id_check_ask"
+    },
+    {
+      "id": "id-check-ask-vi-2",
+      "lang": "vi",
+      "text": "Dạ cho em kiểm tra ID một chút ạ.",
+      "trigger": "id_check_ask"
+    },
+    {
+      "id": "id-check-ask-vi-3",
+      "lang": "vi",
+      "text": "Anh/chị cho em xem ID nha.",
+      "trigger": "id_check_ask"
+    },
+    {
+      "id": "id-check-ask-en-1",
+      "lang": "en",
+      "text": "Can I see an ID, please?",
+      "trigger": "id_check_ask"
+    },
+    {
+      "id": "id-check-ask-en-2",
+      "lang": "en",
+      "text": "Could I check your ID quickly?",
+      "trigger": "id_check_ask"
+    },
+    {
+      "id": "id-check-ask-mix-1",
+      "lang": "mix",
+      "text": "ID xíu nha, thank you!",
+      "trigger": "id_check_ask"
+    },
+    {
+      "id": "id-check-ask-mix-2",
+      "lang": "mix",
+      "text": "Cho em xem ID nha, thanks!",
+      "trigger": "id_check_ask"
+    },
+    {
+      "id": "id-check-show-vi-1",
+      "lang": "vi",
+      "text": "Đây nè!",
+      "trigger": "id_check_show"
+    },
+    {
+      "id": "id-check-show-vi-2",
+      "lang": "vi",
+      "text": "Dạ đây em.",
+      "trigger": "id_check_show"
+    },
+    {
+      "id": "id-check-show-vi-3",
+      "lang": "vi",
+      "text": "ID của mình đây.",
+      "trigger": "id_check_show"
+    },
+    {
+      "id": "id-check-show-en-1",
+      "lang": "en",
+      "text": "Sure, here.",
+      "trigger": "id_check_show"
+    },
+    {
+      "id": "id-check-show-en-2",
+      "lang": "en",
+      "text": "Here you go.",
+      "trigger": "id_check_show"
+    },
+    {
+      "id": "id-check-show-mix-1",
+      "lang": "mix",
+      "text": "Here nè!",
+      "trigger": "id_check_show"
+    },
+    {
+      "id": "id-check-show-mix-2",
+      "lang": "mix",
+      "text": "Đây nha, here you go.",
+      "trigger": "id_check_show"
+    },
+    {
+      "id": "id-forgot-vi-1",
+      "lang": "vi",
+      "text": "Ủa, quên ví ở xe rồi… thôi cho mình {drink} nha.",
+      "trigger": "id_forgot"
+    },
+    {
+      "id": "id-forgot-vi-2",
+      "lang": "vi",
+      "text": "Quên ID rồi, {drink} thôi nha em.",
+      "trigger": "id_forgot"
+    },
+    {
+      "id": "id-forgot-vi-3",
+      "lang": "vi",
+      "text": "Chết, để quên giấy tờ… vậy lấy {drink} nha.",
+      "trigger": "id_forgot"
+    },
+    {
+      "id": "id-forgot-en-1",
+      "lang": "en",
+      "text": "Oh no, left my ID in the car. I'll just have the {drink}.",
+      "trigger": "id_forgot"
+    },
+    {
+      "id": "id-forgot-en-2",
+      "lang": "en",
+      "text": "No ID on me, so the {drink} then.",
+      "trigger": "id_forgot"
+    },
+    {
+      "id": "id-forgot-mix-1",
+      "lang": "mix",
+      "text": "Quên ID rồi, {drink} thôi nha.",
+      "trigger": "id_forgot"
+    },
+    {
+      "id": "id-forgot-mix-2",
+      "lang": "mix",
+      "text": "Oops, no ID, {drink} nha em.",
+      "trigger": "id_forgot"
+    },
+    {
+      "id": "drink-served-vi-1",
+      "lang": "vi",
+      "text": "{drink} của anh/chị đây ạ.",
+      "trigger": "drink_served"
+    },
+    {
+      "id": "drink-served-vi-2",
+      "lang": "vi",
+      "text": "Dạ {drink} đây, mời anh/chị.",
+      "trigger": "drink_served"
+    },
+    {
+      "id": "drink-served-vi-3",
+      "lang": "vi",
+      "text": "{drink} nè, mời dùng nha.",
+      "trigger": "drink_served"
+    },
+    {
+      "id": "drink-served-en-1",
+      "lang": "en",
+      "text": "Here's your {drink}.",
+      "trigger": "drink_served"
+    },
+    {
+      "id": "drink-served-en-2",
+      "lang": "en",
+      "text": "Your {drink}, enjoy!",
+      "trigger": "drink_served"
+    },
+    {
+      "id": "drink-served-mix-1",
+      "lang": "mix",
+      "text": "{drink} nè, enjoy nha!",
+      "trigger": "drink_served"
+    },
+    {
+      "id": "drink-served-mix-2",
+      "lang": "mix",
+      "text": "Here's {drink}, mời nha!",
+      "trigger": "drink_served"
     }
   ]
 }

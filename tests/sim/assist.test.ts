@@ -3,7 +3,9 @@ import test from 'node:test';
 import { createSim } from '../../src/sim/engine.ts';
 import { DEFAULT_SIM_INPUTS } from '../../src/sim/scenario.ts';
 import type { RoleId, StaffId } from '../../src/sim/types.ts';
-import { content, eventsOf, SEED } from './helpers.ts';
+import { gameMenu, menuDishMix } from '../../src/sim/menu.ts';
+import { mergeInputs } from '../../src/sim/scenario.ts';
+import { content, contentV6, eventsOf, SEED } from './helpers.ts';
 
 const CAP_SEC = 4 * 3600;
 
@@ -95,5 +97,48 @@ for (const channel of ['on_foot', 'drive_thru'] as const) {
       extra += 1;
     }
     assert.ok(sim.isIdle());
+  });
+}
+
+// ---------- M18: the same five roles with the whole v6 menu, drinks and the ID check ----------
+
+const V6_INPUTS = mergeInputs(DEFAULT_SIM_INPUTS, { drinks: { enabled: true, addOnScale: 1.5, forgotIdShare: 0.12 }, dishMix: menuDishMix(gameMenu(contentV6.menu)), tables: [{ seats: 4, area: 'patio' }, { seats: 4, area: 'indoor' }, { seats: 2, area: 'patio' }, { seats: 2, area: 'indoor' }] });
+
+function idleV6(target: { kind: 'staff'; id: StaffId } | { kind: 'guest'; channel: 'on_foot' | 'drive_thru' }, ownerAtFront = false) {
+  const inputs = { ...V6_INPUTS, rotation: { ...V6_INPUTS.rotation, firstCook: (ownerAtFront ? 'son' : 'anh') as StaffId } };
+  const sim = createSim(contentV6, inputs, SEED);
+  sim.command({ type: 'open_shop' });
+  if (target.kind === 'staff') sim.command({ type: 'take_control', target: { kind: 'staff', id: target.id } });
+  else {
+    sim.step(600);
+    sim.command({ type: 'spawn_player_guest', channel: target.channel });
+  }
+  sim.step(inputs.arrivalRates.reduce((m, r) => Math.max(m, r.toSec), 0) - sim.now);
+  sim.command({ type: 'close_shop' });
+  let extra = 0;
+  while (!sim.isIdle() && extra < CAP_SEC) {
+    sim.step(1);
+    extra += 1;
+  }
+  return { sim, extra };
+}
+
+for (const [label, target, ownerAtFront] of [
+  ['cook', { kind: 'staff', id: 'anh' }, false],
+  ['cashier', { kind: 'staff', id: 'son' }, false],
+  ['owner', { kind: 'staff', id: 'anh' }, true],
+  ['guest_walk', { kind: 'guest', channel: 'on_foot' }, false],
+  ['guest_car', { kind: 'guest', channel: 'drive_thru' }, false],
+] as const) {
+  test(`assist (v6 menu): an idle ${label} never stalls the shop`, () => {
+    const { sim, extra } = idleV6(target, ownerAtFront);
+    assert.ok(sim.isIdle(), `idle within the cap (took ${extra}s after closing)`);
+    const log = sim.eventLog();
+    const arrived = eventsOf(log, 'guest_arrived').length;
+    const done = eventsOf(log, 'guest_finished').length + eventsOf(log, 'guest_abandoned').length + eventsOf(log, 'car_balked').length + eventsOf(log, 'order_stocked_out').length;
+    assert.ok(done >= arrived, 'every AI guest finished, abandoned, balked or was stocked out');
+    assert.equal(sim.snapshot().tickets.length, 0, 'no ticket (and no drink add-on) left open');
+    assert.ok(eventsOf(log, 'order_placed').some((p) => p.drinkId), 'drink add-ons were part of the run');
+    assert.ok(eventsOf(log, 'auto_assist').length > 0, 'the AI helped at least once');
   });
 }

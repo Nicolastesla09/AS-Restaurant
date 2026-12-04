@@ -1,0 +1,950 @@
+{
+  "version": 2,
+  "note": "Illustrative, editable. Times in game-seconds. hands = staff busy time, station = resource busy time (plan 6.5). Every item of menu.json has a recipe (v6 2.4); extras come from the order (egg, large loaf), the builder step of a bánh mì is the bench (v6 3.5). service.takeOrder and service.bus are assumptions added in M2; greet, seat, counterHandoff and checkTable come with the dining room (M13); checkId is the ID look before an alcoholic drink (v6 4.3). label is shown in the cook HUD and the log.",
+  "dishes": {
+    "bm-saigon-classic": {
+      "steps": [
+        {
+          "name": "toast",
+          "role": "cook",
+          "station": "oven",
+          "handsSec": 10,
+          "stationSec": 90,
+          "label": {
+            "vi": "Nướng bánh",
+            "en": "Toast the bread"
+          }
+        },
+        {
+          "name": "assemble",
+          "role": "cook",
+          "station": "banh_mi_board",
+          "handsSec": 70,
+          "stationSec": 0,
+          "label": {
+            "vi": "Kẹp bánh mì",
+            "en": "Fill the bánh mì"
+          },
+          "builder": true
+        }
+      ]
+    },
+    "bm-bbq-pork": {
+      "steps": [
+        {
+          "name": "grill",
+          "role": "cook",
+          "station": "grill",
+          "handsSec": 60,
+          "stationSec": 240,
+          "label": {
+            "vi": "Nướng thịt than",
+            "en": "Grill the pork over charcoal"
+          }
+        },
+        {
+          "name": "toast",
+          "role": "cook",
+          "station": "oven",
+          "handsSec": 10,
+          "stationSec": 90,
+          "label": {
+            "vi": "Nướng bánh",
+            "en": "Toast the bread"
+          }
+        },
+        {
+          "name": "assemble",
+          "role": "cook",
+          "station": "banh_mi_board",
+          "handsSec": 70,
+          "stationSec": 0,
+          "label": {
+            "vi": "Kẹp bánh mì",
+            "en": "Fill the bánh mì"
+          },
+          "builder": true
+        }
+      ]
+    },
+    "bm-crispy-pork-belly": {
+      "steps": [
+        {
+          "name": "toast",
+          "role": "cook",
+          "station": "oven",
+          "handsSec": 10,
+          "stationSec": 90,
+          "label": {
+            "vi": "Nướng bánh",
+            "en": "Toast the bread"
+          }
+        },
+        {
+          "name": "assemble",
+          "role": "cook",
+          "station": "banh_mi_board",
+          "handsSec": 70,
+          "stationSec": 0,
+          "label": {
+            "vi": "Kẹp bánh mì",
+            "en": "Fill the bánh mì"
+          },
+          "builder": true
+        }
+      ]
+    },
+    "bm-lemongrass-tofu": {
+      "steps": [
+        {
+          "name": "sear",
+          "role": "cook",
+          "station": "grill",
+          "handsSec": 40,
+          "stationSec": 120,
+          "label": {
+            "vi": "Áp chảo đậu hũ",
+            "en": "Sear the tofu"
+          }
+        },
+        {
+          "name": "toast",
+          "role": "cook",
+          "station": "oven",
+          "handsSec": 10,
+          "stationSec": 90,
+          "label": {
+            "vi": "Nướng bánh",
+            "en": "Toast the bread"
+          }
+        },
+        {
+          "name": "assemble",
+          "role": "cook",
+          "station": "banh_mi_board",
+          "handsSec": 70,
+          "stationSec": 0,
+          "label": {
+            "vi": "Kẹp bánh mì",
+            "en": "Fill the bánh mì"
+          },
+          "builder": true
+        }
+      ]
+    },
+    "g-bm-ga-xe": {
+      "steps": [
+        {
+          "name": "toast",
+          "role": "cook",
+          "station": "oven",
+          "handsSec": 10,
+          "stationSec": 90,
+          "label": {
+            "vi": "Nướng bánh",
+            "en": "Toast the bread"
+          }
+        },
+        {
+          "name": "assemble",
+          "role": "cook",
+          "station": "banh_mi_board",
+          "handsSec": 70,
+          "stationSec": 0,
+          "label": {
+            "vi": "Kẹp bánh mì",
+            "en": "Fill the bánh mì"
+          },
+          "builder": true
+        }
+      ]
+    },
+    "cn-thit-kho": {
+      "steps": [
+        {
+          "name": "prep",
+          "role": "cook",
+          "station": "banh_mi_board",
+          "handsSec": 60,
+          "stationSec": 0,
+          "label": {
+            "vi": "Cho gạo + thịt kho vào niêu",
+            "en": "Add rice and braised pork"
+          }
+        },
+        {
+          "name": "cook",
+          "role": "cook",
+          "station": "burner",
+          "handsSec": 30,
+          "stationSec": 720,
+          "label": {
+            "vi": "Bắc niêu lên bếp",
+            "en": "Put the pot on the fire"
+          }
+        },
+        {
+          "name": "crisp",
+          "role": "cook",
+          "station": "burner",
+          "handsSec": 30,
+          "stationSec": 180,
+          "label": {
+            "vi": "Nhấc nắp · cháy giòn",
+            "en": "Lift the lid · crisp the crust"
+          }
+        },
+        {
+          "name": "plate",
+          "role": "cook",
+          "station": "banh_mi_board",
+          "handsSec": 60,
+          "stationSec": 0,
+          "label": {
+            "vi": "Ra niêu",
+            "en": "Plate it"
+          }
+        }
+      ]
+    },
+    "cn-shaking-beef": {
+      "steps": [
+        {
+          "name": "prep",
+          "role": "cook",
+          "station": "banh_mi_board",
+          "handsSec": 60,
+          "stationSec": 0,
+          "label": {
+            "vi": "Cho gạo + thịt kho vào niêu",
+            "en": "Add rice and braised pork"
+          }
+        },
+        {
+          "name": "cook",
+          "role": "cook",
+          "station": "burner",
+          "handsSec": 30,
+          "stationSec": 720,
+          "label": {
+            "vi": "Bắc niêu lên bếp",
+            "en": "Put the pot on the fire"
+          }
+        },
+        {
+          "name": "crisp",
+          "role": "cook",
+          "station": "burner",
+          "handsSec": 30,
+          "stationSec": 180,
+          "label": {
+            "vi": "Nhấc nắp · cháy giòn",
+            "en": "Lift the lid · crisp the crust"
+          }
+        },
+        {
+          "name": "sear",
+          "role": "cook",
+          "station": "grill",
+          "handsSec": 45,
+          "stationSec": 90,
+          "label": {
+            "vi": "Áp chảo bò",
+            "en": "Sear the beef"
+          }
+        },
+        {
+          "name": "plate",
+          "role": "cook",
+          "station": "banh_mi_board",
+          "handsSec": 60,
+          "stationSec": 0,
+          "label": {
+            "vi": "Ra niêu",
+            "en": "Plate it"
+          }
+        }
+      ]
+    },
+    "cn-ca-kho-to": {
+      "steps": [
+        {
+          "name": "prep",
+          "role": "cook",
+          "station": "banh_mi_board",
+          "handsSec": 60,
+          "stationSec": 0,
+          "label": {
+            "vi": "Cho gạo + thịt kho vào niêu",
+            "en": "Add rice and braised pork"
+          }
+        },
+        {
+          "name": "cook",
+          "role": "cook",
+          "station": "burner",
+          "handsSec": 30,
+          "stationSec": 720,
+          "label": {
+            "vi": "Bắc niêu lên bếp",
+            "en": "Put the pot on the fire"
+          }
+        },
+        {
+          "name": "crisp",
+          "role": "cook",
+          "station": "burner",
+          "handsSec": 30,
+          "stationSec": 180,
+          "label": {
+            "vi": "Nhấc nắp · cháy giòn",
+            "en": "Lift the lid · crisp the crust"
+          }
+        },
+        {
+          "name": "plate",
+          "role": "cook",
+          "station": "banh_mi_board",
+          "handsSec": 60,
+          "stationSec": 0,
+          "label": {
+            "vi": "Ra niêu",
+            "en": "Plate it"
+          }
+        }
+      ]
+    },
+    "cn-mushroom-tofu": {
+      "steps": [
+        {
+          "name": "prep",
+          "role": "cook",
+          "station": "banh_mi_board",
+          "handsSec": 60,
+          "stationSec": 0,
+          "label": {
+            "vi": "Cho gạo + thịt kho vào niêu",
+            "en": "Add rice and braised pork"
+          }
+        },
+        {
+          "name": "cook",
+          "role": "cook",
+          "station": "burner",
+          "handsSec": 30,
+          "stationSec": 720,
+          "label": {
+            "vi": "Bắc niêu lên bếp",
+            "en": "Put the pot on the fire"
+          }
+        },
+        {
+          "name": "crisp",
+          "role": "cook",
+          "station": "burner",
+          "handsSec": 30,
+          "stationSec": 180,
+          "label": {
+            "vi": "Nhấc nắp · cháy giòn",
+            "en": "Lift the lid · crisp the crust"
+          }
+        },
+        {
+          "name": "plate",
+          "role": "cook",
+          "station": "banh_mi_board",
+          "handsSec": 60,
+          "stationSec": 0,
+          "label": {
+            "vi": "Ra niêu",
+            "en": "Plate it"
+          }
+        }
+      ]
+    },
+    "g-com-tam": {
+      "steps": [
+        {
+          "name": "grill",
+          "role": "cook",
+          "station": "grill",
+          "handsSec": 45,
+          "stationSec": 240,
+          "label": {
+            "vi": "Nướng sườn",
+            "en": "Grill the pork chop"
+          }
+        },
+        {
+          "name": "plate",
+          "role": "cook",
+          "station": "banh_mi_board",
+          "handsSec": 45,
+          "stationSec": 0,
+          "label": {
+            "vi": "Dọn cơm tấm",
+            "en": "Plate the broken rice"
+          }
+        }
+      ]
+    },
+    "g-pho-bo": {
+      "steps": [
+        {
+          "name": "blanch",
+          "role": "cook",
+          "station": "soup",
+          "handsSec": 20,
+          "stationSec": 60,
+          "label": {
+            "vi": "Trụng bánh phở",
+            "en": "Blanch the phở noodles"
+          }
+        },
+        {
+          "name": "bowl",
+          "role": "cook",
+          "station": "banh_mi_board",
+          "handsSec": 40,
+          "stationSec": 0,
+          "label": {
+            "vi": "Chan nước dùng",
+            "en": "Ladle the broth"
+          }
+        }
+      ]
+    },
+    "g-bun-bo-hue": {
+      "steps": [
+        {
+          "name": "blanch",
+          "role": "cook",
+          "station": "soup",
+          "handsSec": 20,
+          "stationSec": 60,
+          "label": {
+            "vi": "Trụng bún",
+            "en": "Blanch the noodles"
+          }
+        },
+        {
+          "name": "bowl",
+          "role": "cook",
+          "station": "banh_mi_board",
+          "handsSec": 40,
+          "stationSec": 0,
+          "label": {
+            "vi": "Chan nước dùng",
+            "en": "Ladle the broth"
+          }
+        }
+      ]
+    },
+    "fav-bun-thit-nuong": {
+      "steps": [
+        {
+          "name": "grill",
+          "role": "cook",
+          "station": "grill",
+          "handsSec": 60,
+          "stationSec": 240,
+          "label": {
+            "vi": "Nướng thịt than",
+            "en": "Grill the pork over charcoal"
+          }
+        },
+        {
+          "name": "bowl",
+          "role": "cook",
+          "station": "banh_mi_board",
+          "handsSec": 50,
+          "stationSec": 0,
+          "label": {
+            "vi": "Dọn tô bún",
+            "en": "Build the noodle bowl"
+          }
+        }
+      ]
+    },
+    "fav-goi-cuon": {
+      "steps": [
+        {
+          "name": "roll",
+          "role": "cook",
+          "station": "rolls",
+          "handsSec": 180,
+          "stationSec": 0,
+          "label": {
+            "vi": "Cuốn gỏi",
+            "en": "Roll the rolls"
+          }
+        }
+      ]
+    },
+    "fav-cha-gio": {
+      "steps": [
+        {
+          "name": "fry",
+          "role": "cook",
+          "station": "fryer",
+          "handsSec": 20,
+          "stationSec": 240,
+          "label": {
+            "vi": "Chiên chả giò",
+            "en": "Fry the spring rolls"
+          }
+        },
+        {
+          "name": "plate",
+          "role": "cook",
+          "station": "banh_mi_board",
+          "handsSec": 20,
+          "stationSec": 0,
+          "label": {
+            "vi": "Xếp đĩa",
+            "en": "Plate the rolls"
+          }
+        }
+      ]
+    },
+    "fav-bo-la-lot": {
+      "steps": [
+        {
+          "name": "grill",
+          "role": "cook",
+          "station": "grill",
+          "handsSec": 60,
+          "stationSec": 300,
+          "label": {
+            "vi": "Nướng bò lá lốt",
+            "en": "Grill the betel-leaf beef"
+          }
+        },
+        {
+          "name": "plate",
+          "role": "cook",
+          "station": "banh_mi_board",
+          "handsSec": 30,
+          "stationSec": 0,
+          "label": {
+            "vi": "Xếp đĩa",
+            "en": "Plate it"
+          }
+        }
+      ]
+    },
+    "ref-ca-phe-sua-da": {
+      "steps": [
+        {
+          "name": "brew",
+          "role": "any",
+          "station": "drinks",
+          "handsSec": 30,
+          "stationSec": 240,
+          "label": {
+            "vi": "Pha phin",
+            "en": "Brew the phin"
+          }
+        },
+        {
+          "name": "finish",
+          "role": "any",
+          "station": "drinks",
+          "handsSec": 30,
+          "stationSec": 0,
+          "label": {
+            "vi": "Thêm đá, sữa",
+            "en": "Add milk and ice"
+          }
+        }
+      ]
+    },
+    "g-ca-phe-den-da": {
+      "steps": [
+        {
+          "name": "brew",
+          "role": "any",
+          "station": "drinks",
+          "handsSec": 30,
+          "stationSec": 240,
+          "label": {
+            "vi": "Pha phin",
+            "en": "Brew the phin"
+          }
+        },
+        {
+          "name": "finish",
+          "role": "any",
+          "station": "drinks",
+          "handsSec": 30,
+          "stationSec": 0,
+          "label": {
+            "vi": "Thêm đá, sữa",
+            "en": "Add milk and ice"
+          }
+        }
+      ]
+    },
+    "g-bac-xiu": {
+      "steps": [
+        {
+          "name": "brew",
+          "role": "any",
+          "station": "drinks",
+          "handsSec": 30,
+          "stationSec": 240,
+          "label": {
+            "vi": "Pha phin",
+            "en": "Brew the phin"
+          }
+        },
+        {
+          "name": "finish",
+          "role": "any",
+          "station": "drinks",
+          "handsSec": 30,
+          "stationSec": 0,
+          "label": {
+            "vi": "Thêm đá, sữa",
+            "en": "Add milk and ice"
+          }
+        }
+      ]
+    },
+    "g-ca-phe-muoi": {
+      "steps": [
+        {
+          "name": "brew",
+          "role": "any",
+          "station": "drinks",
+          "handsSec": 30,
+          "stationSec": 240,
+          "label": {
+            "vi": "Pha phin",
+            "en": "Brew the phin"
+          }
+        },
+        {
+          "name": "finish",
+          "role": "any",
+          "station": "drinks",
+          "handsSec": 30,
+          "stationSec": 0,
+          "label": {
+            "vi": "Thêm đá, sữa",
+            "en": "Add milk and ice"
+          }
+        }
+      ]
+    },
+    "g-tra-da": {
+      "steps": [
+        {
+          "name": "pour",
+          "role": "any",
+          "station": "bar",
+          "handsSec": 10,
+          "stationSec": 0,
+          "label": {
+            "vi": "Rót trà đá",
+            "en": "Pour the iced tea"
+          }
+        }
+      ]
+    },
+    "g-tra-tac": {
+      "steps": [
+        {
+          "name": "mix",
+          "role": "any",
+          "station": "drinks",
+          "handsSec": 45,
+          "stationSec": 30,
+          "label": {
+            "vi": "Pha trà tắc",
+            "en": "Mix the kumquat tea"
+          }
+        }
+      ]
+    },
+    "g-nuoc-ep-cam": {
+      "steps": [
+        {
+          "name": "juice",
+          "role": "any",
+          "station": "drinks",
+          "handsSec": 45,
+          "stationSec": 30,
+          "label": {
+            "vi": "Ép cam",
+            "en": "Press the orange juice"
+          }
+        }
+      ]
+    },
+    "g-nuoc-ep-thom": {
+      "steps": [
+        {
+          "name": "juice",
+          "role": "any",
+          "station": "drinks",
+          "handsSec": 45,
+          "stationSec": 30,
+          "label": {
+            "vi": "Ép thơm",
+            "en": "Press the pineapple juice"
+          }
+        }
+      ]
+    },
+    "g-nuoc-mia": {
+      "steps": [
+        {
+          "name": "pour",
+          "role": "any",
+          "station": "bar",
+          "handsSec": 10,
+          "stationSec": 0,
+          "label": {
+            "vi": "Rót nước mía",
+            "en": "Pour the sugarcane juice"
+          }
+        }
+      ]
+    },
+    "g-sinh-to-bo": {
+      "steps": [
+        {
+          "name": "blend",
+          "role": "any",
+          "station": "drinks",
+          "handsSec": 45,
+          "stationSec": 30,
+          "label": {
+            "vi": "Xay sinh tố bơ",
+            "en": "Blend the avocado smoothie"
+          }
+        }
+      ]
+    },
+    "g-bia-lon": {
+      "steps": [
+        {
+          "name": "pour",
+          "role": "any",
+          "station": "bar",
+          "handsSec": 10,
+          "stationSec": 0,
+          "label": {
+            "vi": "Mở bia lon",
+            "en": "Open the beer can"
+          }
+        }
+      ]
+    },
+    "g-bia-tuoi": {
+      "steps": [
+        {
+          "name": "tap",
+          "role": "any",
+          "station": "bar",
+          "handsSec": 20,
+          "stationSec": 0,
+          "label": {
+            "vi": "Rót bia tươi",
+            "en": "Tap the draft beer"
+          }
+        }
+      ]
+    },
+    "g-vang-do": {
+      "steps": [
+        {
+          "name": "pour",
+          "role": "any",
+          "station": "bar",
+          "handsSec": 10,
+          "stationSec": 0,
+          "label": {
+            "vi": "Rót vang đỏ",
+            "en": "Pour the red wine"
+          }
+        }
+      ]
+    },
+    "g-ruou-mo": {
+      "steps": [
+        {
+          "name": "pour",
+          "role": "any",
+          "station": "bar",
+          "handsSec": 10,
+          "stationSec": 0,
+          "label": {
+            "vi": "Rót rượu mơ",
+            "en": "Pour the plum wine"
+          }
+        }
+      ]
+    }
+  },
+  "service": {
+    "greet": [
+      {
+        "name": "greet",
+        "role": "window",
+        "station": null,
+        "handsSec": 5,
+        "stationSec": 0,
+        "label": {
+          "vi": "Chào khách",
+          "en": "Greet the guest"
+        }
+      }
+    ],
+    "takeOrder": [
+      {
+        "name": "take_order",
+        "role": "window",
+        "station": null,
+        "handsSec": 40,
+        "stationSec": 0,
+        "label": {
+          "vi": "Nhận đơn",
+          "en": "Take the order"
+        }
+      }
+    ],
+    "seat": [
+      {
+        "name": "seat",
+        "role": "window",
+        "station": null,
+        "handsSec": 15,
+        "stationSec": 0,
+        "label": {
+          "vi": "Xếp bàn",
+          "en": "Seat the guest"
+        }
+      }
+    ],
+    "handoff": [
+      {
+        "name": "pack",
+        "role": "window",
+        "station": "pack",
+        "handsSec": 30,
+        "stationSec": 0,
+        "label": {
+          "vi": "Đóng túi",
+          "en": "Pack the bag"
+        }
+      },
+      {
+        "name": "hand_off",
+        "role": "window",
+        "station": "window",
+        "handsSec": 30,
+        "stationSec": 0,
+        "label": {
+          "vi": "Giao món",
+          "en": "Hand it over"
+        }
+      }
+    ],
+    "counterHandoff": [
+      {
+        "name": "pack",
+        "role": "window",
+        "station": "pack",
+        "handsSec": 30,
+        "stationSec": 0,
+        "label": {
+          "vi": "Đóng túi",
+          "en": "Pack the bag"
+        }
+      },
+      {
+        "name": "hand_off",
+        "role": "window",
+        "station": "counter",
+        "handsSec": 30,
+        "stationSec": 0,
+        "label": {
+          "vi": "Giao món",
+          "en": "Hand it over"
+        }
+      }
+    ],
+    "patioRun": [
+      {
+        "name": "run",
+        "role": "window",
+        "station": null,
+        "handsSec": 60,
+        "stationSec": 0,
+        "label": {
+          "vi": "Bưng món",
+          "en": "Bring the food"
+        }
+      }
+    ],
+    "checkTable": [
+      {
+        "name": "check_table",
+        "role": "window",
+        "station": null,
+        "handsSec": 10,
+        "stationSec": 0,
+        "label": {
+          "vi": "Hỏi thăm",
+          "en": "Check on the table"
+        }
+      }
+    ],
+    "bus": [
+      {
+        "name": "bus",
+        "role": "any",
+        "station": null,
+        "handsSec": 30,
+        "stationSec": 0,
+        "label": {
+          "vi": "Dọn bàn",
+          "en": "Clear the table"
+        }
+      }
+    ],
+    "checkId": [
+      {
+        "name": "check_id",
+        "role": "window",
+        "station": null,
+        "handsSec": 6,
+        "stationSec": 0,
+        "label": {
+          "vi": "Xem ID",
+          "en": "Check ID"
+        }
+      }
+    ]
+  },
+  "extras": {
+    "egg": [
+      {
+        "name": "egg",
+        "role": "cook",
+        "station": "grill",
+        "handsSec": 15,
+        "stationSec": 90,
+        "label": {
+          "vi": "Chiên trứng",
+          "en": "Fry the egg"
+        }
+      }
+    ],
+    "bigBread": {
+      "toastSec": 120
+    }
+  }
+}

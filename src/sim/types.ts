@@ -23,7 +23,98 @@ export type StationId =
   | 'drinks'
   | 'pack'
   | 'window'
-  | 'counter';
+  | 'counter'
+  | 'oven'
+  | 'soup'
+  | 'fryer'
+  | 'bar';
+
+// ---------- Bánh mì options (v6 3, src/content/banhmi.json) ----------
+
+export type FillingId = 'thit_nuong' | 'ga_xe' | 'dac_biet' | 'heo_quay' | 'chay';
+export type BanhMiPart = 'bread' | 'pate' | 'mayo' | 'filling' | 'egg' | 'cucumber' | 'pickles' | 'herbs' | 'chili' | 'soy';
+export interface BanhMiSpec {
+  bread: 'regular' | 'big';
+  filling: FillingId;
+  pate: boolean;
+  mayo: boolean;
+  egg: boolean;
+  cucumber: boolean;
+  pickles: boolean;
+  herbs: boolean;
+  chili: 0 | 1 | 2;
+  soy: boolean;
+}
+export interface OrderSpec {
+  dishId: string;
+  spec: BanhMiSpec | null;
+  drinkId: string | null;
+}
+/** What a guest has ordered (the sim keeps the fallback and the ID state next to it). */
+export interface GuestOrder extends OrderSpec {
+  /** A non-alcoholic drink the guest takes when they forgot their ID. */
+  alcoholFallback: string | null;
+}
+
+export interface BanhMiPartDef {
+  id: BanhMiPart;
+  type: 'choice' | 'bool' | 'filling' | 'level';
+  step: number;
+  vi?: string | string[];
+  en?: string | string[];
+  values?: (string | number)[];
+  default?: boolean | number | string;
+  defaultBy?: Record<string, boolean>;
+  notFor?: FillingId[];
+  priceAdd?: number;
+  veganLabel?: BilingualText;
+}
+export interface BanhMiPrefs {
+  big: number;
+  pateFlip: number;
+  mayoOff: number;
+  egg: number;
+  cucumberOff: number;
+  picklesOff: number;
+  herbsOff: number;
+  chili: [number, number, number];
+  soyOff: number;
+}
+export interface BanhMiContent {
+  version: number;
+  note?: string;
+  breads: Record<'regular' | 'big', BilingualText & { priceAdd: number }>;
+  fillings: Record<FillingId, BilingualText & { tray: string; vegan?: boolean }>;
+  parts: BanhMiPartDef[];
+  steps: { n: number; vi: string; en: string }[];
+  prefs: { default: BanhMiPrefs; byArchetype: Record<string, Partial<BanhMiPrefs>> };
+  phrases: Record<string, { vi: string; en: string; mix: string }>;
+  scoring: { perfectBonus: number; perPart: number; wrongFilling: number; wrongBread: number; maxPenalty: number; minBuildSec: number; perLayerSec: number };
+}
+
+export interface DrinksInputs {
+  enabled: boolean;
+  /** Multiplies every guest's drinkChance (the rehearsal slider "Khách gọi thêm nước", 0..2). */
+  addOnScale: number;
+  forgotIdShare: number;
+}
+
+export type WalkZone = 'kitchen' | 'front' | 'floor' | 'patio' | 'street';
+/** x, z in metres, rounded to 0.05; opaque to the sim (v6 7). */
+export interface RoamTarget {
+  zone: WalkZone;
+  x: number;
+  z: number;
+}
+export type CoupleKind = 'help' | 'rest' | 'handoff' | 'quiet' | 'compliment' | 'closing';
+/** Loan Anh & Sơn moments (v6 8): the fields exist from M18, the logic arrives in M21. `enabled` is false by default. */
+export interface CouplePolicy {
+  enabled: boolean;
+  minGapSec: number;
+  maxPerDay: number;
+  replyWindowSec: number;
+  replyDelaySec: number;
+}
 
 // ---------- Content (src/content/*.json) ----------
 
@@ -37,6 +128,8 @@ export interface RecipeStep {
   stationSec: number;
   /** Short text for the cook HUD and the log (content only, ignored by the engine). */
   label?: { vi: string; en: string };
+  /** The bánh mì assemble step: the AI builds the order exactly; the player builds layer by layer (v6 3.5). */
+  builder?: boolean;
 }
 
 export interface DishRecipe {
@@ -48,6 +141,8 @@ export interface RecipesContent {
   note?: string;
   /** Keyed by dish ID from src/data/menuData.ts. */
   dishes: Record<string, DishRecipe>;
+  /** Optional steps that come from the order, not the dish (v6 2.4). */
+  extras?: { egg: RecipeStep[]; bigBread: { toastSec: number } };
   service: {
     /** Player-only greeting at the counter or the window (the AI acknowledges a guest when it starts take_order). */
     greet: RecipeStep[];
@@ -63,6 +158,8 @@ export interface RecipesContent {
     patioRun: RecipeStep[];
     /** Asking a table how everything is, once. */
     checkTable: RecipeStep[];
+    /** Looking at a guest's ID before an alcoholic drink (v6 4.3); absent: no ID check. */
+    checkId?: RecipeStep[];
     /** Clearing a table after guests leave. */
     bus: RecipeStep[];
   };
@@ -88,6 +185,10 @@ export interface GuestArchetypeDef {
   langWeights: Record<Lang, number>;
   patienceSec: { base: number; spread: number };
   partySize: { min: number; max: number };
+  /** Chance that a guest adds a drink to the main dish (default 0.45). */
+  drinkChance?: number;
+  /** Weights of the drink classes coffee, tea_juice, beer_wine (default 0.4 / 0.35 / 0.25). */
+  drinkMix?: Record<string, number>;
 }
 
 /** src/content/staff.json: display names live here, never in code. */
@@ -257,6 +358,9 @@ export interface Inventory {
   claypotPortions: number;
   porkPortions: number;
   drinkPortions: number;
+  chickenPortions: number;
+  noodlePortions: number;
+  barUnits: number;
 }
 
 // ---------- Scenario inputs ----------
@@ -299,7 +403,10 @@ export interface StaffProfile {
 }
 
 /** What `set_inputs` and `mergeInputs` accept: nested policy and profiles may be partial. */
-export type SimInputsPatch = Omit<Partial<SimInputs>, 'rotation' | 'staffProfiles' | 'tables'> & {
+export type SimInputsPatch = Omit<Partial<SimInputs>, 'rotation' | 'staffProfiles' | 'tables' | 'drinks' | 'roam' | 'couple'> & {
+  drinks?: Partial<DrinksInputs>;
+  roam?: Partial<Omit<SimInputs['roam'], 'returnSec'>> & { returnSec?: Partial<SimInputs['roam']['returnSec']> };
+  couple?: Partial<CouplePolicy>;
   /** Old seat-count lists are accepted and become patio tables. */
   tables?: ReadonlyArray<number | TableSpec>;
   rotation?: Partial<RotationPolicy>;
@@ -350,6 +457,12 @@ export interface SimInputs {
   assistAfterSec: number;
   /** Hands-busy time a wrong dish at the cashier costs the controlled person. */
   mistakePenaltySec: number;
+  /** Drink add-ons and the ID check (v6 4). */
+  drinks: DrinksInputs;
+  /** Tap to move (v6 7.3); used from M20. */
+  roam: { holdSec: number; returnSec: { same: number; near: number; far: number } };
+  /** Loan Anh & Sơn moments (v6 8); used from M21. */
+  couple: CouplePolicy;
 }
 
 // ---------- Player control (v5 9.2, 9.3) ----------
@@ -358,20 +471,29 @@ export type ControlTarget = { kind: 'staff'; id: StaffId } | { kind: 'guest'; id
 export type Payment = 'cash' | 'card';
 
 export type PlayerAction =
-  | { kind: 'cook_step'; ticketId: string }
+  | { kind: 'cook_step'; ticketId: string; bread?: 'regular' | 'big' }
   | { kind: 'greet'; guestId: string; lang: Lang }
-  | { kind: 'take_order'; guestId: string; dishId: string; payment: Payment }
+  | { kind: 'take_order'; guestId: string; dishId: string; payment: Payment; options?: Omit<BanhMiSpec, 'filling'>; drinkId?: string | null }
   /** Pack, hand off or run: whichever is the ticket's current step. */
   | { kind: 'service_step'; ticketId: string }
   | { kind: 'seat'; guestId: string; tableId: string }
   | { kind: 'check_table'; tableId: string }
   | { kind: 'bus'; tableId: string }
   /** Guests; cars pass payment null. */
-  | { kind: 'choose_order'; dishId: string; dineIn: boolean; payment: Payment | null }
+  | { kind: 'choose_order'; dishId: string; dineIn: boolean; payment: Payment | null; options?: Omit<BanhMiSpec, 'filling'>; drinkId?: string | null }
   | { kind: 'pay'; payment: Payment }
   | { kind: 'drive' }
   | { kind: 'say'; lineId: string }
-  | { kind: 'leave' };
+  | { kind: 'leave' }
+  /** v6: the cashier's drink steps and ID check, the cook's player-paced build, tap to move and the couple moments (logic in M19 to M21). */
+  | { kind: 'drink_step'; ticketId: string }
+  | { kind: 'check_id'; guestId: string }
+  | { kind: 'build_start'; ticketId: string }
+  | { kind: 'build_add'; ticketId: string; part: BanhMiPart; value: boolean | number | string }
+  | { kind: 'build_done'; ticketId: string }
+  | { kind: 'move_to'; target: RoamTarget }
+  | { kind: 'couple_say'; momentId: string; lineId: string }
+  | { kind: 'help_partner' };
 
 export type PlayerActionKind = PlayerAction['kind'];
 
@@ -389,11 +511,19 @@ export type RejectReason =
   | 'table_occupied'
   | 'table_too_small'
   | 'invalid_line'
-  | 'on_break';
+  | 'on_break'
+  | 'wrong_option'
+  | 'id_needed'
+  | 'no_alcohol'
+  | 'not_building'
+  | 'invalid_part'
+  | 'not_walkable'
+  | 'no_moment'
+  | 'nothing_to_help';
 
 // ---------- Events ----------
 
-export type LimitingResourceId = 'burner' | 'cook' | 'front' | 'lane' | 'seats' | 'portions' | 'break' | 'rotation';
+export type LimitingResourceId = 'burner' | 'cook' | 'front' | 'lane' | 'seats' | 'portions' | 'break' | 'rotation' | 'oven' | 'soup' | 'fryer' | 'bar';
 export type AbandonReason = 'patience' | 'seats';
 
 interface EventBase {
@@ -423,7 +553,17 @@ export type SimEvent =
   | (EventBase & { type: 'guest_said'; guestId: string; lineId: string; lang: Lang })
   | (EventBase & { type: 'car_state_changed'; carId: string; guestId: string; state: VehicleState | 'despawned' })
   | (EventBase & { type: 'guest_acknowledged'; guestId: string; withinWindow: boolean })
-  | (EventBase & { type: 'order_placed'; ticketId: string; guestId: string; dishId: string })
+  | (EventBase & {
+      type: 'order_placed';
+      ticketId: string;
+      guestId: string;
+      dishId: string;
+      spec?: BanhMiSpec;
+      drinkId?: string;
+      companionId?: string;
+      /** Main dish with options plus the drink add-on, in dollars (placeholder prices included). Present with v6 recipes. */
+      priceUsd?: number;
+    })
   | (EventBase & { type: 'order_stocked_out'; guestId: string; dishId: string })
   | (EventBase & {
       type: 'step_started';
@@ -459,7 +599,12 @@ export type SimEvent =
   | (EventBase & { type: 'control_rejected'; target: ControlTarget; reason: RejectReason })
   | (EventBase & { type: 'player_action'; action: PlayerAction })
   | (EventBase & { type: 'player_action_rejected'; action: PlayerAction; reason: RejectReason })
-  | (EventBase & { type: 'order_mistake'; guestId: string; wrongDishId: string; dishId: string })
+  | (EventBase & { type: 'order_mistake'; guestId: string; wrongDishId: string; dishId: string; part?: BanhMiPart | 'drink' })
+  | (EventBase & { type: 'id_checked'; guestId: string; staff: StaffId; ok: boolean; drinkId: string })
+  | (EventBase & { type: 'build_opened'; ticketId: string; staff: StaffId })
+  | (EventBase & { type: 'banh_mi_layer'; ticketId: string; part: BanhMiPart; value: boolean | number | string })
+  | (EventBase & { type: 'banh_mi_built'; ticketId: string; by: 'ai' | 'player' | 'assist'; spec: BanhMiSpec; mismatches: BanhMiPart[]; accuracy: number })
+  | (EventBase & { type: 'guest_reacted'; guestId: string; ticketId: string; verdict: 'perfect' | 'minor' | 'wrong'; mismatches: BanhMiPart[]; delta: number })
   | (EventBase & {
       type: 'auto_assist';
       target: ControlTarget;
@@ -502,6 +647,13 @@ export interface SnapshotTicket {
   step: string | null;
   /** Crust flag of a claypot (true crisp, false soggy, null not decided or not a claypot). */
   crispy: boolean | null;
+  /** The main ticket of a drink companion (null for a main ticket). */
+  companionOf: string | null;
+  spec: BanhMiSpec | null;
+  drinkId: string | null;
+  priceUsd: number;
+  /** An open player-paced build (M19); always null while only the AI builds. */
+  build: { open: boolean; parts: Partial<BanhMiSpec>; since: number } | null;
 }
 
 /** One guest that is still in the shop, so renderers can pick a look and show patience without replaying events. */
@@ -533,6 +685,12 @@ export interface SnapshotGuest {
   gate: VehicleState | null;
   /** Eating progress 0..1 (null before the meal starts). */
   eaten: number | null;
+  /** What the guest ordered; null until it is spoken (the greeting, or the car at the speaker) so the cashier has to listen. */
+  order: OrderSpec | null;
+  idCheck: 'none' | 'needed' | 'ok' | 'forgot';
+  roam: RoamTarget | null;
+  /** How the guest reacted to the bánh mì at the hand-off. */
+  reaction: 'perfect' | 'minor' | 'wrong' | null;
 }
 
 export interface SnapshotTable {
@@ -558,6 +716,10 @@ export interface SnapshotStaff {
   reserved: boolean;
   /** Walking to or talking at the hand-over spot. */
   rotating: boolean;
+  roam: RoamTarget | null;
+  building: string | null;
+  resting: boolean;
+  home: boolean;
 }
 
 export interface SnapshotRotation {
@@ -621,6 +783,8 @@ export interface SimSnapshot {
   /** Control state of the played character; prompts only for that character (at most about 20). */
   player: SnapshotPlayer | null;
   counts: { arrived: number; served: number; balked: number; abandoned: number; compliments: number };
+  /** Moments of Loan Anh & Sơn (M21); empty until then. */
+  couple: { open: { id: string; kind: CoupleKind; speaker: StaffId; to: StaffId; awaitPlayer: boolean; until: number | null } | null; count: number };
 }
 
 // ---------- Report ----------
@@ -709,6 +873,27 @@ export interface SimReport {
   tickets: TicketReport[];
   /** Prepared portions left at the end of the run. */
   remainingInventory: Inventory;
+  menu: MenuReport;
+  banhMi: BanhMiReport;
+}
+
+export interface MenuReport {
+  byDish: Record<string, number>;
+  drinks: number;
+  alcohol: number;
+  idChecks: number;
+  idForgot: number;
+  salesUsd: number;
+  avgTicketUsd: number;
+}
+
+export interface BanhMiReport {
+  built: number;
+  byPlayer: number;
+  perfect: number;
+  playerPerfect: number;
+  mismatchByPart: Partial<Record<BanhMiPart, number>>;
+  reactions: { perfect: number; minor: number; wrong: number };
 }
 
 // ---------- Game menu (v6 2, src/content/menu.json) ----------

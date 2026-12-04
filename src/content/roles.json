@@ -170,6 +170,38 @@
     "on_break": {
       "vi": "Đang nghỉ giải lao.",
       "en": "On a break."
+    },
+    "wrong_option": {
+      "vi": "Khách dặn khác ý này, nghe lại nhé.",
+      "en": "That is not what the guest asked for, listen again."
+    },
+    "id_needed": {
+      "vi": "Xem ID của khách trước nhé.",
+      "en": "Check the guest's ID first."
+    },
+    "no_alcohol": {
+      "vi": "Bia rượu chỉ phục vụ tại quán.",
+      "en": "Beer and wine are for dine-in only."
+    },
+    "not_building": {
+      "vi": "Chưa có ổ bánh nào đang kẹp.",
+      "en": "No bánh mì is being built."
+    },
+    "invalid_part": {
+      "vi": "Phần này không có trong bánh mì đó.",
+      "en": "That part is not on this bánh mì."
+    },
+    "not_walkable": {
+      "vi": "Chỗ đó không đi tới được.",
+      "en": "You cannot walk there."
+    },
+    "no_moment": {
+      "vi": "Chưa có khoảnh khắc nào để đáp lại.",
+      "en": "There is no moment to answer."
+    },
+    "nothing_to_help": {
+      "vi": "Bạn đồng nghiệp đang rảnh tay.",
+      "en": "Your partner has nothing to help with."
     }
   }
 }

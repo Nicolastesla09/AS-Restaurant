@@ -501,3 +501,278 @@ test('a guest who gives up while waiting for a table cancels the ticket and free
   assert.ok(gone.length >= 1);
   assert.equal(sim.isIdle(), true);
 });
+
+// ---------- M18: the v6 menu (v6 2.4, 3, 4, 5) ----------
+
+import { ambientInputs } from '../../src/story/ambient.ts';
+import { gameMenu } from '../../src/sim/menu.ts';
+import { mergeInputs } from '../../src/sim/scenario.ts';
+import type { GuestArchetypeDef, PlayerAction, StaffId } from '../../src/sim/types.ts';
+import { contentV6 } from './helpers.ts';
+
+const MENU = gameMenu(contentV6.menu);
+const DRINKS_ON = { drinks: { enabled: true, addOnScale: 1, forgotIdShare: 0 } };
+
+/** One archetype that always wants what the test says (drink class mix, preferences are set on banhmi). */
+function withArchetype(patch: Partial<GuestArchetypeDef>, banhmiPrefs: Partial<(typeof contentV6.banhmi.prefs)['default']> = {}): typeof contentV6 {
+  const base = contentV6.guests.archetypes[0];
+  const archetype: GuestArchetypeDef = { ...base, ...patch, id: base.id, patienceSec: { base: 100000, spread: 0 } };
+  return {
+    ...contentV6,
+    guests: { ...contentV6.guests, archetypes: [archetype] },
+    banhmi: { ...contentV6.banhmi, prefs: { default: { ...contentV6.banhmi.prefs.default, ...banhmiPrefs }, byArchetype: {} } },
+  };
+}
+const NO_PREFS = { big: 0, pateFlip: 0, mayoOff: 0, egg: 0, cucumberOff: 0, picklesOff: 0, herbsOff: 0, chili: [0, 1, 0] as [number, number, number], soyOff: 0 };
+const BEER_ONLY = { drinkChance: 1, drinkMix: { coffee: 0, tea_juice: 0, beer_wine: 1 } };
+const COFFEE_ONLY = { drinkChance: 1, drinkMix: { coffee: 1, tea_juice: 0, beer_wine: 0 } };
+
+test('v6 content: every menu item has a recipe, bánh mì end in one builder step, alcohol goes to the bar', () => {
+  for (const item of MENU) {
+    const r = contentV6.recipes.dishes[item.id];
+    assert.ok(r, `${item.id} has a recipe`);
+    const builders = r.steps.filter((s) => s.builder).length;
+    assert.equal(builders, item.builder === 'banh_mi' ? 1 : 0, item.id);
+    if (item.alcohol) assert.ok(r.steps.every((s) => s.station === 'bar'), `${item.id} is poured at the bar`);
+  }
+});
+
+test('A41: a drink add-on is a companion ticket; the main ticket waits for it, then one hand-over carries both', () => {
+  const c = withArchetype(COFFEE_ONLY, NO_PREFS);
+  const sim = runScenario(c, scripted([at(0, CLAYPOT, 'walk_up')], { ...DRINKS_ON, patienceEnabled: false }), SEED);
+  const log = sim.eventLog();
+  const placed = eventsOf(log, 'order_placed')[0];
+  assert.equal(placed.ticketId, 'T001');
+  assert.equal(placed.companionId, 'T002');
+  assert.ok(placed.drinkId && MENU.find((m) => m.id === placed.drinkId)!.kind === 'drink');
+  const drinkDone = log.findIndex((e) => e.type === 'ticket_ready' && false) ;
+  void drinkDone;
+  const drinkEnd = Math.max(...eventsOf(log, 'step_finished').filter((e) => e.ticketId === 'T002').map((e) => e.t));
+  const pack = eventsOf(log, 'step_started').find((e) => e.ticketId === 'T001' && e.step === 'pack')!;
+  assert.ok(pack.t >= drinkEnd, `pack at ${pack.t} waits for the drink at ${drinkEnd}`);
+  // only the main ticket is handed over and counted
+  assert.equal(eventsOf(log, 'handed_off').length, 1);
+  assert.equal(eventsOf(log, 'handed_off')[0].ticketId, 'T001');
+  assert.equal(sim.report().servedCount, 1);
+  assert.equal(sim.report().menu.drinks, 1);
+  assert.ok(!eventsOf(log, 'step_started').some((e) => e.ticketId === 'T002' && (e.step === 'pack' || e.step === 'hand_off')), 'a drink has no hand-over of its own');
+});
+
+test('A41: the snapshot lists the companion next to its main ticket; ticket ids stay sequential', () => {
+  const sim = createSim(withArchetype(COFFEE_ONLY, NO_PREFS), scripted([at(0, CLAYPOT, 'walk_up')], { ...DRINKS_ON }), SEED);
+  sim.command({ type: 'open_shop' });
+  sim.step(120);
+  const tickets = sim.snapshot().tickets;
+  assert.deepEqual(tickets.map((t) => t.id), ['T001', 'T002']);
+  assert.equal(tickets[1].companionOf, 'T001');
+  assert.equal(tickets[0].companionOf, null);
+  assert.equal(tickets[0].drinkId, tickets[1].dishId);
+  assert.ok(tickets[0].priceUsd > 0 && tickets[1].priceUsd > 0);
+});
+
+test('A41: a main ticket that is cancelled cancels its drink add-on', () => {
+  const c = withArchetype(COFFEE_ONLY, NO_PREFS);
+  c.guests.archetypes[0].patienceSec = { base: 150, spread: 0 };
+  const sim = runScenario(c, scripted([at(0, CLAYPOT, 'walk_up')], { ...DRINKS_ON, patienceEnabled: true }), SEED);
+  const log = sim.eventLog();
+  const gone = eventsOf(log, 'guest_abandoned')[0];
+  assert.ok(gone, 'the guest gave up');
+  assert.equal(eventsOf(log, 'handed_off').length, 0);
+  assert.ok(!eventsOf(log, 'step_finished').some((e) => e.ticketId === 'T002' && e.t > gone.t), 'the cancelled drink finishes nothing after the guest left');
+  assert.equal(sim.isIdle(), true);
+});
+
+test('ID check: an alcoholic order is checked right before take_order (hands 40 + 6), then served at the bar', () => {
+  const c = withArchetype(BEER_ONLY, NO_PREFS);
+  const sim = runScenario(c, scripted([at(0, CLAYPOT, 'dine_in')], { ...DRINKS_ON, patienceEnabled: false, tables: INDOOR_AND_PATIO }), SEED);
+  const log = sim.eventLog();
+  const checked = eventsOf(log, 'id_checked');
+  assert.equal(checked.length, 1);
+  assert.equal(checked[0].ok, true);
+  const placed = eventsOf(log, 'order_placed')[0];
+  assert.equal(checked[0].drinkId, placed.drinkId);
+  assert.ok(MENU.find((m) => m.id === placed.drinkId)!.alcohol);
+  const order = eventsOf(log, 'step_started').find((e) => e.step === 'take_order')!;
+  assert.equal(order.handsSec, 46);
+  assert.ok(log.indexOf(checked[0]) < log.indexOf(order), 'the ID is looked at before the order is taken');
+  assert.ok(log.indexOf(order) < log.indexOf(placed));
+  assert.equal(sim.report().menu.alcohol, 1);
+  assert.equal(sim.report().menu.idChecks, 1);
+  assert.ok(eventsOf(log, 'step_started').some((e) => e.ticketId === placed.companionId && e.station === 'bar'));
+});
+
+test('ID check: a guest who forgot the ID takes the non-alcoholic fallback', () => {
+  const c = withArchetype(BEER_ONLY, NO_PREFS);
+  const sim = runScenario(c, scripted([at(0, CLAYPOT, 'dine_in')], { drinks: { enabled: true, addOnScale: 1, forgotIdShare: 1 }, patienceEnabled: false, tables: INDOOR_AND_PATIO }), SEED);
+  const checked = eventsOf(sim.eventLog(), 'id_checked')[0];
+  assert.equal(checked.ok, false);
+  const placed = eventsOf(sim.eventLog(), 'order_placed')[0];
+  assert.equal(placed.drinkId, checked.drinkId);
+  assert.equal(MENU.find((m) => m.id === placed.drinkId)!.alcohol, false);
+  assert.equal(sim.report().menu.alcohol, 0);
+  assert.equal(sim.report().menu.idForgot, 1);
+});
+
+test('A39 at engine level: no alcoholic drink is ever ordered by a drive-thru or take-away guest', () => {
+  const c = withArchetype(BEER_ONLY, NO_PREFS);
+  const arrivals = Array.from({ length: 40 }, (_, i) => at(i * 30, ROLLS, i % 2 === 0 ? 'drive_thru' : 'walk_up'));
+  const sim = runScenario(c, scripted(arrivals, { ...DRINKS_ON, patienceEnabled: false, inventory: { ...DEFAULT_SIM_INPUTS.inventory, porkPortions: 500, drinkPortions: 500, barUnits: 500 } }), SEED);
+  assert.equal(eventsOf(sim.eventLog(), 'id_checked').length, 0);
+  for (const p of eventsOf(sim.eventLog(), 'order_placed')) assert.equal(p.drinkId, undefined);
+});
+
+test('bánh mì options: large loaf lengthens the toast, an egg adds the egg step, the builder takes 4 s per changed part, the price follows', () => {
+  const c = withArchetype({}, { ...NO_PREFS, big: 1, egg: 1 });
+  const sim = runScenario(c, scripted([at(0, 'bm-bbq-pork', 'walk_up')], { patienceEnabled: false }), SEED);
+  const log = sim.eventLog();
+  const started = eventsOf(log, 'step_started').filter((e) => e.ticketId === 'T001');
+  assert.deepEqual(started.map((e) => e.step), ['grill', 'toast', 'egg', 'assemble', 'pack', 'hand_off']);
+  const toast = started.find((e) => e.step === 'toast')!;
+  const toastEnd = eventsOf(log, 'step_finished').find((e) => e.ticketId === 'T001' && e.step === 'toast')!;
+  assert.equal(toastEnd.t - toast.t, 120, 'large loaf: 120 s in the oven');
+  assert.equal(started.find((e) => e.step === 'assemble')!.handsSec, 70 + 4 * 2, 'two parts differ from the dish (loaf, egg)');
+  const placed = eventsOf(log, 'order_placed')[0];
+  const base = MENU.find((m) => m.id === 'bm-bbq-pork')!.priceUsd;
+  assert.equal(placed.priceUsd, base + 2 + 1.5);
+  assert.equal(placed.spec?.bread, 'big');
+  assert.equal(placed.spec?.egg, true);
+  const built = eventsOf(log, 'banh_mi_built')[0];
+  assert.equal(built.by, 'ai');
+  assert.deepEqual(built.mismatches, []);
+  assert.equal(built.accuracy, 1);
+  assert.deepEqual(built.spec, placed.spec);
+});
+
+test('bánh mì reactions: every bánh mì hand-off carries guest_reacted; AI builds are perfect with delta 0 and satisfaction is unchanged', () => {
+  const c = withArchetype({}, NO_PREFS);
+  const arrivals = [at(0, 'bm-bbq-pork'), at(300, 'g-bm-ga-xe'), at(600, 'bm-lemongrass-tofu'), at(900, CLAYPOT)];
+  const sim = runScenario(c, scripted(arrivals, { patienceEnabled: false }), SEED);
+  const reacted = eventsOf(sim.eventLog(), 'guest_reacted');
+  assert.equal(reacted.length, 3, 'three bánh mì, one claypot');
+  for (const r of reacted) {
+    assert.equal(r.verdict, 'perfect');
+    assert.equal(r.delta, 0);
+    assert.deepEqual(r.mismatches, []);
+  }
+  assert.equal(sim.report().banhMi.built, 3);
+  assert.equal(sim.report().banhMi.reactions.perfect, 3);
+  // the vegan bánh mì has no pâté or egg whatever the profile says
+  const vegan = eventsOf(sim.eventLog(), 'order_placed').find((p) => p.dishId === 'bm-lemongrass-tofu')!;
+  assert.equal(vegan.spec?.pate, false);
+  assert.equal(vegan.spec?.egg, false);
+});
+
+test('streams: the banhmi and drinks streams do not shift arrivals, orders, patience, dialogue or seating', () => {
+  const key = (log: readonly SimEvent[]) => JSON.stringify(eventsOf(log, 'guest_arrived'));
+  const base = { ...DEFAULT_SIM_INPUTS, rotation: DEFAULT_SIM_INPUTS.rotation };
+  const off = runScenario(contentV6, mergeInputs(base, { drinks: { enabled: false } }), SEED).eventLog();
+  const on = runScenario(contentV6, mergeInputs(base, { drinks: { enabled: true, addOnScale: 2, forgotIdShare: 0.5 } }), SEED).eventLog();
+  assert.equal(key(off), key(on), 'same guests, same dishes, same order of arrival');
+  assert.ok(eventsOf(on, 'order_placed').some((p) => p.drinkId), 'drinks do appear when they are on');
+  assert.ok(!eventsOf(off, 'order_placed').some((p) => p.drinkId));
+});
+
+test('snapshot: the order is null until it is spoken (greeting on foot, the speaker for a car)', () => {
+  const sim = createSim(contentV6, scripted([at(0, 'bm-bbq-pork', 'walk_up'), at(0, 'g-com-tam', 'drive_thru')], { ...DRINKS_ON }), SEED);
+  sim.command({ type: 'open_shop' });
+  sim.step(1);
+  const first = sim.snapshot().guests;
+  assert.ok(first.every((g) => g.order === null || g.acknowledged), 'nothing is visible before it is spoken');
+  let seen = false;
+  for (let i = 0; i < 200 && !seen; i++) {
+    sim.step(1);
+    seen = sim.snapshot().guests.some((g) => g.order !== null);
+  }
+  assert.ok(seen, 'orders become visible once spoken');
+  for (const g of sim.snapshot().guests) {
+    if (g.order !== null) assert.ok(g.acknowledged || g.carState === 'order_point' || g.carState === 'creep' || g.carState === 'window' || g.phase !== 'waiting_order');
+  }
+});
+
+function cashierShop(archetype: Partial<GuestArchetypeDef>, arrivals: ScheduledArrival[], patch: Partial<typeof DEFAULT_SIM_INPUTS> = {}) {
+  const c = withArchetype(archetype, NO_PREFS);
+  const rotation = { ...DEFAULT_SIM_INPUTS.rotation, firstCook: 'anh' as StaffId };
+  const sim = createSim(c, scripted(arrivals, { rotation, ...DRINKS_ON, patienceEnabled: false, tables: INDOOR_AND_PATIO, ...patch }), SEED);
+  sim.command({ type: 'open_shop' });
+  sim.command({ type: 'take_control', target: { kind: 'staff', id: 'son' } });
+  return sim;
+}
+const act2 = (sim: ReturnType<typeof createSim>, action: PlayerAction) => sim.command({ type: 'player', action });
+const lastReject = (sim: ReturnType<typeof createSim>) => eventsOf(sim.eventLog(), 'player_action_rejected').at(-1)?.reason;
+const untilTrue = (sim: ReturnType<typeof createSim>, cond: () => boolean, limit = 600) => {
+  for (let i = 0; i < limit && !cond(); i++) sim.step(1);
+  assert.ok(cond(), `condition not reached by ${sim.now}`);
+};
+
+test('player cashier: wrong_option costs 4 s and names the part; right options and drink go through; no options is lenient', () => {
+  const sim = cashierShop({}, [at(0, 'bm-bbq-pork', 'walk_up')], { drinks: { enabled: false, addOnScale: 1, forgotIdShare: 0 } });
+  untilTrue(sim, () => sim.snapshot().player?.prompts.some((p) => p.kind === 'greet') === true);
+  act2(sim, { kind: 'greet', guestId: 'G001', lang: 'vi' });
+  untilTrue(sim, () => sim.snapshot().guests[0]?.order !== null);
+  const want = sim.snapshot().guests[0].order!.spec!;
+  const { filling: _f, ...opts } = want;
+  untilTrue(sim, () => sim.snapshot().player?.prompts.some((p) => p.kind === 'take_order') === true && !sim.snapshot().staff.son.busy);
+  act2(sim, { kind: 'take_order', guestId: 'G001', dishId: 'bm-bbq-pork', payment: 'cash', options: { ...opts, pate: !opts.pate } });
+  assert.equal(lastReject(sim), 'wrong_option');
+  const miss = eventsOf(sim.eventLog(), 'order_mistake').at(-1)!;
+  assert.equal(miss.part, 'pate');
+  assert.equal(sim.snapshot().staff.son.busy, true, 'the cashier lost a few seconds');
+  untilTrue(sim, () => !sim.snapshot().staff.son.busy);
+  act2(sim, { kind: 'take_order', guestId: 'G001', dishId: 'bm-bbq-pork', payment: 'cash', options: opts, drinkId: 'g-bia-lon' });
+  assert.equal(lastReject(sim), 'no_alcohol', 'a take-away guest is never served beer');
+  act2(sim, { kind: 'take_order', guestId: 'G001', dishId: 'bm-bbq-pork', payment: 'cash', options: opts, drinkId: 'g-tra-da' });
+  assert.equal(lastReject(sim), 'wrong_option', 'the guest wants no drink');
+  untilTrue(sim, () => !sim.snapshot().staff.son.busy);
+  act2(sim, { kind: 'take_order', guestId: 'G001', dishId: 'bm-bbq-pork', payment: 'cash', options: opts });
+  assert.equal(eventsOf(sim.eventLog(), 'player_action').at(-1)?.action.kind, 'take_order');
+});
+
+test('player cashier: an alcoholic drink needs check_id first (id_needed), and a v5 take_order without a drink checks silently', () => {
+  const arrivals = [at(0, CLAYPOT, 'dine_in')];
+  const sim = cashierShop(BEER_ONLY, arrivals);
+  untilTrue(sim, () => sim.snapshot().player?.prompts.some((p) => p.kind === 'greet') === true);
+  act2(sim, { kind: 'greet', guestId: 'G001', lang: 'vi' });
+  untilTrue(sim, () => sim.snapshot().guests[0]?.order !== null);
+  const drink = sim.snapshot().guests[0].order!.drinkId!;
+  assert.equal(sim.snapshot().guests[0].idCheck, 'needed');
+  untilTrue(sim, () => sim.snapshot().player?.prompts.some((p) => p.kind === 'take_order') === true && !sim.snapshot().staff.son.busy);
+  act2(sim, { kind: 'take_order', guestId: 'G001', dishId: CLAYPOT, payment: 'cash', drinkId: drink });
+  assert.equal(lastReject(sim), 'id_needed');
+  act2(sim, { kind: 'check_id', guestId: 'G001' });
+  assert.equal(eventsOf(sim.eventLog(), 'id_checked').length, 1);
+  assert.equal(sim.snapshot().guests[0].idCheck, 'ok');
+  untilTrue(sim, () => !sim.snapshot().staff.son.busy);
+  act2(sim, { kind: 'take_order', guestId: 'G001', dishId: CLAYPOT, payment: 'cash', drinkId: drink });
+  assert.equal(eventsOf(sim.eventLog(), 'player_action').at(-1)?.action.kind, 'take_order');
+  assert.equal(eventsOf(sim.eventLog(), 'order_placed').length, 0, 'the order is placed when the hands time is over');
+  untilTrue(sim, () => eventsOf(sim.eventLog(), 'order_placed').length === 1);
+  assert.equal(eventsOf(sim.eventLog(), 'order_placed')[0].drinkId, drink);
+});
+
+test('A42: every dish and drink of the game menu is served in two game hours of the story shop (seed 2026)', () => {
+  const dishes = MENU.map((m) => m.id);
+  const arrivals: ScheduledArrival[] = dishes.map((d, i) => ({ atSec: i * 220, dishId: d, channel: MENU.find((m) => m.id === d)!.alcohol ? 'dine_in' : i % 3 === 0 ? 'drive_thru' : i % 3 === 1 ? 'walk_up' : 'dine_in' }));
+  const inputs = mergeInputs(ambientInputs(), { arrivalRates: [], scheduledArrivals: arrivals, patienceEnabled: false, breaks: [], drinks: { enabled: true, addOnScale: 1, forgotIdShare: 0.12 } });
+  const sim = runScenario(contentV6, inputs, SEED, { closeAtSec: 7200 });
+  const log = sim.eventLog();
+  assert.equal(eventsOf(log, 'order_stocked_out').length, 0);
+  const handed = new Set(eventsOf(log, 'handed_off').map((h) => h.ticketId));
+  const served = new Set(eventsOf(log, 'order_placed').filter((p) => handed.has(p.ticketId)).map((p) => p.dishId));
+  for (const d of dishes) assert.ok(served.has(d), `${d} was served`);
+  assert.equal(sim.isIdle(), true);
+  const r = sim.report();
+  assert.ok(r.menu.drinks > 0 && r.menu.salesUsd > 0 && r.menu.avgTicketUsd > 0);
+  assert.equal(r.banhMi.built, eventsOf(log, 'banh_mi_built').length);
+});
+
+test('snapshot size: a busy story shop stays under 16 KB', () => {
+  const sim = createSim(contentV6, mergeInputs(ambientInputs(), { drinks: { enabled: true, addOnScale: 1, forgotIdShare: 0.12 } }), SEED);
+  sim.command({ type: 'open_shop' });
+  let biggest = 0;
+  for (let i = 0; i < 5400; i++) {
+    sim.step(1);
+    if (i % 30 === 0) biggest = Math.max(biggest, JSON.stringify(sim.snapshot()).length);
+  }
+  console.log(`snapshot size: largest ${biggest} bytes over 90 game minutes of the story shop`);
+  assert.ok(biggest < 16 * 1024, `snapshot ${biggest} bytes`);
+});

@@ -1,7 +1,14 @@
 // Guest generation, patience, satisfaction and compliments (plan 6.7, 4.5).
-import type { Rng, Streams } from './rng.ts';
+import { createRng, type Rng, type Streams } from './rng.ts';
+import { BANHMI_DRAWS, defaultSpec, prefsFromDraws, profileFor } from './banhmi.ts';
+import { DRINK_DRAWS, drinkWant, NO_DRINK } from './drinks.ts';
+import type { GameMenuItem } from './menu.ts';
 import type {
   ArrivalRate,
+  BanhMiContent,
+  BanhMiSpec,
+  FillingId,
+  GuestOrder,
   Channel,
   DialogueContent,
   Guest,
@@ -48,7 +55,13 @@ export interface GuestRecord extends Guest {
   payment: Payment | null;
   said: boolean;
   /** What auto-assist chooses for a player guest, drawn once from the `player` stream at creation. */
-  assistRolls: { dish: number; dineIn: number };
+  assistRolls: { dish: number; dineIn: number; spec: number };
+  /** What the guest wants (v6 3.2, 4.1). For a player guest it is filled in by `choose_order`. */
+  order: GuestOrder;
+  /** `needed` while an alcoholic drink waits for the ID check; `forgot` when the guest had no ID and took the fallback drink. */
+  idCheck: 'none' | 'needed' | 'ok' | 'forgot';
+  /** How the guest reacted to the bánh mì at the hand-off (v6 3.5). */
+  reaction: 'perfect' | 'minor' | 'wrong' | null;
 }
 
 /** Arrivals per hour at a game-second, from piecewise rates. */
@@ -89,6 +102,30 @@ export interface GuestFactoryContext {
   dishIds: readonly string[];
   inputs: SimInputs;
   streams: Streams;
+  banhmi: BanhMiContent;
+  menu: readonly GameMenuItem[];
+}
+
+/** The guest's own bánh mì for a dish, or null for a dish that is not a bánh mì. */
+export function specForDish(menu: readonly GameMenuItem[], banhmi: BanhMiContent, dishId: string, archetypeId: string, draws: readonly number[]): BanhMiSpec | null {
+  const item = menu.find((m) => m.id === dishId);
+  if (!item || item.builder !== 'banh_mi' || !item.filling) return null;
+  return prefsFromDraws(draws, profileFor(banhmi, archetypeId), item.filling as FillingId, banhmi);
+}
+
+/** The bánh mì a player guest's auto-assist orders: the default profile on ten numbers derived from one `player` draw. */
+export function assistSpec(menu: readonly GameMenuItem[], banhmi: BanhMiContent, dishId: string, roll: number): BanhMiSpec | null {
+  const item = menu.find((m) => m.id === dishId);
+  if (!item || item.builder !== 'banh_mi' || !item.filling) return null;
+  const rng = createRng(Math.floor(roll * 4294967296));
+  const draws = Array.from({ length: BANHMI_DRAWS }, () => rng.next());
+  return prefsFromDraws(draws, banhmi.prefs.default, item.filling as FillingId, banhmi);
+}
+
+/** The default bánh mì of a dish (what a v5 caller gets without options), or null. */
+export function plainSpec(menu: readonly GameMenuItem[], banhmi: BanhMiContent, dishId: string): BanhMiSpec | null {
+  const item = menu.find((m) => m.id === dishId);
+  return item && item.builder === 'banh_mi' && item.filling ? defaultSpec(item.filling as FillingId, banhmi) : null;
 }
 
 function pickArchetype(
@@ -119,7 +156,12 @@ export function createGuest(
     channel = CHANNELS[orders.weighted(CHANNELS.map((c) => archetype.channelWeights[c]))];
   }
   const language = LANGS[orders.weighted(LANGS.map((l) => archetype.langWeights[l]))];
-  const dishIndex = orders.weighted(ctx.dishIds.map((d) => ctx.inputs.dishMix?.[d] ?? (ctx.inputs.dishMix ? 0 : 1)));
+  // v6: with drinks on, the default mix of main dishes comes from menu.json (`mix`); before that every recipe weighs the same
+  const menuWeight = (d: string): number => {
+    const it = ctx.menu.find((m) => m.id === d);
+    return it ? it.mix : 1;
+  };
+  const dishIndex = orders.weighted(ctx.dishIds.map((d) => ctx.inputs.dishMix?.[d] ?? (ctx.inputs.dishMix ? 0 : ctx.inputs.drinks.enabled ? menuWeight(d) : 1)));
   const party = archetype.partySize;
   const partySize = party.min + orders.int(party.max - party.min + 1);
   const eatSec = Math.max(60, Math.round(ctx.inputs.eatSec.base + orders.range(-1, 1) * ctx.inputs.eatSec.spread));
@@ -130,6 +172,9 @@ export function createGuest(
   const rolls = { compliment: dialogue.next(), line: dialogue.next() };
   // one draw per guest, whatever the channel, so the other streams never shift
   const prefersArea: TableArea = seating.next() < ctx.inputs.indoorShare ? 'indoor' : 'patio';
+  // v6: exactly ten and four draws for every AI guest, whatever the dish or the channel
+  const banhmiDraws = Array.from({ length: BANHMI_DRAWS }, () => ctx.streams.banhmi.next());
+  const drinkDraws = Array.from({ length: DRINK_DRAWS }, () => ctx.streams.drinks.next());
 
   if (scheduled) {
     if (scheduled.archetype) {
@@ -139,6 +184,17 @@ export function createGuest(
     if (scheduled.channel) channel = scheduled.channel;
   }
 
+  const dishId = scheduled?.dishId ?? ctx.dishIds[dishIndex];
+  const main = ctx.menu.find((m) => m.id === dishId);
+  const want = main ? drinkWant(drinkDraws, archetype, channel, main.kind === 'drink', ctx.menu, ctx.inputs.drinks) : NO_DRINK;
+  const wantItem = want.drinkId ? ctx.menu.find((m) => m.id === want.drinkId) : undefined;
+  const order: GuestOrder = {
+    dishId,
+    spec: specForDish(ctx.menu, ctx.banhmi, dishId, archetype.id, banhmiDraws),
+    drinkId: want.drinkId,
+    alcoholFallback: want.alcoholFallback,
+  };
+
   return {
     id,
     archetype: archetype.id,
@@ -146,7 +202,10 @@ export function createGuest(
     channel,
     partySize: channel === 'dine_in' ? partySize : 1,
     patience: patienceStart,
-    dishId: scheduled?.dishId ?? ctx.dishIds[dishIndex],
+    dishId,
+    order,
+    idCheck: wantItem?.alcohol ? 'needed' : 'none',
+    reaction: null,
     acknowledged: false,
     vehicleId: null,
     seatId: null,
@@ -164,7 +223,7 @@ export function createGuest(
     paid: false,
     payment: null,
     said: false,
-    assistRolls: { dish: 0, dineIn: 0 },
+    assistRolls: { dish: 0, dineIn: 0, spec: 0 },
   };
 }
 
@@ -186,8 +245,9 @@ export function createPlayerGuest(
   const patienceStart = Math.max(30, Math.round(archetype.patienceSec.base + rng.range(-1, 1) * archetype.patienceSec.spread));
   const eatSec = Math.max(60, Math.round(ctx.inputs.eatSec.base + rng.range(-1, 1) * ctx.inputs.eatSec.spread));
   const rolls = { compliment: rng.next(), line: rng.next() };
-  const assistRolls = { dish: rng.next(), dineIn: rng.next() };
+  const assistRolls = { dish: rng.next(), dineIn: rng.next(), spec: 0 };
   const prefersArea: TableArea = rng.next() < ctx.inputs.indoorShare ? 'indoor' : 'patio';
+  assistRolls.spec = rng.next();
   return {
     id,
     archetype: archetype.id,
@@ -196,6 +256,9 @@ export function createPlayerGuest(
     partySize: 1,
     patience: patienceStart,
     dishId: '',
+    order: { dishId: '', spec: null, drinkId: null, alcoholFallback: null },
+    idCheck: 'none',
+    reaction: null,
     acknowledged: false,
     vehicleId: null,
     seatId: null,
