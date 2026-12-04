@@ -710,3 +710,42 @@ export interface SimReport {
   /** Prepared portions left at the end of the run. */
   remainingInventory: Inventory;
 }
+
+// ---------- Game menu (v6 2, src/content/menu.json) ----------
+
+export type MenuItemKind = 'main' | 'drink';
+/** Inventory keys a menu item may draw on (the sim's Inventory gains the new ones in M18). */
+export type PortionKey = 'baguettes' | 'claypotPortions' | 'porkPortions' | 'drinkPortions' | 'chickenPortions' | 'noodlePortions' | 'barUnits';
+
+export interface MenuClassDef {
+  vi: string;
+  en: string;
+}
+
+export interface MenuItemDef {
+  id: string;
+  kind: MenuItemKind;
+  class: string;
+  builder?: 'banh_mi';
+  filling?: string;
+  alcohol?: boolean;
+  /** One of the shop's two signature bánh mì (marked on the board and in the Thực đơn panel). */
+  signature?: boolean;
+  /** Required for g- items; for menuData items an optional game-only display name. */
+  nameVi?: string;
+  nameEn?: string;
+  priceUsd?: number;
+  placeholder?: boolean;
+  portions: PortionKey[];
+  board: boolean;
+  mix?: number;
+  weight?: number;
+}
+
+export interface MenuContent {
+  version: number;
+  note?: string;
+  currency: string;
+  classes: Record<string, MenuClassDef>;
+  items: MenuItemDef[];
+}

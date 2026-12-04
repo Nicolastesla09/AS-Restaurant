@@ -8,6 +8,9 @@ import type {
   DialogueLine,
   GuestArchetypeDef,
   GuestsContent,
+  MenuContent,
+  MenuItemDef,
+  PortionKey,
   Lang,
   RecipeStep,
   RecipesContent,
@@ -259,3 +262,72 @@ export const REJECT_REASONS: readonly RejectReason[] = [
   'no_control', 'wrong_role', 'unknown_target', 'not_ready', 'busy', 'rotating', 'station_busy', 'already_done', 'wrong_dish',
   'table_dirty', 'table_occupied', 'table_too_small', 'invalid_line', 'on_break',
 ];
+
+const PORTION_KEYS: readonly PortionKey[] = ['baguettes', 'claypotPortions', 'porkPortions', 'drinkPortions', 'chickenPortions', 'noodlePortions', 'barUnits'];
+export const MENU_BOARD_MAX = 12;
+
+/**
+ * Game menu (v6 2.2). `knownIds` are the ids of src/data/menuData.ts (passed in so the parser stays free of the data file):
+ * an item either exists there or has a g- id with names, a price and `placeholder: true`. Errors name the path.
+ */
+export function parseMenu(raw: unknown, knownIds: ReadonlySet<string>): MenuContent {
+  const o = obj(raw, 'menu');
+  const classesRaw = obj(o.classes, 'menu.classes');
+  const classes: MenuContent['classes'] = {};
+  for (const k of Object.keys(classesRaw)) classes[k] = parseLabel(classesRaw[k], `menu.classes.${k}`);
+  const seen = new Set<string>();
+  const items: MenuItemDef[] = arr(o.items, 'menu.items').map((it, i) => {
+    const p = `menu.items[${i}]`;
+    const r = obj(it, p);
+    const id = str(r.id, `${p}.id`);
+    if (seen.has(id)) fail(`${p}.id`, `"${id}" is listed twice`);
+    seen.add(id);
+    const game = id.startsWith('g-');
+    if (!game && !knownIds.has(id)) fail(`${p}.id`, `"${id}" is neither in menuData nor a g- item`);
+    const kind = oneOf(r.kind, ['main', 'drink'] as const, `${p}.kind`);
+    const cls = str(r.class, `${p}.class`);
+    if (!classes[cls]) fail(`${p}.class`, `"${cls}" is not a key of menu.classes`);
+    const item: MenuItemDef = {
+      id,
+      kind,
+      class: cls,
+      portions: arr(r.portions, `${p}.portions`).map((x, j) => oneOf(x, PORTION_KEYS, `${p}.portions[${j}]`)),
+      board: r.board === true,
+    };
+    if (game) {
+      item.nameVi = str(r.nameVi, `${p}.nameVi`);
+      item.nameEn = str(r.nameEn, `${p}.nameEn`);
+      const price = num(r.priceUsd, `${p}.priceUsd`, 0.01);
+      if (Math.round(price * 100) !== price * 100) fail(`${p}.priceUsd`, 'must have at most two decimals');
+      item.priceUsd = price;
+      if (r.placeholder !== true) fail(`${p}.placeholder`, 'must be true on every g- item');
+      item.placeholder = true;
+    } else {
+      if (r.priceUsd !== undefined) fail(`${p}.priceUsd`, 'must not be set for a menuData item (the price is read from menuData.ts)');
+      if (r.nameVi !== undefined) item.nameVi = str(r.nameVi, `${p}.nameVi`);
+      if (r.nameEn !== undefined) item.nameEn = str(r.nameEn, `${p}.nameEn`);
+    }
+    if (r.builder !== undefined) {
+      item.builder = oneOf(r.builder, ['banh_mi'] as const, `${p}.builder`);
+      if (cls !== 'banh_mi') fail(`${p}.builder`, 'is only for banh_mi items');
+      item.filling = str(r.filling, `${p}.filling`);
+    }
+    if (r.alcohol !== undefined) {
+      if (r.alcohol !== true && r.alcohol !== false) fail(`${p}.alcohol`, 'must be a boolean');
+      if (r.alcohol && cls !== 'beer_wine') fail(`${p}.alcohol`, 'is only allowed in class beer_wine');
+      if (r.alcohol) item.alcohol = true;
+    }
+    if (r.signature === true) item.signature = true;
+    if (r.mix !== undefined) {
+      if (kind !== 'main') fail(`${p}.mix`, 'is only for mains');
+      item.mix = num(r.mix, `${p}.mix`);
+    }
+    if (r.weight !== undefined) {
+      if (kind !== 'drink') fail(`${p}.weight`, 'is only for drinks');
+      item.weight = num(r.weight, `${p}.weight`);
+    }
+    return item;
+  });
+  if (items.filter((x) => x.board).length > MENU_BOARD_MAX) fail('menu.items', `more than ${MENU_BOARD_MAX} items are on the board`);
+  return { version: num(o.version, 'menu.version'), note: typeof o.note === 'string' ? o.note : undefined, currency: str(o.currency, 'menu.currency'), classes, items };
+}

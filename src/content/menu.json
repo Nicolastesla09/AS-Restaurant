@@ -1,0 +1,428 @@
+{
+  "version": 1,
+  "note": "Game menu (v6 2). Prices of g- items are placeholders the owner edits here; prices of other items come from src/data/menuData.ts and are never copied. Never add g- items to menuData.ts (the kiosk reads it). Display names of menuData items may be overridden here for the game only. Beer and wine use generic names (no brands). `signature` marks the shop's two signature bánh mì.",
+  "currency": "USD",
+  "classes": {
+    "banh_mi": {
+      "vi": "Bánh mì",
+      "en": "Bánh mì"
+    },
+    "com": {
+      "vi": "Cơm",
+      "en": "Rice"
+    },
+    "bun_pho": {
+      "vi": "Phở & bún",
+      "en": "Phở & noodles"
+    },
+    "small": {
+      "vi": "Món nhỏ",
+      "en": "Small plates"
+    },
+    "coffee": {
+      "vi": "Cà phê",
+      "en": "Coffee"
+    },
+    "tea_juice": {
+      "vi": "Trà & nước ép",
+      "en": "Tea & juice"
+    },
+    "beer_wine": {
+      "vi": "Bia & rượu",
+      "en": "Beer & wine"
+    }
+  },
+  "items": [
+    {
+      "id": "bm-saigon-classic",
+      "kind": "main",
+      "class": "banh_mi",
+      "builder": "banh_mi",
+      "filling": "dac_biet",
+      "portions": [
+        "baguettes",
+        "porkPortions"
+      ],
+      "board": true,
+      "mix": 0.1
+    },
+    {
+      "id": "bm-bbq-pork",
+      "kind": "main",
+      "class": "banh_mi",
+      "builder": "banh_mi",
+      "filling": "thit_nuong",
+      "signature": true,
+      "nameVi": "Bánh Mì Thịt Nướng Than",
+      "nameEn": "Charcoal-grilled Pork Bánh Mì",
+      "portions": [
+        "baguettes",
+        "porkPortions"
+      ],
+      "board": true,
+      "mix": 0.18
+    },
+    {
+      "id": "bm-crispy-pork-belly",
+      "kind": "main",
+      "class": "banh_mi",
+      "builder": "banh_mi",
+      "filling": "heo_quay",
+      "portions": [
+        "baguettes",
+        "porkPortions"
+      ],
+      "board": true,
+      "mix": 0.06
+    },
+    {
+      "id": "bm-lemongrass-tofu",
+      "kind": "main",
+      "class": "banh_mi",
+      "builder": "banh_mi",
+      "filling": "chay",
+      "portions": [
+        "baguettes"
+      ],
+      "board": false,
+      "mix": 0.05
+    },
+    {
+      "id": "g-bm-ga-xe",
+      "kind": "main",
+      "class": "banh_mi",
+      "builder": "banh_mi",
+      "filling": "ga_xe",
+      "signature": true,
+      "nameVi": "Bánh Mì Gà Xé",
+      "nameEn": "Shredded Chicken Bánh Mì",
+      "priceUsd": 10.0,
+      "placeholder": true,
+      "portions": [
+        "baguettes",
+        "chickenPortions"
+      ],
+      "board": true,
+      "mix": 0.16
+    },
+    {
+      "id": "cn-thit-kho",
+      "kind": "main",
+      "class": "com",
+      "portions": [
+        "claypotPortions"
+      ],
+      "board": true,
+      "mix": 0.06
+    },
+    {
+      "id": "cn-shaking-beef",
+      "kind": "main",
+      "class": "com",
+      "portions": [
+        "claypotPortions"
+      ],
+      "board": false,
+      "mix": 0.04
+    },
+    {
+      "id": "cn-ca-kho-to",
+      "kind": "main",
+      "class": "com",
+      "portions": [
+        "claypotPortions"
+      ],
+      "board": false,
+      "mix": 0.03
+    },
+    {
+      "id": "cn-mushroom-tofu",
+      "kind": "main",
+      "class": "com",
+      "portions": [
+        "claypotPortions"
+      ],
+      "board": false,
+      "mix": 0.02
+    },
+    {
+      "id": "g-com-tam",
+      "kind": "main",
+      "class": "com",
+      "nameVi": "Cơm Tấm Sườn Nướng",
+      "nameEn": "Broken rice, grilled pork chop",
+      "priceUsd": 14.5,
+      "placeholder": true,
+      "portions": [
+        "porkPortions"
+      ],
+      "board": false,
+      "mix": 0.05
+    },
+    {
+      "id": "g-pho-bo",
+      "kind": "main",
+      "class": "bun_pho",
+      "nameVi": "Phở Bò",
+      "nameEn": "Beef phở",
+      "priceUsd": 15.5,
+      "placeholder": true,
+      "portions": [
+        "noodlePortions"
+      ],
+      "board": true,
+      "mix": 0.05
+    },
+    {
+      "id": "g-bun-bo-hue",
+      "kind": "main",
+      "class": "bun_pho",
+      "nameVi": "Bún Bò Huế",
+      "nameEn": "Spicy Huế beef noodle soup",
+      "priceUsd": 16.0,
+      "placeholder": true,
+      "portions": [
+        "noodlePortions"
+      ],
+      "board": true,
+      "mix": 0.04
+    },
+    {
+      "id": "fav-bun-thit-nuong",
+      "kind": "main",
+      "class": "bun_pho",
+      "portions": [
+        "noodlePortions",
+        "porkPortions"
+      ],
+      "board": false,
+      "mix": 0.06
+    },
+    {
+      "id": "fav-goi-cuon",
+      "kind": "main",
+      "class": "small",
+      "portions": [
+        "porkPortions"
+      ],
+      "board": false,
+      "mix": 0.05
+    },
+    {
+      "id": "fav-cha-gio",
+      "kind": "main",
+      "class": "small",
+      "portions": [
+        "porkPortions"
+      ],
+      "board": false,
+      "mix": 0.05
+    },
+    {
+      "id": "fav-bo-la-lot",
+      "kind": "main",
+      "class": "small",
+      "portions": [
+        "porkPortions"
+      ],
+      "board": false,
+      "mix": 0.04
+    },
+    {
+      "id": "ref-ca-phe-sua-da",
+      "kind": "drink",
+      "class": "coffee",
+      "portions": [
+        "drinkPortions"
+      ],
+      "board": true,
+      "weight": 4
+    },
+    {
+      "id": "g-ca-phe-den-da",
+      "kind": "drink",
+      "class": "coffee",
+      "nameVi": "Cà Phê Đen Đá",
+      "nameEn": "Black iced coffee",
+      "priceUsd": 4.75,
+      "placeholder": true,
+      "portions": [
+        "drinkPortions"
+      ],
+      "board": false,
+      "weight": 2
+    },
+    {
+      "id": "g-bac-xiu",
+      "kind": "drink",
+      "class": "coffee",
+      "nameVi": "Bạc Xỉu",
+      "nameEn": "Milky iced coffee",
+      "priceUsd": 5.75,
+      "placeholder": true,
+      "portions": [
+        "drinkPortions"
+      ],
+      "board": false,
+      "weight": 3
+    },
+    {
+      "id": "g-ca-phe-muoi",
+      "kind": "drink",
+      "class": "coffee",
+      "nameVi": "Cà Phê Muối",
+      "nameEn": "Salted-cream coffee",
+      "priceUsd": 6.25,
+      "placeholder": true,
+      "portions": [
+        "drinkPortions"
+      ],
+      "board": true,
+      "weight": 2
+    },
+    {
+      "id": "g-tra-da",
+      "kind": "drink",
+      "class": "tea_juice",
+      "nameVi": "Trà Đá",
+      "nameEn": "Iced tea",
+      "priceUsd": 1.0,
+      "placeholder": true,
+      "portions": [
+        "drinkPortions"
+      ],
+      "board": false,
+      "weight": 4
+    },
+    {
+      "id": "g-tra-tac",
+      "kind": "drink",
+      "class": "tea_juice",
+      "nameVi": "Trà Tắc",
+      "nameEn": "Kumquat tea",
+      "priceUsd": 4.5,
+      "placeholder": true,
+      "portions": [
+        "drinkPortions"
+      ],
+      "board": true,
+      "weight": 3
+    },
+    {
+      "id": "g-nuoc-ep-cam",
+      "kind": "drink",
+      "class": "tea_juice",
+      "nameVi": "Nước Ép Cam",
+      "nameEn": "Orange juice",
+      "priceUsd": 5.5,
+      "placeholder": true,
+      "portions": [
+        "drinkPortions"
+      ],
+      "board": true,
+      "weight": 3
+    },
+    {
+      "id": "g-nuoc-ep-thom",
+      "kind": "drink",
+      "class": "tea_juice",
+      "nameVi": "Nước Ép Thơm",
+      "nameEn": "Pineapple juice",
+      "priceUsd": 5.5,
+      "placeholder": true,
+      "portions": [
+        "drinkPortions"
+      ],
+      "board": false,
+      "weight": 2
+    },
+    {
+      "id": "g-nuoc-mia",
+      "kind": "drink",
+      "class": "tea_juice",
+      "nameVi": "Nước Mía",
+      "nameEn": "Sugarcane juice",
+      "priceUsd": 5.25,
+      "placeholder": true,
+      "portions": [
+        "drinkPortions"
+      ],
+      "board": false,
+      "weight": 2
+    },
+    {
+      "id": "g-sinh-to-bo",
+      "kind": "drink",
+      "class": "tea_juice",
+      "nameVi": "Sinh Tố Bơ",
+      "nameEn": "Avocado smoothie",
+      "priceUsd": 6.5,
+      "placeholder": true,
+      "portions": [
+        "drinkPortions"
+      ],
+      "board": false,
+      "weight": 2
+    },
+    {
+      "id": "g-bia-lon",
+      "kind": "drink",
+      "class": "beer_wine",
+      "alcohol": true,
+      "nameVi": "Bia lon",
+      "nameEn": "Beer (can)",
+      "priceUsd": 5.0,
+      "placeholder": true,
+      "portions": [
+        "barUnits"
+      ],
+      "board": false,
+      "weight": 4
+    },
+    {
+      "id": "g-bia-tuoi",
+      "kind": "drink",
+      "class": "beer_wine",
+      "alcohol": true,
+      "nameVi": "Bia tươi",
+      "nameEn": "Draft beer (glass)",
+      "priceUsd": 6.5,
+      "placeholder": true,
+      "portions": [
+        "barUnits"
+      ],
+      "board": false,
+      "weight": 3
+    },
+    {
+      "id": "g-vang-do",
+      "kind": "drink",
+      "class": "beer_wine",
+      "alcohol": true,
+      "nameVi": "Vang đỏ (ly)",
+      "nameEn": "Red wine (glass)",
+      "priceUsd": 9.0,
+      "placeholder": true,
+      "portions": [
+        "barUnits"
+      ],
+      "board": false,
+      "weight": 2
+    },
+    {
+      "id": "g-ruou-mo",
+      "kind": "drink",
+      "class": "beer_wine",
+      "alcohol": true,
+      "nameVi": "Rượu mơ (ly nhỏ)",
+      "nameEn": "Plum wine (small glass)",
+      "priceUsd": 7.0,
+      "placeholder": true,
+      "portions": [
+        "barUnits"
+      ],
+      "board": false,
+      "weight": 1
+    }
+  ]
+}
