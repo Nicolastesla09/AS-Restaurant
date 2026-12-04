@@ -20,7 +20,7 @@ test('Vietnamese diacritics render in every UI font (no tofu: widths match a ref
   }, DIACRITICS);
   expect(bad.missing).toEqual([]);
   expect(bad.replacement).toBe(false);
-  await expect(page.getByText('Một góc phố Phoenix, nơi Loan Anh và Son thay nhau nấu và phục vụ')).toBeVisible();
+  await expect(page.getByText('Một góc phố Phoenix, nơi Loan Anh và Sơn thay nhau nấu và phục vụ')).toBeVisible();
 });
 
 test('English toggle covers the HUD and the rehearsal panel and report', async ({ page }) => {
@@ -131,8 +131,10 @@ test('A21: Vietnamese diacritics in the role dialog, the role HUD, the labels an
     }, text);
   // labels over the scene
   const tags = (await page.locator('.mp-nametag').allInnerTexts()).join(' | ');
-  expect(tags).toContain('Loan Anh · Đầu bếp');
-  expect(tags).toContain('Son · Thu ngân');
+  // outside role play: the name alone (the roles are in the list below)
+  expect(tags).toContain('Loan Anh');
+  expect(tags).toContain('Sơn');
+  expect(tags).not.toMatch(/Đầu bếp|Thu ngân|Chủ quán/);
   // the dialog
   await page.getByTestId('open-role-panel').click();
   await page.getByTestId('role-pick-anh').click();
@@ -158,6 +160,10 @@ test('A21: Vietnamese diacritics in the role dialog, the role HUD, the labels an
   expect(await glyphs(hud)).toEqual({ tofu: false, zero: [] });
   const chip = await page.getByTestId('role-chip').innerText();
   expect(chip).toBe('Bạn · Loan Anh · Đầu bếp');
+  // while playing: the player's own chip is "Bạn · <vai>", everybody else shows the role alone, no names
+  await expect(page.locator('.mp-nametag[data-actor="anh"]')).toHaveText('Bạn · Đầu bếp');
+  await expect(page.locator('.mp-nametag[data-actor="son"]')).toHaveText('Thu ngân');
+  expect(await page.locator('.mp-nametag').allInnerTexts()).not.toContain('Sơn');
   // the menu board of the car guest
   await page.getByTestId('role-exit').click();
   await page.getByTestId('open-role-panel').click();

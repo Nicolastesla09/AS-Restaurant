@@ -15,9 +15,9 @@ const snap = (patch: (s: SimSnapshot) => void = () => undefined): SimSnapshot =>
   return s;
 };
 
-test('labels read "<name> · <role>" from content, Loan Anh in the kitchen and Son at the front to start', () => {
+test('labels read "<name> · <role>" from content, Loan Anh in the kitchen and Sơn at the front to start', () => {
   const l = staffLabels(snap(), staffContent.staff, rolesContent, 'vi');
-  assert.deepEqual(l.map((x) => x.text), ['Loan Anh · Đầu bếp', 'Son · Thu ngân']);
+  assert.deepEqual(l.map((x) => x.text), ['Loan Anh · Đầu bếp', 'Sơn · Thu ngân']);
   assert.deepEqual(l.map((x) => x.owner), [true, false]);
 });
 
@@ -33,7 +33,7 @@ test('after a swap the roles follow the posts: Loan Anh is the owner at the fron
     rolesContent,
     'vi',
   );
-  assert.deepEqual(l.map((x) => x.text), ['Loan Anh · Chủ quán', 'Son · Đầu bếp']);
+  assert.deepEqual(l.map((x) => x.text), ['Loan Anh · Chủ quán', 'Sơn · Đầu bếp']);
 });
 
 test('English roles, and the swap-soon chip while a swap is pending or under way', () => {
@@ -67,7 +67,7 @@ test('the clock bar swap time wraps at midnight and ignores odd input', () => {
 });
 
 import { labelCandidates, placeLabels, LABEL_PRIORITY, type LabelBox } from '../../src/diorama/labels.ts';
-import { guestRole, labelFor } from '../../src/content/roleLabels.ts';
+import { choiceLabel, guestRole, labelFor } from '../../src/content/roleLabels.ts';
 
 const withGuests = (): SimSnapshot =>
   snap((s) => {
@@ -78,14 +78,47 @@ const withGuests = (): SimSnapshot =>
     ];
   });
 
-test('labelFor: staff "Name · Role", guests by channel, "Bạn · " for the played character, both languages', () => {
-  assert.equal(labelFor(rolesContent, { kind: 'staff', name: 'Loan Anh', role: 'cook' }, 'vi'), 'Loan Anh · Đầu bếp');
-  assert.equal(labelFor(rolesContent, { kind: 'staff', name: 'Loan Anh', role: 'cook' }, 'vi', { played: true }), 'Bạn · Loan Anh · Đầu bếp');
-  assert.equal(labelFor(rolesContent, { kind: 'staff', name: 'Son', role: 'cashier' }, 'en', { played: true }), 'You · Son · Cashier');
+test('labelFor: staff by name alone, guests by role, role alone for others while playing, "Bạn · <vai>" for the played one', () => {
+  const loan = { kind: 'staff', name: 'Loan Anh', role: 'cook' } as const;
+  const son = { kind: 'staff', name: 'Sơn', role: 'cashier' } as const;
+  // not playing: the name only, no role suffix
+  assert.equal(labelFor(rolesContent, loan, 'vi'), 'Loan Anh');
+  assert.equal(labelFor(rolesContent, son, 'vi'), 'Sơn');
+  assert.equal(labelFor(rolesContent, son, 'en'), 'Sơn');
+  // playing: everybody else by role only
+  assert.equal(labelFor(rolesContent, loan, 'vi', { playing: true }), 'Đầu bếp');
+  assert.equal(labelFor(rolesContent, son, 'vi', { playing: true }), 'Thu ngân');
+  assert.equal(labelFor(rolesContent, { kind: 'staff', name: 'Loan Anh', role: 'owner' }, 'vi', { playing: true }), 'Chủ quán');
+  assert.equal(labelFor(rolesContent, son, 'en', { playing: true }), 'Cashier');
+  // the played character: "Bạn · <vai>"
+  assert.equal(labelFor(rolesContent, loan, 'vi', { played: true, playing: true }), 'Bạn · Đầu bếp');
+  assert.equal(labelFor(rolesContent, son, 'en', { played: true, playing: true }), 'You · Cashier');
+  // guests keep their role word in both modes
   assert.equal(labelFor(rolesContent, { kind: 'guest', channel: 'walk_up' }, 'vi'), 'Khách · đi bộ');
+  assert.equal(labelFor(rolesContent, { kind: 'guest', channel: 'walk_up' }, 'vi', { playing: true }), 'Khách · đi bộ');
   assert.equal(labelFor(rolesContent, { kind: 'guest', channel: 'dine_in' }, 'en'), 'Guest · on foot');
-  assert.equal(labelFor(rolesContent, { kind: 'guest', channel: 'drive_thru' }, 'vi'), 'Khách · ô tô');
+  assert.equal(labelFor(rolesContent, { kind: 'guest', channel: 'drive_thru' }, 'vi', { playing: true }), 'Khách · ô tô');
   assert.equal(guestRole('drive_thru'), 'guest_car');
+  // lists where a person is picked keep name and role
+  assert.equal(choiceLabel(rolesContent, 'Sơn', 'cashier', 'vi'), 'Sơn · Thu ngân');
+  assert.equal(choiceLabel(rolesContent, 'Loan Anh', 'cook', 'en'), 'Loan Anh · Cook');
+});
+
+test('candidates: outside role play staff chips are names, while playing they are roles and the played one is "Bạn · <vai>"', () => {
+  const s = withGuests();
+  const idle = labelCandidates(s, staffContent.staff, rolesContent, 'vi', { mode: 'all', played: null, focused: null });
+  assert.deepEqual(idle.filter((c) => !c.guest).map((c) => c.text), ['Loan Anh', 'Sơn']);
+  assert.deepEqual(idle.filter((c) => !c.guest).map((c) => c.owner), [true, false]);
+  const playing = labelCandidates(s, staffContent.staff, rolesContent, 'vi', { mode: 'all', played: 'son', focused: null });
+  assert.equal(playing.find((c) => c.id === 'son')?.text, 'Bạn · Thu ngân');
+  assert.equal(playing.find((c) => c.id === 'anh')?.text, 'Đầu bếp');
+  assert.equal(playing.find((c) => c.id === 'anh')?.owner, true, 'the key mark stays');
+  const en = labelCandidates(s, staffContent.staff, rolesContent, 'en', { mode: 'all', played: 'g2', focused: null });
+  assert.equal(en.find((c) => c.id === 'anh')?.text, 'Cook');
+  assert.equal(en.find((c) => c.id === 'son')?.text, 'Cashier');
+  assert.equal(en.find((c) => c.id === 'g1')?.text, 'Guest · on foot');
+  assert.equal(en.find((c) => c.id === 'g2')?.text, 'You · Guest · by car');
+  for (const c of [...idle, ...playing, ...en]) assert.ok(!c.text.includes('·') || c.guest || c.played, `no name and role together: ${c.text}`);
 });
 
 test('candidates: everyone in "all", staff only in "staff", only played and focused in "off"; priorities order them', () => {

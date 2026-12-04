@@ -1,7 +1,7 @@
 // Pure model of the role-play HUD: labels, the list of characters one can try, the cards of the bottom sheet and the log lines.
 // No React, no DOM: node-tested in tests/story/roles.test.ts. Names and roles come from staff.json / roles.json only.
 import { recipesContent, rolesContent, staffContent } from '../../../content/index.ts';
-import { guestRole, labelFor as labelForContent, roleWord, type LabelSubject } from '../../../content/roleLabels.ts';
+import { choiceLabel, guestRole, labelFor as labelForContent, roleWord, type LabelSubject } from '../../../content/roleLabels.ts';
 import type {
   ControlTarget,
   PlayerAction,
@@ -24,9 +24,14 @@ type L = 'vi' | 'en';
 /** Who a label is for: a staff member by id (the name comes from staff.json) or a guest by channel. */
 export type Subject = { kind: 'staff'; id: StaffId; role: RoleId } | { kind: 'guest'; channel: SnapshotGuest['channel'] };
 
+/**
+ * Text for lists and log lines where a person is picked or named: "<name> · <role>" for staff (the Thử vai list, the try-role
+ * dialog, the role chip), the role word for guests, "Bạn · " in front of the character the player plays. The chip over a
+ * character's head is different (name only, or role only while playing): see `labelFor` in content/roleLabels.ts.
+ */
 export function labelFor(subject: Subject, lang: L, opts: { played?: boolean } = {}): string {
-  const s: LabelSubject = subject.kind === 'staff' ? { kind: 'staff', name: staffContent.staff[subject.id].name, role: subject.role } : subject;
-  return labelForContent(rolesContent, s, lang, opts);
+  const base = subject.kind === 'staff' ? choiceLabel(rolesContent, staffContent.staff[subject.id].name, subject.role, lang) : labelForContent(rolesContent, subject satisfies LabelSubject, lang);
+  return opts.played ? `${rolesContent.ui.you[lang]} · ${base}` : base;
 }
 
 export function roleOfGuest(g: Pick<SnapshotGuest, 'channel'>): RoleId {

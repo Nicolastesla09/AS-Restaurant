@@ -56,7 +56,7 @@ test('A9: tapping a character opens the dialog; keyboard only: Tab stays inside,
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText('Bạn có muốn thử vai này không?');
   await expect(dialog).toContainText('Would you like to try this role?');
-  await expect(dialog.getByRole('heading')).toContainText('Son · Thu ngân');
+  await expect(dialog.getByRole('heading')).toContainText('Sơn · Thu ngân');
   await expect(dialog.locator('[lang="en"]').first()).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
@@ -77,7 +77,7 @@ test('A9: tapping a character opens the dialog; keyboard only: Tab stays inside,
   await expect(page.locator('[data-testid="try-role-yes"]')).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('role-exit')).toBeVisible();
-  await expect(page.getByTestId('role-chip')).toContainText('Bạn · Son · Thu ngân');
+  await expect(page.getByTestId('role-chip')).toContainText('Bạn · Sơn · Thu ngân');
   await ctx.close();
 });
 

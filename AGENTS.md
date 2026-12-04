@@ -25,7 +25,7 @@ You are working on **AS restaurant**, a private interactive gift for Loan Anh (c
 - **Do not touch** kiosk, kitchen queue, order service, prep calculator or weather service unless the task says so. Rehearsal and story never change live order state.
 - **Accessibility:** every tappable thing in the scene (including characters for role play) also has a labeled button or list entry. Works with sound off. Reduced motion replaces continuous animation with discrete steps (camera moves become cuts). Every bubble, event and player action is mirrored in the `aria-live` activity log. Full screen must fall back to the CSS fill mode when the Fullscreen API is refused.
 - **Language:** UI defaults to Vietnamese with an English toggle. Test diacritics with "Cơm niêu cháy giòn · Đơn đầu tiên · Ngon quá!".
-- **Names:** display names come only from `src/content/staff.json` ("Loan Anh", "Son") and role names from `src/content/roles.json`. Staff ids `anh` / `son` are code keys and are never shown.
+- **Names:** display names come only from `src/content/staff.json` ("Loan Anh", "Sơn") and role names from `src/content/roles.json`. Staff ids `anh` / `son` are code keys and are never shown.
 - **Performance budgets** (gift build, mid-range phone, low tier): ≥ 30 fps with 30 guests + 12 cars; ≤ 150 draw calls; ≤ 6 MB before first interactive frame.
 
 ## Stack (already installed)

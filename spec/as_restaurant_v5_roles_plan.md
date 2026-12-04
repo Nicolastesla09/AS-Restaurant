@@ -60,7 +60,7 @@ Decisions Son already made (do not re-ask): hands-on play with AI auto-assist wh
       "apron": "anh"
     },
     "son": {
-      "name": "Son",
+      "name": "Sơn",
       "owner": false,
       "address": { "vi": "Son", "en": "Son" },
       "skill": { "kitchen": 1.15, "front": 1.0 },
@@ -83,8 +83,8 @@ Decisions Son already made (do not re-ask): hands-on play with AI auto-assist wh
 | `guest_walk` | Khách · đi bộ | Guest · on foot | any guest who arrives on foot (take-away, indoor or patio) |
 | `guest_car` | Khách · ô tô | Guest · by car | any drive-thru guest |
 
-- **Label format:** `"<name> · <role>"` for staff ("Loan Anh · Chủ quán", "Son · Đầu bếp"), the role text alone for guests ("Khách · đi bộ", "Khách · ô tô"). The front-post role name depends on the person: Loan Anh is the owner, so when she is at the front her role reads **Chủ quán**; Son at the front reads **Thu ngân**. The kitchen reads **Đầu bếp** for both. Loan Anh's label also carries a small owner mark (an inline SVG key icon, `aria-hidden`; the accessible list says "chủ quán") so ownership is visible even while she cooks.
-- Consequence for role play: at any moment the live staff roles are either {Loan Anh · Chủ quán, Son · Đầu bếp} or {Son · Thu ngân, Loan Anh · Đầu bếp}. The role panel shows the role that is not live right now as "đến lượt lúc 12:30" with a **Đổi ca ngay** button (sends `rotate_now`), so all five roles are always reachable.
+- **Label format** (the chip over the head; §8.3): outside role play the **name alone** for staff ("Loan Anh" with the owner key mark, "Sơn"), the role text alone for guests ("Khách · đi bộ", "Khách · ô tô"); while the player plays a role every other character shows only its **role** ("Đầu bếp", "Thu ngân", "Chủ quán", "Khách · đi bộ") and the played one "Bạn · <vai>". Name and role together ("<name> · <role>": "Loan Anh · Chủ quán", "Sơn · Đầu bếp") stay in the choosing lists: the Thử vai list, the try-role dialog and the role chip, and in the screen-reader staff list. The front-post role name depends on the person: Loan Anh is the owner, so when she is at the front her role reads **Chủ quán**; Sơn at the front reads **Thu ngân**. The kitchen reads **Đầu bếp** for both. Loan Anh's label also carries a small owner mark (an inline SVG key icon, `aria-hidden`; the accessible list says "chủ quán") so ownership is visible even while she cooks.
+- Consequence for role play: at any moment the live staff roles are either {Loan Anh · Chủ quán, Sơn · Đầu bếp} or {Sơn · Thu ngân, Loan Anh · Đầu bếp}. The role panel shows the role that is not live right now as "đến lượt lúc 12:30" with a **Đổi ca ngay** button (sends `rotate_now`), so all five roles are always reachable.
 
 ---
 
@@ -183,7 +183,7 @@ swapping --(job done)--> idle: posts swapped, at = home slot of the new post, em
 ### 4.4 Visible in the diorama
 - On `rotation_requested`: both heroes get a small chip "Sắp đổi ca" above the label for up to 30 real seconds (DOM, aria-hidden, logged).
 - On the `rotate` job: both walk to `SPOT_handoff` (new marker by the kitchen gate, §6.3), face each other, play `nod`, the director shows one hand-over bubble line (`trigger: "rotation_handoff"`, speaker = the outgoing cook, `{to}` = the incoming cook's display name) and a short reply (`trigger: "rotation_reply"`). At the midpoint their **post hats swap** (§7.4). Then each walks to the new home slot.
-- Labels update from the snapshot (`staff[id].role`), so "Son · Thu ngân" becomes "Son · Đầu bếp".
+- Labels update from the snapshot (`staff[id].role`): the screen-reader list and the choosing lists change "Sơn · Thu ngân" to "Sơn · Đầu bếp"; the chip over a head stays "Sơn" outside role play and follows the role while playing.
 - Activity log: "Đổi ca: Son vào bếp, chị Loan Anh ra quầy (Chủ quán)." / "Shift swap: Son takes the kitchen, Loan Anh takes the front (Owner)."
 - Reduced motion: no walking; at `staff_rotated` both snap to their new home slots; hats swap at once.
 
@@ -192,14 +192,14 @@ swapping --(job done)--> idle: posts swapped, at = home slot of the new post, em
 - `Hud/RehearsalPanel.tsx`: a fieldset **Đổi ca / Shift swaps** with a 3-way radio (Không đổi ca · Theo giờ · Theo giờ + khi bếp dồn), number fields (Mỗi … phút, Bếp dồn từ … món), select "Ai nấu trước" (names from `staff.json`), Son's kitchen speed. All labeled, keyboard operable, 44 px targets.
 - `SimReport` additions (§10.4): `rotation`, `postUtilization`, `staffPostSec`. Limiting resources are renamed from people to posts (§10.4) because with rotation "Tay Anh" no longer means "the kitchen".
 - `Hud/RehearsalReport.tsx`: a "Đổi ca" block: count, minutes lost to hand-overs, crusts lost near a swap, a stacked bar per person (bếp / quầy share of their time). Side-by-side replay compares rows "Số lần đổi ca" and "Phút bàn giao". English toggle as today.
-- `src/rehearsal/report.ts`: `RESOURCE_NAME` becomes `{ burner: 'Lò niêu', cook: 'Tay đầu bếp', front: 'Quầy trước', lane: 'Làn xe đầy', seats: 'Hết bàn', portions: 'Hết nguyên liệu', break: 'Giờ nghỉ', rotation: 'Đang đổi ca' }` (+ English). Detail sentences name the person who held the post at that moment ("Tay đầu bếp (Son) không rảnh…").
+- `src/rehearsal/report.ts`: `RESOURCE_NAME` becomes `{ burner: 'Lò niêu', cook: 'Tay đầu bếp', front: 'Quầy trước', lane: 'Làn xe đầy', seats: 'Hết bàn', portions: 'Hết nguyên liệu', break: 'Giờ nghỉ', rotation: 'Đang đổi ca' }` (+ English). Detail sentences name the person who held the post at that moment ("Tay đầu bếp (Sơn) không rảnh…").
 
 ### 4.6 Tests (M11)
 - `tests/sim/rotation.test.ts`: interval swaps at the expected ticks for seed 2026; `interval_or_queue` swaps early under a forced backlog and only when the other is faster; no swap while either is on break (`rotation_skipped` + reschedule); no swap when Son is absent; `rotate_now`; deferral when a burner continuation is due, capped by `maxDeferSec`; nobody gets a task while reserved; both busy for exactly `walkSec + handoffSec`; posts swapped after `staff_rotated`.
 - `tests/sim/engine.test.ts`: golden regression `rotation off + skills 1.0` ⇒ SHA-256 of the default-scenario event log equals the value recorded from `main` before M11 (fixture `tests/sim/fixtures/default-log.sha256`; M13 updates it on purpose and says so in its report). Existing tests updated for the `anh/son → cook/front` limiting rename.
 - Determinism (3 runs) with rotation on.
 - `tests/story/rehearsal.test.ts`: form ↔ inputs for rotation fields; report labels.
-- e2e `tests/e2e/rotation.spec.ts`: story shop at 15×, fast-forward 65 game minutes, the log contains "Đổi ca", the accessible role list shows "Son · Đầu bếp".
+- e2e `tests/e2e/rotation.spec.ts`: story shop at 15×, fast-forward 65 game minutes, the log contains "Đổi ca", the accessible role list shows "Sơn · Đầu bếp".
 
 ---
 
@@ -436,11 +436,11 @@ export function canSeat(table: TableRec, partySize: number): 'ok' | 'dirty' | 'o
 ### 8.1 Choosing a role
 1. Role play unlocks after the opening (`firstVisitDone`), like rehearsal. It works in the story shop and inside a rehearsal (each session has its own control state; ending a rehearsal releases control there).
 2. **Tap a character** in the scene (BVH picking on invisible proxies, §8.5), or open **Thử vai / Try a role** (button in the camera bar and fullscreen bottom bar) which lists, as buttons:
-   - the two staff members with their live label ("Son · Đầu bếp"), plus the not-live front role with "đến lượt lúc 12:30 · Đổi ca ngay";
+   - the two staff members with their live label ("Sơn · Đầu bếp"), plus the not-live front role with "đến lượt lúc 12:30 · Đổi ca ngay";
    - up to 8 guests in the shop, nearest to the camera centre first, each "Khách · đi bộ — đang xếp hàng" / "Khách · ô tô — ở loa gọi món";
    - **Khách mới · đi bộ** and **Khách mới · ô tô** (spawns a guest you play from the street).
-3. The selected character gets the highlight ring and its label; the **thử vai dialog** opens (§8.6): title = the label ("Son · Thu ngân"), body = "Bạn có muốn thử vai này không?" and below it, in the other language with its own `lang`, "Would you like to try this role?"; a one-line description of the role from `roles.json`; the hint "Nếu bạn chờ lâu, AI sẽ làm giúp." On phones narrower than 640 px a checkbox **Mở toàn màn hình** (checked by default) enters full screen inside the same click (user activation).
-4. **Thử vai** → `take_control` command → camera transition to follow (§8.4) → speed switches to the role-play speed (default 8 game-s per real s; HUD offers 4 / 8 / 15 / pause; the previous speed is restored on exit) → the role HUD replaces the bottom controls. The played character's label gets a "Bạn ·" prefix ("Bạn · Son · Thu ngân").
+3. The selected character gets the highlight ring and its label; the **thử vai dialog** opens (§8.6): title = the label ("Sơn · Thu ngân"), body = "Bạn có muốn thử vai này không?" and below it, in the other language with its own `lang`, "Would you like to try this role?"; a one-line description of the role from `roles.json`; the hint "Nếu bạn chờ lâu, AI sẽ làm giúp." On phones narrower than 640 px a checkbox **Mở toàn màn hình** (checked by default) enters full screen inside the same click (user activation).
+4. **Thử vai** → `take_control` command → camera transition to follow (§8.4) → speed switches to the role-play speed (default 8 game-s per real s; HUD offers 4 / 8 / 15 / pause; the previous speed is restored on exit) → the role HUD replaces the bottom controls. The played character's label gets a "Bạn ·" prefix ("Bạn · Sơn · Thu ngân").
 5. **Về toàn cảnh / Back to overview** (always visible top-left, 44 px) or `Escape` → `release_control` → camera returns to the overview preset it came from → AI resumes at once. Tapping another character while playing opens the dialog again; yes = release + take.
 
 ### 8.2 The five roles, step by step
@@ -482,7 +482,7 @@ Every action below is a `player` command (§9.3) and every result is a sim event
 ### 8.3 Labels
 - DOM overlay chips (existing `.mp-nametag` restyled; Cream on Night ink, ≥ 4.5:1), positioned from `actors.headOf(id)` projected by the **active** camera. Chosen over sprites: correct Vietnamese shaping, crisp at any DPR, no texture per language, zero draw calls, already used.
 - `src/diorama/labels.ts` (pure, node-tested) places labels each frame: candidates sorted by priority (played 100, focused/selected 90, staff 80, guests interacting with staff — ordering, at the window, being seated — 50, other guests 10; ties by screen y), greedy placement with a 4 px margin; a label that would overlap a placed one moves up once by its height; if it still overlaps it collapses to an 8 px dot (`.mp-label-dot`, keeps the kind colour). Full labels visible at once: **Low 8, Medium 12, High 16** (+ played and focused always). Off-screen or behind the camera: hidden.
-- Text: from `staff.json` + `roles.json` via `labelFor(subject, lang)` in `src/components/Simulator/Roles/roleModel.ts`. Staff labels change on `staff_rotated`. A "Sắp đổi ca" chip during a requested swap.
+- Text: built in one place, `labelFor(roles, subject, lang, { played, playing })` in `src/content/roleLabels.ts`, from `staff.json` + `roles.json`. **Outside role play** (overview, interior) a staff label is the **name alone**, no role: "Loan Anh" (with the owner key mark) and "Sơn"; a guest label stays "Khách · đi bộ" / "Khách · ô tô" (English "Guest · on foot" / "Guest · by car"). **While the player plays a role** every *other* character shows only its **role word**, no name: "Đầu bếp", "Thu ngân", "Chủ quán" (key mark kept on the owner), "Khách · đi bộ", "Khách · ô tô" and the English equivalents; the played character shows "Bạn · <vai>" ("You · Cook"). Lists where the player chooses a person keep name and role: the Thử vai list, the try-role dialog and the role chip use `choiceLabel` / `labelFor` of `roleModel.ts` ("Sơn · Thu ngân", "Bạn · Sơn · Thu ngân"). Staff labels change on `staff_rotated`. A "Sắp đổi ca" chip during a requested swap. The display name of the second staff member is "Sơn" (with the diacritic) everywhere; it lives only in `staff.json`.
 - Settings: "Hiện tên Anh và Son" becomes **Hiện tên và vai / Show names and roles** with three options: Tất cả / Chỉ nhân viên / Tắt (default Tất cả).
 - The overlay stays `aria-hidden`; the **Thử vai** list is the accessible equivalent.
 
@@ -502,14 +502,14 @@ Every action below is a `player` command (§9.3) and every result is a sim event
 - Drivers: a tap on a car selects its guest (`guest_car`).
 
 ### 8.6 The thử-vai dialog (`src/components/Simulator/Roles/TryRoleDialog.tsx`)
-`role="dialog"`, `aria-modal="true"`, `aria-labelledby` (the label), `aria-describedby` (question + description). Focus moves to **Thử vai** on open, Tab cycles inside (focus trap), `Escape` = **Không**, focus returns to the element that opened it (the list button, or the canvas for a tap). Buttons: **Thử vai · Try it** (primary) and **Không · Not now**. Rendered inside the scene root (full screen safe). Strings from `roles.json`. Also logs "Bạn chọn thử vai Son · Thu ngân" when accepted.
+`role="dialog"`, `aria-modal="true"`, `aria-labelledby` (the label), `aria-describedby` (question + description). Focus moves to **Thử vai** on open, Tab cycles inside (focus trap), `Escape` = **Không**, focus returns to the element that opened it (the list button, or the canvas for a tap). Buttons: **Thử vai · Try it** (primary) and **Không · Not now**. Rendered inside the scene root (full screen safe). Strings from `roles.json`. Also logs "Bạn chọn thử vai Sơn · Thu ngân" when accepted.
 
 ### 8.7 Role HUDs (`src/components/Simulator/Roles/*`)
 - `RoleHud.tsx` picks the HUD from `snapshot.player.role`; shared parts: top-left **Về toàn cảnh**, role chip with the label, speed control, assist setting; bottom sheet (max 45 % of the scene height, scrollable, safe-area padding) with prompt cards from `roleModel.cardsFor(snapshot.player, snapshot, content, lang)` (pure).
 - `CookHud.tsx`, `CashierHud.tsx`, `OwnerHud.tsx` (with `TablePicker.tsx`), `WalkInHud.tsx`, `CarHud.tsx`, shared `MenuPicker.tsx` (dish grid; prices from `menuData.ts`; names vi/en).
 - Mobile first: 390 px wide, cards stack, each ≥ 44 px tall; in the non-fullscreen layout the sheet renders below the canvas instead of over it.
 - Keyboard: Tab order top bar → cards → sheet tabs; digits 1–9 trigger the nth card's primary action; `Escape` exits the role (when no dialog is open); every control has a visible focus ring.
-- Screen readers: on start "Bạn đang vào vai Son · Thu ngân. Có 2 việc đang chờ."; the card list is a `<ul aria-label="Việc cần làm">`; new cards are announced through the existing activity log at most once every 2 s (summarised: "2 việc mới: Gọi món, Giao món").
+- Screen readers: on start "Bạn đang vào vai Sơn · Thu ngân. Có 2 việc đang chờ."; the card list is a `<ul aria-label="Việc cần làm">`; new cards are announced through the existing activity log at most once every 2 s (summarised: "2 việc mới: Gọi món, Giao món").
 - Feedback per action: success = small pop near the card + the matching bubble in the scene + a sound cue from the existing `soundService` cues (bell, sizzle, lid); rejection = card shake (no shake in reduced motion; a red outline instead) + a short toast with the reason (§9.3 reasons, `roles.json` strings); every action, rejection and auto-assist is a line in the activity log.
 
 ---
@@ -827,7 +827,7 @@ Open questions (only these):
 | A1 | Open `/?scene=legacy` and `/` | Both show Mini Phoenix; `dist/` contains no `PhoenixSimCanvas`, `threeScene`, `LunchRushRehearsal` strings | Playwright `build.spec.ts` + grep |
 | A2 | Click **Toàn màn hình** in Chromium | `document.fullscreenElement` is the scene root; canvas fills the viewport; **Thoát** exits | `fullscreen.spec.ts` |
 | A3 | Same with `requestFullscreen` rejected (sandbox stub), 390 px | `data-fullscreen="fill"`, fills viewport, no horizontal scroll, `Escape` exits, log inside root | `fullscreen.spec.ts` |
-| A4 | Story shop, 65 game minutes after opening | One `staff_rotated`; log says who went where; labels "Son · Đầu bếp", "Loan Anh · Chủ quán" | `rotation.spec.ts` + `rotation.test.ts` |
+| A4 | Story shop, 65 game minutes after opening | One `staff_rotated`; log says who went where; labels "Sơn · Đầu bếp", "Loan Anh · Chủ quán" | `rotation.spec.ts` + `rotation.test.ts` |
 | A5 | Rehearsal: rotation off vs every 45 min, same seed | Report shows 0 vs ≥ 2 swaps and hand-over minutes; side-by-side diff rows | `rehearsal.spec.ts` (extended) |
 | A6 | A break during a requested swap | `rotation_skipped{break}`, next swap rescheduled, nobody works on a break | `rotation.test.ts` |
 | A7 | **Vào trong quán** at noon | Perspective interior, roof hidden, seated indoor guests visible, draw calls ≤ overview and ≤ 120 (Low) | `interior.spec.ts` |

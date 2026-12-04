@@ -27,7 +27,7 @@ test('opening flow with reduced motion: open, lift the lid, ticket #001, mailbox
     await fastForward(page, 60);
     await expect(ticket).toBeVisible({ timeout: 1500 });
   }).toPass({ timeout: 120_000, intervals: [500] });
-  await expect(log).toContainText('Son đưa món ra cửa sổ');
+  await expect(log).toContainText('Sơn đưa món ra cửa sổ');
 
   // the mailbox: without a private letter the dialog only says it is delivered separately
   await page.getByRole('button', { name: 'Hòm thư' }).click();

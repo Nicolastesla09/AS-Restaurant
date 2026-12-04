@@ -21,7 +21,7 @@ function strings(v: unknown, out: string[] = []): string[] {
 
 test('names: staff.json is the source of display names and addresses', () => {
   assert.equal(staffName('anh'), 'Loan Anh');
-  assert.equal(staffName('son'), 'Son');
+  assert.equal(staffName('son'), 'Sơn');
   assert.equal(staffAddress('anh', 'vi'), 'chị Loan Anh');
   assert.equal(staffContent.staff.anh.owner, true);
 });
@@ -56,8 +56,8 @@ test('no HUD string, activity-log line or report string shows "Anh" alone as a n
 
 test('the swap log line names who takes which post and the role from roles.json', () => {
   const swap: SimEvent = { t: 1, type: 'staff_rotated', posts: { anh: 'front', son: 'kitchen' }, reason: 'interval' };
-  assert.equal(describeEvent(swap, 'vi', () => undefined), 'Đổi ca: Son vào bếp, chị Loan Anh ra quầy (Chủ quán).');
-  assert.equal(describeEvent(swap, 'en', () => undefined), 'Shift swap: Son takes the kitchen, Loan Anh takes the front (Owner).');
+  assert.equal(describeEvent(swap, 'vi', () => undefined), 'Đổi ca: Sơn vào bếp, chị Loan Anh ra quầy (Chủ quán).');
+  assert.equal(describeEvent(swap, 'en', () => undefined), 'Shift swap: Sơn takes the kitchen, Loan Anh takes the front (Owner).');
   const back: SimEvent = { t: 1, type: 'staff_rotated', posts: { anh: 'kitchen', son: 'front' }, reason: 'interval' };
-  assert.equal(describeEvent(back, 'vi', () => undefined), 'Đổi ca: Loan Anh vào bếp, Son ra quầy (Thu ngân).');
+  assert.equal(describeEvent(back, 'vi', () => undefined), 'Đổi ca: Loan Anh vào bếp, Sơn ra quầy (Thu ngân).');
 });

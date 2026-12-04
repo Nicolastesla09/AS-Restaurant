@@ -10,9 +10,9 @@
       "apron": "anh"
     },
     "son": {
-      "name": "Son",
+      "name": "Sơn",
       "owner": false,
-      "address": { "vi": "Son", "en": "Son" },
+      "address": { "vi": "Sơn", "en": "Sơn" },
       "skill": { "kitchen": 1.15, "front": 1.0 },
       "apron": "son"
     }

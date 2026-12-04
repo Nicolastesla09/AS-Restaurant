@@ -1,4 +1,4 @@
-// Name labels above the staff: "<name> · <role>", an owner badge, and a "swap soon" chip. Pure data so the text and the
+// Name labels above the staff: the name alone (the role alone while the player plays a role), an owner badge, and a "swap soon" chip. Pure data so the text and the
 // tier caps are testable without a browser; the feedback layer draws them. Names and roles only come from content JSON.
 import { labelFor } from '../content/roleLabels.ts';
 import type { Lang, RolesContent, SimSnapshot, StaffContentEntry, StaffId } from '../sim/types.ts';
@@ -74,12 +74,13 @@ export function labelCandidates(
 ): LabelCandidate[] {
   const out: LabelCandidate[] = [];
   const keepAll = opts.mode === 'all';
+  const playing = opts.played !== null;
   for (const l of staffLabels(snap, staff, roles, lang)) {
     const played = l.id === opts.played;
     const focused = l.id === opts.focused;
     if (opts.mode === 'off' && !played && !focused) continue;
     const role = snap?.staff[l.id as StaffId]?.role ?? (l.owner ? 'owner' : 'cook');
-    const text = labelFor(roles, { kind: 'staff', name: l.name, role }, lang, { played });
+    const text = labelFor(roles, { kind: 'staff', name: l.name, role }, lang, { played, playing });
     out.push({
       id: l.id,
       text,
@@ -96,7 +97,7 @@ export function labelCandidates(
     if (!keepAll && !played && !focused) continue;
     out.push({
       id: g.id,
-      text: labelFor(roles, { kind: 'guest', channel: g.channel }, lang, { played }),
+      text: labelFor(roles, { kind: 'guest', channel: g.channel }, lang, { played, playing }),
       priority: played
         ? LABEL_PRIORITY.played
         : focused

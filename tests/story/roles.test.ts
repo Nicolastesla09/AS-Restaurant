@@ -51,7 +51,7 @@ test('the Thử vai list: both staff with live labels, the not-live front role, 
   while (sim.now < 100) sim.step(1);
   const snap = sim.snapshot();
   const e = panelEntries(snap, 'vi');
-  assert.deepEqual(e.staff.map((s) => s.label), ['Loan Anh · Đầu bếp', 'Son · Thu ngân']);
+  assert.deepEqual(e.staff.map((s) => s.label), ['Loan Anh · Đầu bếp', 'Sơn · Thu ngân']);
   assert.ok(e.guests.length <= 8);
   assert.ok(e.guests.every((g) => g.label.startsWith('Khách') && g.status.length > 0));
   assert.equal(roleOf(snap, { kind: 'staff', id: 'son' }), 'cashier');

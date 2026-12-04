@@ -6,9 +6,11 @@ test('the two swap posts in the story shop: labels, log line and roles list chan
   await openScene(page);
   const roles = page.getByTestId('staff-roles');
   await expect(roles).toContainText('Loan Anh · Đầu bếp');
-  await expect(roles).toContainText('Son · Thu ngân');
+  await expect(roles).toContainText('Sơn · Thu ngân');
   await expect(page.getByTestId('swap-at')).toContainText('Đổi ca lúc');
-  await expect(page.locator('.mp-nametag[data-actor="anh"]')).toContainText('Loan Anh · Đầu bếp');
+  // over the heads outside role play: the name alone, no role
+  await expect(page.locator('.mp-nametag[data-actor="anh"]')).toHaveText('Loan Anh');
+  await expect(page.locator('.mp-nametag[data-actor="son"]')).toHaveText('Sơn');
   await expect(page.locator('.mp-nametag[data-actor="anh"][data-owner="true"] svg')).toHaveCount(1);
   // advance in short steps and look at the log right when the swap happens (the log keeps only the latest lines)
   await fastForward(page, 55 * 60);
@@ -19,8 +21,9 @@ test('the two swap posts in the story shop: labels, log line and roles list chan
   }).toPass({ timeout: 150_000, intervals: [300] });
   await settle(page, 2500);
   await expect(roles).toContainText('Loan Anh · Chủ quán');
-  await expect(roles).toContainText('Son · Đầu bếp');
-  await expect(page.locator('.mp-nametag[data-actor="son"]')).toContainText('Son · Đầu bếp');
+  await expect(roles).toContainText('Sơn · Đầu bếp');
+  await expect(page.locator('.mp-nametag[data-actor="son"]')).toHaveText('Sơn');
+  await expect(page.locator('.mp-nametag[data-actor="anh"]')).toHaveText('Loan Anh');
 });
 
 test('English labels use the English role words', async ({ page }) => {

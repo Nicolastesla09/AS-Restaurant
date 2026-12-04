@@ -33,7 +33,7 @@ Customize personal details, coordinates, Square link, and letter text in `src/co
 
 ## Mini Phoenix (in progress)
 
-The next version of the simulator is a stylized 3D diorama of a Phoenix street corner, with Anh cooking and Son at the drive-thru window. Coding agents start with `AGENTS.md`, then `spec/as_restaurant_v4_full_plan.md` and the milestone tasks in `spec/tasks/`.
+The next version of the simulator is a stylized 3D diorama of a Phoenix street corner, with Anh cooking and Sơn at the drive-thru window. Coding agents start with `AGENTS.md`, then `spec/as_restaurant_v4_full_plan.md` and the milestone tasks in `spec/tasks/`.
 
 ## How to play a role / Cách thử một vai
 
