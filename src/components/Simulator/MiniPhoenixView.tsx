@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Camera, DoorOpen, Dumbbell, Flame, MoreHorizontal, ScrollText, Settings, UtensilsCrossed } from 'lucide-react';
+import { Camera, DoorOpen, Dumbbell, Flame, MoreHorizontal, ScrollText, Settings, UserRound, UtensilsCrossed } from 'lucide-react';
 import { dialogueContent, recipesContent, rolesContent, staffContent } from '../../content/index.ts';
 import { staffLabels } from '../../diorama/labels.ts';
 import { createMiniPhoenix, type HotspotId, type MiniPhoenix, type PresetName, type SceneStatus, type SessionKind } from '../../diorama/index.ts';
@@ -9,6 +9,7 @@ import { isPerfectRush, prepHandoff, type PrepHandoff } from '../../rehearsal/re
 import { runRehearsalReport } from '../../rehearsal/run.ts';
 import { cueFor, CueGate } from '../../services/sceneAudio.ts';
 import { soundService } from '../../services/soundService.ts';
+import { DEFAULT_SIM_INPUTS } from '../../sim/scenario.ts';
 import { ambientInputs } from '../../story/ambient.ts';
 import type { SimEvent, SimReport, SimSnapshot, StaffId } from '../../sim/types.ts';
 import { createStoryController, type StoryController } from '../../story/controller.ts';
@@ -43,6 +44,12 @@ import { BTN_PLAIN, BTN_PRIMARY } from './Hud/styles.ts';
 import { StoryControls } from './Hud/StoryControls.tsx';
 import { TicketRail } from './Hud/TicketRail.tsx';
 import { HUD_TEXT, type Lang } from './Hud/text.ts';
+import { RolePanel } from './Roles/RolePanel.tsx';
+import { RoleSheet, RoleTopBar } from './Roles/RoleHud.tsx';
+import { describeRoleEvent, labelOfTarget, panelEntries, roleOf } from './Roles/roleModel.ts';
+import { ROLE_TEXT } from './Roles/roleText.ts';
+import { TryRoleDialog } from './Roles/TryRoleDialog.tsx';
+import { useRolePlay } from './Roles/useRolePlay.ts';
 
 type ButtonKey = CameraButtonKey;
 const PRESETS: Record<'center' | 'kitchen' | 'lane', PresetName> = { center: 'center', kitchen: 'kitchen', lane: 'lane' };
@@ -83,6 +90,10 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
   const [focused, setFocused] = useState<string | null>(null);
   const handleHotspotRef = useRef<(id: HotspotId) => void>(() => undefined);
   const archetypes = useRef(new Map<string, string>());
+  const dishes = useRef(new Map<string, string>());
+  const roleEventsRef = useRef<(events: SimEvent[], kind: SessionKind) => void>(() => undefined);
+  const actorTapRef = useRef<(id: string) => void>(() => undefined);
+  const followEndRef = useRef<(info: { id: string; reason: 'exit' | 'gone' }) => void>(() => undefined);
   const channels = useRef(new Map<string, string>());
   const [archetypeNames, setArchetypeNames] = useState<Record<string, string>>({});
   const [prefs, setPrefs] = useState<Prefs>(() => loadPrefs());
@@ -194,6 +205,32 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
     [changeSpeed, pushLog, story]
   );
 
+  // ---- role play (v5 8): which character is asked about, which one is played, and the feedback for it
+  const enterFsRef = useRef<() => void>(() => undefined);
+  const dishOfGuest = useCallback((id: string) => dishes.current.get(id), []);
+  const role = useRolePlay({
+    handleRef,
+    snapshotRef,
+    langRef,
+    sessionRef,
+    speedByKind,
+    changeSpeed,
+    pushLog,
+    dishOfGuest,
+    archetypeOf: (id) => archetypes.current.get(id),
+    enterFullscreen: () => enterFsRef.current(),
+    assistSec: prefs.assistSec,
+  }, snapshot, lang);
+  const roleCards = role.cards;
+  const unlockedRef = useRef(false);
+  useEffect(() => {
+    roleEventsRef.current = role.onEvents;
+    followEndRef.current = role.onFollowEnd;
+    actorTapRef.current = (id) => {
+      if (unlockedRef.current) role.ask(id, null);
+    };
+  });
+
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -221,8 +258,11 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
             if (e.type === 'guest_arrived') {
               archetypes.current.set(e.guestId, e.archetype);
               channels.current.set(e.guestId, e.channel);
+              dishes.current.set(e.guestId, e.dishId);
             }
-            const line = describeEvent(e, langRef.current, (id) => archetypes.current.get(id), (id) => channels.current.get(id));
+            const line =
+              describeEvent(e, langRef.current, (id) => archetypes.current.get(id), (id) => channels.current.get(id)) ??
+              describeRoleEvent(e, langRef.current, { snapshot: snapshotRef.current, archetypeOf: (id) => archetypes.current.get(id), dishOfGuest: (id) => dishes.current.get(id) });
             if (line && kind === sessionRef.current) lines.push(line);
             if (e.type === 'staff_break_started' || e.type === 'staff_break_ended') {
               const starting = e.type === 'staff_break_started';
@@ -238,6 +278,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
               if (cue && cueGate.current.allow(cue, performance.now(), speedByKind.current[kind])) soundService.play(cue);
             }
           }
+          roleEventsRef.current(events, kind);
           const effects = story.events(kind, events);
           if (story.lastJournalEntries.length > 0) setJournalEntries([...story.journal.entries]);
           if (lines.length > 0) pushLog(...lines);
@@ -249,6 +290,8 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
           pushLog(`${who}: “${b.text}”`);
         },
         onHotspot: (id) => handleHotspotRef.current(id),
+        onActorTap: (id) => actorTapRef.current(id),
+        onFollowEnd: (info) => followEndRef.current(info),
         onView: (view) => {
           setInside(view === 'interior');
           announce(view === 'interior' ? 'interior' : 'exterior');
@@ -340,6 +383,9 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
   }, []);
   const errorText = startError ?? (status.phase === 'error' ? status.message : null);
   const unlocked = opening.unlocked;
+  useEffect(() => {
+    unlockedRef.current = unlocked;
+  }, [unlocked]);
 
   // ---- story actions: each has a labeled button and a tap target in the scene, and writes a log line
   const doOpenShop = useCallback(() => {
@@ -398,6 +444,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
   const endRehearsalSession = useCallback(() => {
     const h = handleRef.current;
     if (!h || sessionRef.current !== 'rehearsal') return;
+    role.exit(); // control belongs to the session being left
     h.endRehearsal();
     sessionRef.current = 'story';
     setSession('story');
@@ -405,7 +452,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
     setSpeed(speedByKind.current.story);
     h.setSpeed(speedByKind.current.story);
     pushLog(HUD_TEXT[langRef.current].log_actions.rehearsalEnd);
-  }, [pushLog]);
+  }, [pushLog, role]);
 
   useEffect(() => {
     finishRehearsalRef.current = (snap: SimSnapshot) => {
@@ -441,6 +488,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
     const f = sanitizeForm(form);
     setForm(f);
     setBaseline(baselineFor(f.seed));
+    role.exit();
     if (sessionRef.current === 'rehearsal') h.endRehearsal();
     const ok = h.beginRehearsal({ inputs: formToInputs(f), seed: f.seed, open: true, speed: f.speed, recipes: applyRecipeEdits(recipesContent, edits) });
     if (!ok) return;
@@ -456,7 +504,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
     setReportSeed(f.seed);
     pushLog(HUD_TEXT[langRef.current].log_actions.rehearsalStart);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [form, edits, report, reportSeed, story, pushLog]);
+  }, [form, edits, report, reportSeed, story, pushLog, role]);
 
   const quickRehearsal = useCallback(() => {
     if (!story.state.unlocked) return;
@@ -558,7 +606,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
 
   // ---- full screen (v5 5.1): the whole root goes full screen; the CSS fill mode is the fallback
   const fs = fsMode !== 'off';
-  const dialogOpen = ticketOpen || letterOpen || settingsOpen || creditsOpen || menuOpen || journalOpen;
+  const dialogOpen = ticketOpen || letterOpen || settingsOpen || creditsOpen || menuOpen || journalOpen || role.pending !== null || role.playing !== null;
   const dialogOpenRef = useRef(false);
   const popoverRef = useRef({ cameraOpen: false, moreOpen: false, logOpen: false });
   useEffect(() => {
@@ -652,6 +700,111 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
     else toggleFullscreen();
   };
 
+  useEffect(() => {
+    enterFsRef.current = () => {
+      if (fsModeRef.current === 'off') toggleFullscreen();
+    };
+  }, [toggleFullscreen]);
+
+  // ---- role play: derived state, keyboard, rings
+  const playing = role.playing;
+  const playedRole = snapshot && playing ? roleOf(snapshot, playing.target) : null;
+  const playedLabel = snapshot && playing ? labelOfTarget(snapshot, playing.target, lang, true) : '';
+  const entries = useMemo(() => panelEntries(snapshot, lang), [snapshot, lang]);
+  const rolePlayingRef = useRef(false);
+  const pendingOpenRef = useRef(false);
+  useEffect(() => {
+    rolePlayingRef.current = playing !== null;
+    pendingOpenRef.current = role.pending !== null;
+  }, [playing, role.pending]);
+  const cardsLive = useRef(roleCards);
+  useEffect(() => {
+    cardsLive.current = roleCards;
+  }, [roleCards]);
+  const roleExit = role.exit;
+  const roleAct = role.act;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!rolePlayingRef.current || pendingOpenRef.current) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        roleExit();
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA')) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || !/^[1-9]$/.test(e.key)) return;
+      const card = cardsLive.current[Number(e.key) - 1];
+      if (card?.action) {
+        e.preventDefault();
+        roleAct(card.action);
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [roleExit, roleAct]);
+  const roleSetAssist = role.setAssist;
+  useEffect(() => {
+    if (rolePlayingRef.current) roleSetAssist(prefs.assistSec);
+  }, [prefs.assistSec, roleSetAssist]);
+  // progress rings over the burners while a player cooks
+  useEffect(() => {
+    const h = handleRef.current;
+    if (!h) return;
+    if (!snapshot || !playing || playedRole !== 'cook') {
+      h.setBurnerRings([]);
+      return;
+    }
+    const grace = DEFAULT_SIM_INPUTS.crustGraceSec;
+    const ready = roleCards.filter((c) => c.urgentLeftSec !== null);
+    const units = new Set<number>();
+    const rings: Array<{ unit: number; state: 'free' | 'cooking' | 'ready'; pct: number | null; text: string }> = [];
+    const tx = ROLE_TEXT[langRef.current];
+    for (const c of ready) {
+      const unit = c.ticketId ? h.burnerUnitOf(c.ticketId) : undefined;
+      if (unit === undefined) continue;
+      units.add(unit);
+      rings.push({ unit, state: 'ready', pct: Math.min(1, (c.urgentLeftSec ?? 0) / grace), text: String(Math.ceil((c.urgentLeftSec ?? 0) / Math.max(1, speed))) });
+    }
+    let cooking = Math.max(0, snapshot.burners.busy - 0);
+    for (let unit = 0; unit < Math.min(2, snapshot.burners.total); unit++) {
+      if (units.has(unit)) continue;
+      if (cooking > 0) {
+        cooking -= 1;
+        rings.push({ unit, state: 'cooking', pct: null, text: tx.burnerCooking.slice(0, 4) });
+      } else rings.push({ unit, state: 'free', pct: 0, text: tx.burnerFree });
+    }
+    h.setBurnerRings(rings);
+  }, [snapshot, playing, playedRole, roleCards, speed]);
+
+  const roleDialog = role.pending && snapshot ? role.pending : null;
+  const dialogLabel = roleDialog && snapshot ? labelOfTarget(snapshot, roleDialog.target, lang) : '';
+  const dialogRole = roleDialog && snapshot ? roleOf(snapshot, roleDialog.target) : null;
+  const narrow = typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia('(max-width: 639px)').matches : false;
+  const roleButton = unlocked ? { label: ROLE_TEXT[lang].tryRoleButton, open: role.panelOpen, onToggle: () => role.setPanelOpen((o) => !o) } : undefined;
+  const rolePanel =
+    unlocked && role.panelOpen ? (
+      <RolePanel lang={lang} entries={entries} onPick={(id, opener) => role.ask(id, opener)} onSwapNow={role.swapNow} onClose={() => role.setPanelOpen(false)} />
+    ) : null;
+  const roleSheet =
+    snapshot && playing && playedRole && playedRole !== 'guest_walk' && playedRole !== 'guest_car' ? (
+      <RoleSheet
+        lang={lang}
+        fs={fs}
+        snapshot={snapshot}
+        role={playedRole}
+        label={playedLabel}
+        cards={roleCards}
+        speed={speed}
+        assistSec={prefs.assistSec}
+        reducedMotion={reducedMotion}
+        rejected={role.rejected}
+        onSpeed={changeSpeed}
+        onAssist={(sec) => updatePrefs({ ...prefs, assistSec: sec })}
+        onAct={role.act}
+      />
+    ) : null;
+
   const fsButton = (compact: boolean) => <FullscreenButton ref={fsBtnRef} t={t} active={fs} compact={compact} onToggle={toggleFullscreen} />;
   const toggleLang = () => setLang((l) => (l === 'vi' ? 'en' : 'vi'));
 
@@ -680,7 +833,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
         </div>
       )}
       {session === 'rehearsal' && (
-        <div data-testid="rehearsal-banner" className={`absolute left-2 right-2 rounded-xl bg-[#2B2440]/90 text-[#FFF4DE] px-3 py-2 text-sm font-bold pointer-events-none ${fs ? 'top-14' : 'top-2'}`}>
+        <div data-testid="rehearsal-banner" className={`absolute left-2 right-2 rounded-xl bg-[#2B2440]/90 text-[#FFF4DE] px-3 py-2 text-sm font-bold pointer-events-none ${playing ? 'top-28' : fs ? 'top-14' : 'top-2'}`}>
           {t.rehearsalBanner}
           <span className="block text-[11px] font-medium opacity-90">{t.rehearsalBannerNote}</span>
         </div>
@@ -802,6 +955,9 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
           {canvasChildren}
         </div>
 
+        {playing && playedRole && <RoleTopBar lang={lang} label={playedLabel} fs={fs} toast={role.toast} onExit={() => role.exit()} />}
+        {fs && playing && roleSheet}
+
         {fs && (
           <>
             {/* top bar: exit, clock, open chip, served, speed, language */}
@@ -816,10 +972,10 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
                 {snapshot?.counts.served ?? 0}
               </span>
               <span className="flex-1" />
-              {unlocked && (
+              {unlocked && !playing && (
                 <select aria-label={t.speed} value={speed} onChange={(e) => changeSpeed(Number(e.target.value))} className="min-h-[44px] rounded-lg border border-[#5E463E]/20 bg-white px-1 text-[#241916]">
                   <option value={0}>{t.pause}</option>
-                  {[15, 30, 60, 120, 300].map((v) => (
+                  {[...new Set([15, 30, 60, 120, 300, speed])].filter((v) => v > 0).sort((a, b) => a - b).map((v) => (
                     <option key={v} value={v}>
                       ×{v}
                     </option>
@@ -831,7 +987,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
               </button>
             </div>
 
-            {unlocked && tickets.length > 0 && (
+            {unlocked && !playing && tickets.length > 0 && (
               <div className="absolute top-12 inset-x-0 z-20 bg-[#FFFDF9]/85 pb-1" data-testid="fs-rail">
                 <TicketRail t={t} lang={lang} tickets={tickets} focused={focused} archetypeOf={archetypeOf} tableOf={tableOf} onFocus={focusTicket} />
               </div>
@@ -875,6 +1031,12 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
               </div>
             )}
 
+            {rolePanel && !playing && (
+              <div id="role-region" data-testid="fs-role-sheet" className="absolute inset-x-0 top-12 bottom-14 z-30 overflow-auto bg-[#FFFDF9] pb-4">
+                {rolePanel}
+              </div>
+            )}
+
             {rehearsalSheetOpen && (
               <div id="rehearsal-region" data-testid="fs-rehearsal-sheet" className="absolute inset-x-0 top-12 bottom-14 z-20 overflow-auto bg-[#FFFDF9] pb-4">
                 {rehearsalRegion}
@@ -893,7 +1055,8 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
               <ActivityLog t={t} lines={log} />
             </div>
 
-            {/* bottom bar: camera menu, rehearsal, log drawer, more */}
+            {/* bottom bar: camera menu, rehearsal, role, log drawer, more (the role sheet takes its place while playing) */}
+            {!playing && (
             <div data-testid="fs-bottombar" className="absolute bottom-0 inset-x-0 z-40 h-14 px-2 flex items-center justify-center gap-1.5 bg-[#241916]/85">
               <button type="button" onClick={() => { setCameraOpen((o) => !o); setMoreOpen(false); setLogOpen(false); }} aria-expanded={cameraOpen} aria-haspopup="true" className={`${BTN_PLAIN} flex-1 max-w-[180px] justify-center !px-1 !gap-1 !text-[13px] whitespace-nowrap`}>
                 <Camera className="w-4 h-4" aria-hidden="true" />
@@ -903,6 +1066,12 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
                 <Dumbbell className="w-4 h-4" aria-hidden="true" />
                 {t.rehearse}
               </button>
+              {roleButton && (
+                <button type="button" disabled={!ready} onClick={() => { roleButton.onToggle(); setCameraOpen(false); setMoreOpen(false); setLogOpen(false); }} aria-expanded={roleButton.open} aria-controls="role-region" data-testid="fs-open-role-panel" className={`${BTN_PLAIN} flex-1 max-w-[180px] justify-center !px-1 !gap-1 !text-[13px] whitespace-nowrap`}>
+                  <UserRound className="w-4 h-4" aria-hidden="true" />
+                  {roleButton.label}
+                </button>
+              )}
               <button type="button" onClick={() => { setLogOpen((o) => !o); setCameraOpen(false); setMoreOpen(false); }} aria-expanded={logOpen} aria-controls="log-drawer" className={`${BTN_PLAIN} flex-1 max-w-[180px] justify-center !px-1 !gap-1 !text-[13px] whitespace-nowrap`}>
                 <ScrollText className="w-4 h-4" aria-hidden="true" />
                 {t.logToggle}
@@ -912,13 +1081,16 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
                 {t.moreMenu}
               </button>
             </div>
+            )}
           </>
         )}
       </div>
 
       {!fs && (
         <>
-          <p className="px-4 pt-2 text-xs text-[#5E463E]">{t.hint}</p>
+          {roleSheet}
+
+          {!playing && <p className="px-4 pt-2 text-xs text-[#5E463E]">{t.hint}</p>}
 
           {/* story status and the one big action of the opening */}
           {openingPanel}
@@ -938,7 +1110,9 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
 
           <div id="rehearsal-region">{rehearsalRegion}</div>
 
-          <CameraBar t={t} ready={ready} inside={inside} settingsOpen={settingsOpen} onCamera={run} onToggleSettings={() => setSettingsOpen((o) => !o)} />
+          <CameraBar t={t} ready={ready} inside={inside} settingsOpen={settingsOpen} onCamera={run} onToggleSettings={() => setSettingsOpen((o) => !o)} role={roleButton} />
+
+          <div id="role-region">{rolePanel}</div>
 
           <div id="settings-region">{settingsRegion}</div>
 
@@ -949,6 +1123,18 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
             <ActivityLog t={t} lines={log} />
           </div>
         </>
+      )}
+
+      {roleDialog && dialogRole && (
+        <TryRoleDialog
+          lang={lang}
+          label={dialogLabel}
+          role={dialogRole}
+          guestSoon={roleDialog.target.kind === 'guest'}
+          offerFullscreen={narrow && !fs}
+          onYes={role.confirm}
+          onNo={role.cancel}
+        />
       )}
 
       <FirstTicketModal open={ticketOpen} openedAtLabel={openedAtLabel} onClose={() => setTicketOpen(false)} />

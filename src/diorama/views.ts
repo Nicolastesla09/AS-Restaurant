@@ -137,7 +137,7 @@ export function createViews(opts: ViewsOptions): Views {
   let amount = 0;
   let move: { from: number; to: number; t: number; dur: number } | null = null;
   let using: Camera = opts.ortho;
-  let follow: { provider: FollowProvider; phase: 'in' | 'on' | 'out'; t: number; dur: number; from: Pose; last: Pose | null } | null = null;
+  let follow: { provider: FollowProvider; phase: 'in' | 'on' | 'out'; t: number; dur: number; from: Pose; last: Pose | null; key: string } | null = null;
   const available = !!(opts.spots.spots['SPOT_cam_room'] && opts.spots.spots['SPOT_room_centre']);
   const fovNow = () => interiorFov(aspect);
 
@@ -158,6 +158,8 @@ export function createViews(opts: ViewsOptions): Views {
 
   const basePose = (): Pose | null => (mode === 'interior' ? interior() : overview());
 
+  /** True when the follow camera pose changed since the last call (a still camera must not force a redraw every frame). */
+  let followMoved = true;
   const refresh = () => {
     if (follow) {
       const live = follow.provider(aspect) ?? follow.last;
@@ -168,6 +170,10 @@ export function createViews(opts: ViewsOptions): Views {
         const base = basePose();
         pose = base && follow.from ? poseAt(follow.from, base, easeInOutCubic(follow.t / follow.dur)) : base;
       }
+      const key = pose ? `${follow.phase}|${pose.pivot.map((v) => v.toFixed(4))}|${pose.dir.map((v) => v.toFixed(4))}|${pose.dist.toFixed(4)}|${pose.halfH.toFixed(4)}|${aspect.toFixed(3)}` : 'none';
+      followMoved = key !== follow.key;
+      follow.key = key;
+      if (!followMoved && using === persp) return;
       if (pose) place(pose);
       using = persp;
       opts.onChange();
@@ -247,7 +253,7 @@ export function createViews(opts: ViewsOptions): Views {
       const from = basePose();
       if (!from) return false;
       const reduced = opts.reduced();
-      follow = { provider, phase: reduced ? 'on' : 'in', t: 0, dur: mode === 'interior' ? FOLLOW_FROM_INTERIOR_MS : FOLLOW_FROM_OVERVIEW_MS, from, last: null };
+      follow = { provider, phase: reduced ? 'on' : 'in', t: 0, dur: mode === 'interior' ? FOLLOW_FROM_INTERIOR_MS : FOLLOW_FROM_OVERVIEW_MS, from, last: null, key: '' };
       refresh();
       return true;
     },
@@ -307,7 +313,7 @@ export function createViews(opts: ViewsOptions): Views {
           }
         }
         refresh();
-        return true;
+        return follow !== null && (follow.phase !== 'on' || followMoved);
       }
       if (!move) return false;
       move.t = Math.min(move.dur, move.t + dtMs);

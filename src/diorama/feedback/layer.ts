@@ -49,6 +49,16 @@ export interface TapHint {
   label: string;
 }
 
+/** A progress ring over a station (the cook's burners while a player cooks). */
+export interface RingBadge {
+  id: string;
+  world: WorldPoint;
+  state: 'free' | 'cooking' | 'ready';
+  /** 0..1 left of the grace (ready) or null for an unknown amount (cooking spins; still in reduced motion). */
+  pct: number | null;
+  text: string;
+}
+
 export interface FeedbackLayer {
   bubble(spec: BubbleSpec, nowMs: number): void;
   /** Patience icon above a waiting guest (null removes it). Re-setting the same kind does not replay the pop. */
@@ -61,6 +71,8 @@ export interface FeedbackLayer {
   setSign(text: string | null, world: WorldPoint | null): void;
   /** Name labels above actors (the staff). An empty list removes them. */
   setLabels(tags: readonly NameTag[], cap?: number): void;
+  /** Progress rings over stations. An empty list removes them. */
+  setRings(rings: readonly RingBadge[]): void;
   update(nowMs: number): void;
   /** Removes every bubble, emote, hint and sign (session switch). */
   clear(): void;
@@ -93,6 +105,7 @@ export function createFeedbackLayer(opts: FeedbackLayerOptions): FeedbackLayer {
   const tagInfo = new Map<string, { priority: number; forced: boolean }>();
   let labelCap = 99;
   const tagEls = new Map<string, HTMLElement>();
+  const ringEls = new Map<string, { node: HTMLElement; ring: RingBadge }>();
   let signEl: HTMLElement | null = null;
   let signWorld: WorldPoint | null = null;
 
@@ -196,6 +209,35 @@ export function createFeedbackLayer(opts: FeedbackLayerOptions): FeedbackLayer {
         n.innerHTML = `${t.owner ? KEY_SVG : ''}<span class="mp-nametag-text">${escapeHtml(t.label)}</span>${t.chip ? `<span class="mp-nametag-chip">${escapeHtml(t.chip)}</span>` : ''}`;
       }
     },
+    setRings(rings) {
+      const keep = new Set(rings.map((r) => r.id));
+      for (const [id, r] of ringEls) {
+        if (!keep.has(id)) {
+          r.node.remove();
+          ringEls.delete(id);
+        }
+      }
+      for (const ring of rings) {
+        let cur = ringEls.get(ring.id);
+        if (!cur) {
+          const node = el('div', 'mp-ring', '<i class="mp-ring-disc"></i><span class="mp-ring-text"></span>');
+          node.dataset.ring = ring.id;
+          root.appendChild(node);
+          cur = { node, ring };
+          ringEls.set(ring.id, cur);
+        }
+        cur.ring = ring;
+        cur.node.dataset.state = ring.state;
+        cur.node.dataset.spin = ring.pct === null && !opts.reduced() ? 'true' : 'false';
+        cur.node.style.setProperty('--pct', String(Math.round((ring.pct ?? 1) * 100)));
+        const sig = ring.text;
+        if (cur.node.dataset.text !== sig) {
+          cur.node.dataset.text = sig;
+          const textNode = cur.node.querySelector('.mp-ring-text');
+          if (textNode) textNode.textContent = ring.text;
+        }
+      }
+    },
     setSign(text, world) {
       if (!text || !world) {
         signEl?.remove();
@@ -286,6 +328,7 @@ export function createFeedbackLayer(opts: FeedbackLayerOptions): FeedbackLayer {
         place(r.node, a ? opts.project(a) : null, 0, -6);
       }
       for (const { node, hint } of hintEls.values()) place(node, opts.project(hint.world));
+      for (const { node, ring } of ringEls.values()) place(node, opts.project(ring.world), 0, -4);
       if (signEl && signWorld) place(signEl, opts.project(signWorld), 0, -10);
     },
     clear() {
@@ -297,6 +340,8 @@ export function createFeedbackLayer(opts: FeedbackLayerOptions): FeedbackLayer {
       reactionEls.clear();
       for (const h of hintEls.values()) h.node.remove();
       hintEls.clear();
+      for (const r of ringEls.values()) r.node.remove();
+      ringEls.clear();
       queue.clear();
       signEl?.remove();
       signEl = null;

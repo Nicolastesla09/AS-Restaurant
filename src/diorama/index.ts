@@ -145,6 +145,10 @@ export interface MiniPhoenix {
   requestReport(): Promise<SimReport>;
   /** Name and role labels above everyone, only the staff, or nobody (the played character always keeps one). */
   setNameMode(mode: NameMode): void;
+  /** Progress rings over the burners (the cook role). Unit 0 or 1; an empty list removes them. */
+  setBurnerRings(rings: ReadonlyArray<{ unit: number; state: 'free' | 'cooking' | 'ready'; pct: number | null; text: string }>): void;
+  /** Burner unit a ticket's pot sits on, or undefined. */
+  burnerUnitOf(ticketId: string): number | undefined;
   /** Over-the-shoulder follow camera on a staff member, a guest or a car's guest; false when that actor is not in the scene. */
   follow(id: string): boolean;
   /** Leaves the follow camera and returns to the exact base view (overview or interior). */
@@ -873,6 +877,16 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       applyNameTags();
       requestRender();
     },
+    setBurnerRings(rings) {
+      feedback?.setRings(
+        rings.flatMap((r) => {
+          const world = fx?.hintPoint('pot', r.unit);
+          return world ? [{ id: `burner${r.unit + 1}`, world: { x: world.x, y: world.y + 0.4, z: world.z }, state: r.state, pct: r.pct, text: r.text }] : [];
+        })
+      );
+      requestRender();
+    },
+    burnerUnitOf: (ticketId) => director?.burnerUnit(ticketId),
     follow(id) {
       if (!actors || !views || !loaded || !rig) return false;
       const s = actors.poseOf(id);

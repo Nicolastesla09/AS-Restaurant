@@ -36,7 +36,7 @@ export const ClockBar: React.FC<ClockBarProps> = ({ t, localTime, served, unlock
         {t.speed}
         <select value={speed} onChange={(e) => onSpeed(Number(e.target.value))} className="min-h-[36px] rounded-lg border border-[#5E463E]/20 bg-white px-2">
           <option value={0}>{t.pause}</option>
-          {SPEED_OPTIONS.map((s) => (
+          {[...new Set<number>([...SPEED_OPTIONS, speed])].filter((s) => s > 0).sort((a, b) => a - b).map((s) => (
             <option key={s} value={s}>
               ×{s}
             </option>

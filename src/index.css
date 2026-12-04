@@ -157,6 +157,39 @@
   font-weight: 700;
 }
 
+.mp-ring {
+  translate: -50% -100%;
+  width: 46px;
+  height: 46px;
+  position: relative;
+  pointer-events: none;
+}
+.mp-ring-disc {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(#ffd27a calc(var(--pct, 100) * 1%), rgba(43, 36, 64, 0.35) 0);
+  box-shadow: 0 1px 4px rgba(43, 36, 64, 0.45);
+}
+.mp-ring[data-state='free'] .mp-ring-disc { background: rgba(43, 36, 64, 0.35); }
+.mp-ring[data-state='cooking'] .mp-ring-disc { background: conic-gradient(#c24522 0 25%, rgba(43, 36, 64, 0.3) 0); }
+.mp-ring[data-state='cooking'][data-spin='true'] .mp-ring-disc { animation: mp-spin 1.6s linear infinite; }
+.mp-ring-text {
+  position: absolute;
+  inset: 5px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #fff4de;
+  color: #2b2440; /* Night ink on cream: 13:1 */
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+  text-align: center;
+}
+@keyframes mp-spin { to { transform: rotate(360deg); } }
+
 .mp-emote {
   translate: -50% -100%;
   width: 26px;
@@ -200,6 +233,17 @@
 }
 /* pop 0 -> 1.2 -> 1.0 in 250 ms; with reduced motion the class is never added, so the icon appears without scaling */
 .mp-pop { animation: mp-pop 0.25s ease-out; }
+.mp-shake { animation: mp-shake 0.35s ease-in-out; outline: 2px solid #c0341d; }
+@keyframes mp-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-6px); }
+  40% { transform: translateX(6px); }
+  60% { transform: translateX(-4px); }
+  80% { transform: translateX(4px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mp-shake { animation: none; }
+}
 @keyframes mp-pop {
   0% { scale: 0; }
   70% { scale: 1.2; }

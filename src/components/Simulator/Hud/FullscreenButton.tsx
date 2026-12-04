@@ -17,7 +17,7 @@ export const FullscreenButton = React.forwardRef<HTMLButtonElement, FullscreenBu
   const label = active ? t.exitFullscreen : t.fullscreen;
   const Icon = active ? Minimize2 : Maximize2;
   return (
-    <button ref={ref} type="button" disabled={disabled} onClick={onToggle} aria-pressed={active} aria-label={label} title={label} data-testid="fullscreen-toggle" className={`${BTN_PLAIN} ${compact ? 'min-w-[44px] justify-center !px-2' : ''}`}>
+    <button ref={ref} type="button" disabled={disabled} onClick={onToggle} aria-pressed={active} aria-label={label} title={label} data-testid="fullscreen-toggle" className={`${BTN_PLAIN} whitespace-nowrap shrink-0 ${compact ? 'min-w-[44px] justify-center !px-2' : ''}`}>
       <Icon className="w-4 h-4" aria-hidden="true" />
       {!compact && label}
     </button>
