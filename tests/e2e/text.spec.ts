@@ -115,3 +115,71 @@ test('text contrast is at least 4.5:1 on the HUD (computed colours against the e
   const low = rows.map((r) => ({ ...r, ratio: (Math.max(lum(r.fg), lum(r.bg)) + 0.05) / (Math.min(lum(r.fg), lum(r.bg)) + 0.05) })).filter((r) => r.ratio < 4.5);
   expect(low.map((r) => `${r.text} ${r.ratio.toFixed(2)}`)).toEqual([]);
 });
+
+test('A21: Vietnamese diacritics in the role dialog, the role HUD, the labels and the menu board', async ({ browser }) => {
+  const ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 390, height: 844 } });
+  const page = await ctx.newPage();
+  await openScene(page);
+  await page.evaluate(() => (window as unknown as { __miniPhoenix: { setQuality(t: string): void } }).__miniPhoenix.setQuality('low'));
+  await page.waitForTimeout(1200);
+  const glyphs = async (text: string) =>
+    page.evaluate(async (t) => {
+      await document.fonts.ready;
+      const c = document.createElement('canvas').getContext('2d')!;
+      c.font = '16px "Plus Jakarta Sans", sans-serif';
+      return { tofu: t.includes('\uFFFD'), zero: [...t.replace(/\s/g, '')].filter((ch) => c.measureText(ch).width === 0) };
+    }, text);
+  // labels over the scene
+  const tags = (await page.locator('.mp-nametag').allInnerTexts()).join(' | ');
+  expect(tags).toContain('Loan Anh · Đầu bếp');
+  expect(tags).toContain('Son · Thu ngân');
+  // the dialog
+  await page.getByTestId('open-role-panel').click();
+  await page.getByTestId('role-pick-anh').click();
+  const dialog = page.getByTestId('try-role-dialog');
+  await expect(dialog).toContainText('Bạn có muốn thử vai này không?');
+  await expect(dialog).toContainText('Loan Anh · Đầu bếp');
+  expect(await glyphs(await dialog.innerText())).toEqual({ tofu: false, zero: [] });
+  await page.getByTestId('try-role-fullscreen').uncheck();
+  await page.getByTestId('try-role-yes').click();
+  // the role HUD with a claypot ticket
+  await page.evaluate(() => {
+    const m = (window as unknown as { __miniPhoenix: { command(c: unknown): void; debug: { snapshot: { now: number } } } }).__miniPhoenix;
+    m.command({ type: 'set_inputs', inputs: { scheduledArrivals: [{ atSec: m.debug.snapshot.now + 3, dishId: 'cn-thit-kho', channel: 'walk_up' }] } });
+  });
+  const card = page.getByTestId('role-card').first();
+  for (let i = 0; i < 40 && (await page.getByTestId('role-card').count()) === 0; i++) {
+    await page.evaluate(() => (window as unknown as { __miniPhoenix: { fastForward(n: number): void } }).__miniPhoenix.fastForward(10));
+    await page.waitForTimeout(250);
+  }
+  await expect(card).toContainText('Cơm Niêu Thịt Kho Trứng');
+  const hud = await page.getByTestId('role-sheet').innerText();
+  expect(hud).toContain('Việc bếp');
+  expect(await glyphs(hud)).toEqual({ tofu: false, zero: [] });
+  const chip = await page.getByTestId('role-chip').innerText();
+  expect(chip).toBe('Bạn · Loan Anh · Đầu bếp');
+  // the menu board of the car guest
+  await page.getByTestId('role-exit').click();
+  await page.getByTestId('open-role-panel').click();
+  await page.getByTestId('role-new-drive_thru').click();
+  await page.getByTestId('try-role-fullscreen').uncheck();
+  await page.getByTestId('try-role-yes').click();
+  for (let i = 0; i < 40 && (await page.getByTestId('car-drive').count()) === 0; i++) {
+    await page.evaluate(() => (window as unknown as { __miniPhoenix: { fastForward(n: number): void } }).__miniPhoenix.fastForward(5));
+    await page.waitForTimeout(250);
+  }
+  await page.getByTestId('car-drive').click();
+  for (let i = 0; i < 40 && (await page.getByTestId('car-drive').count()) === 0; i++) {
+    await page.evaluate(() => (window as unknown as { __miniPhoenix: { fastForward(n: number): void } }).__miniPhoenix.fastForward(5));
+    await page.waitForTimeout(250);
+  }
+  await page.getByTestId('car-drive').click();
+  for (let i = 0; i < 40 && (await page.getByTestId('car-board').count()) === 0; i++) {
+    await page.evaluate(() => (window as unknown as { __miniPhoenix: { fastForward(n: number): void } }).__miniPhoenix.fastForward(5));
+    await page.waitForTimeout(250);
+  }
+  const board = page.getByTestId('car-board');
+  await expect(board).toContainText('Cơm Niêu Thịt Kho Trứng');
+  expect(await glyphs(await board.innerText())).toEqual({ tofu: false, zero: [] });
+  await ctx.close();
+});

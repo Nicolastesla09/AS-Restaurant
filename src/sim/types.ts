@@ -600,6 +600,8 @@ export interface SimSnapshot {
   open: boolean;
   /** Abstract slots, never world coordinates. */
   lane: string[];
+  /** The lane has no room for another car (a car at the entry has to wait). */
+  laneFull: boolean;
   cars: SnapshotCar[];
   /** On-foot guests waiting to order or ordering, front first. */
   cashierQueue: string[];

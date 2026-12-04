@@ -44,6 +44,19 @@ async function until(page: Page, done: () => Promise<boolean>, step = 10, tries 
   return done();
 }
 
+/** Taps a table on the plan until `ok` holds: the owner may be busy with an AI job (a brew, a hand-over) for a few seconds first. */
+async function tapUntil(page: Page, tableId: string, ok: () => Promise<boolean>): Promise<boolean> {
+  for (let i = 0; i < 25; i++) {
+    await page.getByTestId(`plan-table-${tableId}`).click();
+    await settle(page, 300);
+    if (await ok()) return true;
+    await fastForward(page, 4);
+    await settle(page, 200);
+  }
+  return ok();
+}
+const tableGuest = (page: Page, id: string) => () => snapshot<string | null>(page, `(s) => s.tables.find((t) => t.id === "${id}").guestId`).then((g) => g !== null);
+
 const visible = (page: Page, id: string) => async () => (await page.getByTestId(id).count()) > 0;
 
 test('A12: the owner seats a guest at a dirty table (refused) and then at a clean one', async ({ browser }) => {
@@ -62,22 +75,30 @@ test('A12: the owner seats a guest at a dirty table (refused) and then at a clea
   const seatCard = page.locator('[data-testid="role-card"][data-kind="seat"]');
   expect(await until(page, async () => (await seatCard.count()) > 0)).toBe(true);
   await seatCard.first().getByTestId('role-seat-pick').click();
-  await page.getByTestId('plan-table-T7').click();
-  await expect.poll(() => snapshot<string | null>(page, '(s) => s.tables.find((t) => t.id === "T7").guestId'), { timeout: 20_000 }).not.toBe(null);
+  expect(await tapUntil(page, 'T7', tableGuest(page, 'T7'))).toBe(true);
   // the guest eats for a minute and leaves: the table is dirty
-  expect(await until(page, async () => (await page.getByTestId('plan-table-T7').getAttribute('data-state')) === 'dirty', 10, 60)).toBe(true);
+  // (the owner carries the plate herself: Bưng món is one of her cards)
+  const serve = page.locator('[data-testid="role-card"][data-kind="service_step"] [data-testid="role-do"]');
+  expect(
+    await until(
+      page,
+      async () => {
+        if (await serve.count()) await serve.first().click();
+        return (await page.getByTestId('plan-table-T7').getAttribute('data-state')) === 'dirty';
+      },
+      6,
+      120
+    )
+  ).toBe(true);
   // the second party chooses the dirty table: refused with the toast, nothing changes
   expect(await until(page, async () => (await seatCard.count()) > 0, 5, 60)).toBe(true);
   await seatCard.first().getByTestId('role-seat-pick').click();
-  await page.getByTestId('plan-table-T7').click();
-  await expect(page.getByTestId('role-toast')).toContainText('Bàn chưa dọn');
+  expect(await tapUntil(page, 'T7', async () => (await page.getByTestId('role-toast').allInnerTexts()).some((x) => x.includes('Bàn chưa dọn')))).toBe(true);
   expect(await snapshot<string | null>(page, '(s) => s.tables.find((t) => t.id === "T7").guestId')).toBe(null);
-  await page.getByTestId('plan-table-T8').click();
-  await expect.poll(() => snapshot<string | null>(page, '(s) => s.tables.find((t) => t.id === "T8").guestId'), { timeout: 20_000 }).not.toBe(null);
+  expect(await tapUntil(page, 'T8', tableGuest(page, 'T8'))).toBe(true);
   await expect(page.getByTestId('plan-table-T8')).toHaveAttribute('data-state', /taken|checked/);
   // a dirty table with no party chosen is cleared by a tap on it
-  await page.getByTestId('plan-table-T7').click();
-  await expect.poll(() => page.getByTestId('plan-table-T7').getAttribute('data-state'), { timeout: 20_000 }).toBe('free');
+  expect(await tapUntil(page, 'T7', async () => (await page.getByTestId('plan-table-T7').getAttribute('data-state')) === 'free')).toBe(true);
   await ctx.close();
 });
 

@@ -2,7 +2,6 @@
 // No React, no DOM: node-tested in tests/story/guestRoles.test.ts.
 import { dialogueContent, recipesContent } from '../../../content/index.ts';
 import { buildRecipeBook, stepsForDish } from '../../../sim/recipes.ts';
-import { DEFAULT_SIM_INPUTS } from '../../../sim/scenario.ts';
 import { realSeconds } from './roleModel.ts';
 import type { Lang as SimLang, SimSnapshot, SnapshotGuest, SnapshotTable, VehicleState } from '../../../sim/types.ts';
 
@@ -102,7 +101,7 @@ export function lanePosition(snapshot: SimSnapshot, g: Pick<SnapshotGuest, 'vehi
 }
 
 /** True when the lane has no room for the car standing at its entry. */
-export const laneIsFull = (snapshot: SimSnapshot): boolean => snapshot.lane.length >= DEFAULT_SIM_INPUTS.laneCapacity + 1;
+export const laneIsFull = (snapshot: SimSnapshot): boolean => snapshot.laneFull;
 
 // ---------- table plan (owner) ----------
 

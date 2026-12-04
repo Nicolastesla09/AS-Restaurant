@@ -1709,6 +1709,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       localTime: formatGameTime(inputs.startLocalSec, now),
       open,
       lane: lane.order(),
+      laneFull: lane.isFull(),
       cars: lane.cars
         .filter((c) => c.state !== 'despawned' && c.state !== 'approach' && c.state !== 'exit' && c.seq >= 0)
         .map((c) => ({ id: c.id, guestId: c.guestId, state: c.state as Exclude<typeof c.state, 'despawned'> })),
