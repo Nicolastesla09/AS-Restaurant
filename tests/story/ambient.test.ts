@@ -77,3 +77,14 @@ test('the rehearsal default is untouched by the ambient shop', () => {
   assert.deepEqual(DEFAULT_SIM_INPUTS.tables, [2, 2, 4, 4].map((seats) => ({ seats, area: 'patio' })));
   assert.equal(DEFAULT_SIM_INPUTS.channelSplit?.drive_thru, 0.5);
 });
+
+test('ambient patch carries the whole game menu mix and the rehearsal form scales drinks', async () => {
+  const { gameMenuItems } = await import('../../src/content/index.ts');
+  const { menuDishMix } = await import('../../src/sim/menu.ts');
+  const { defaultForm, formToInputs, sanitizeForm } = await import('../../src/rehearsal/form.ts');
+  assert.deepEqual(ambientPatch(0).dishMix, menuDishMix(gameMenuItems));
+  assert.ok(Object.keys(ambientPatch(0).dishMix ?? {}).length > 4);
+  assert.equal(formToInputs({ ...defaultForm(), drinkScale: 0.5 }).drinks.addOnScale, 0.5);
+  assert.equal(sanitizeForm({ ...defaultForm(), drinkScale: 9 }).drinkScale, 2);
+  assert.deepEqual(formToInputs(defaultForm()).dishMix, menuDishMix(gameMenuItems));
+});

@@ -1,6 +1,7 @@
 // Rehearsal report formatting (M7): turns a SimReport into plain Vietnamese (or English, M8) for the screen. Pure, so it is tested
 // without a browser. Every function takes an optional language and defaults to Vietnamese.
-import { staffName } from '../content/index.ts';
+import { gameMenuItems, staffName } from '../content/index.ts';
+import { BANH_MI_PARTS_FOR_REPORT } from './reportParts.ts';
 import type { Channel, LimitingResourceId, PostId, SimReport, StaffId, StationId } from '../sim/types.ts';
 
 export type ReportLang = 'vi' | 'en';
@@ -240,7 +241,49 @@ export function rotationBlock(report: SimReport, lang: ReportLang = 'vi'): Rotat
   return { count: r.count, skipped: r.skipped, deferred: r.deferred, handoff: formatDuration(r.handoffSec, lang), handoffMin: minutes, crispLost: r.crispLostNearRotation, people, summary };
 }
 
+export interface MenuBlock {
+  title: string;
+  rows: { id: string; name: string; count: number }[];
+  drinksText: string;
+  salesText: string;
+  banhMi: { title: string; builtText: string; rightText: string; missedText: string; reactionsText: string } | null;
+}
+
+/** The Thực đơn and Bánh mì blocks of the report (v6 9). Sales use placeholder prices for the new items. */
+export function menuBlock(report: SimReport, lang: ReportLang = 'vi'): MenuBlock {
+  const vi = lang === 'vi';
+  const rows = Object.entries(report.menu.byDish)
+    .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
+    .slice(0, 5)
+    .map(([id, count]) => {
+      const m = gameMenuItems.find((x) => x.id === id);
+      return { id, name: m ? (vi ? m.nameVi : m.nameEn) : id, count };
+    });
+  const usd = (n: number) => `$${n.toFixed(2)}`;
+  const b = report.banhMi;
+  const missed = Object.entries(b.mismatchByPart).sort((x, y) => (y[1] ?? 0) - (x[1] ?? 0))[0];
+  const pct = b.byPlayer > 0 ? Math.round((b.playerPerfect / b.byPlayer) * 100) : null;
+  const partName = (p: string) => BANH_MI_PARTS_FOR_REPORT[p]?.[vi ? 0 : 1] ?? p;
+  return {
+    title: vi ? 'Thực đơn' : 'Menu',
+    rows,
+    drinksText: vi ? `Nước đã bán: ${report.menu.drinks} · bia/rượu: ${report.menu.alcohol} · kiểm tra ID: ${report.menu.idChecks}` : `Drinks sold: ${report.menu.drinks} · beer/wine: ${report.menu.alcohol} · ID checks: ${report.menu.idChecks}`,
+    salesText: vi ? `Doanh thu (giá tạm): ${usd(report.menu.salesUsd)} · trung bình mỗi phiếu ${usd(report.menu.avgTicketUsd)}` : `Sales (placeholder prices): ${usd(report.menu.salesUsd)} · average ticket ${usd(report.menu.avgTicketUsd)}`,
+    banhMi:
+      b.built === 0
+        ? null
+        : {
+            title: vi ? 'Bánh mì theo ý khách' : 'Bánh mì your way',
+            builtText: vi ? `Đã làm ${b.built} ổ (${b.byPlayer} do bạn làm)` : `${b.built} built (${b.byPlayer} by you)`,
+            rightText: pct === null ? (vi ? 'Đúng ý: chưa có ổ nào bạn làm' : 'Right first time: none built by you yet') : vi ? `Đúng ý: ${pct}%` : `Right first time: ${pct}%`,
+            missedText: missed && (missed[1] ?? 0) > 0 ? (vi ? `Hay sai nhất: ${partName(missed[0])}` : `Most missed: ${partName(missed[0])}`) : vi ? 'Không có phần nào hay sai' : 'No part was often missed',
+            reactionsText: vi ? `Khách phản ứng: ${b.reactions.perfect} đúng ý · ${b.reactions.minor} hơi lệch · ${b.reactions.wrong} sai` : `Reactions: ${b.reactions.perfect} spot on · ${b.reactions.minor} a little off · ${b.reactions.wrong} wrong`,
+          },
+  };
+}
+
 export interface ReportView {
+  menu: MenuBlock;
   headline: string;
   perfect: boolean;
   firstLimiting: string;
@@ -261,6 +304,7 @@ export interface ReportView {
 export function formatReport(report: SimReport, lang: ReportLang = 'vi'): ReportView {
   const channelNames = lang === 'vi' ? CHANNEL_NAME : CHANNEL_NAME_EN;
   return {
+    menu: menuBlock(report, lang),
     headline: headline(report, lang),
     perfect: isPerfectRush(report),
     firstLimiting: resourceName(report.firstLimitingResource, lang),

@@ -20,6 +20,7 @@ import {
   DEFAULT_PREP_SHEET_STATE,
   WORKED_EXAMPLE_PREP_STATE,
 } from '../../services/prepCalculator.ts';
+import { dishName } from '../Simulator/activityLog.ts';
 import type { PrepHandoff } from '../../rehearsal/report.ts';
 import type {
   ClosingShiftLogEntry,
@@ -166,7 +167,7 @@ export const PrepAdvisorView: React.FC<PrepAdvisorViewProps> = ({
           <ul className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-1 text-sm text-[#241916]">
             {rehearsalHandoff.dishes.map((d) => (
               <li key={d.dishId} className="flex justify-between gap-2">
-                <span>{MENU_ITEMS.find((m) => m.id === d.dishId)?.nameVi ?? d.dishId}</span>
+                <span>{dishName(d.dishId, 'vi')}</span>
                 <strong className="tabular-nums">{d.count}</strong>
               </li>
             ))}

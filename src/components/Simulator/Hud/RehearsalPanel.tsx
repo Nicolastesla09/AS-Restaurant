@@ -139,6 +139,11 @@ export const RehearsalPanel: React.FC<RehearsalPanelProps> = ({ lang, form, edit
               ))}
             </select>
           </label>
+          <label className="block text-sm font-semibold text-[#241916]" htmlFor="rh-drinks">
+            {tr('Khách gọi thêm nước', 'Guests who add a drink')}
+            <input id="rh-drinks" type="range" min={LIMITS.drinkScale.min} max={LIMITS.drinkScale.max} step={0.1} value={form.drinkScale} disabled={running} onChange={(e) => set('drinkScale', Number(e.target.value))} className="block w-full min-h-[44px]" />
+            <span className="text-[11px] font-normal text-[#5E463E]">{tr(`${Math.round(form.drinkScale * 100)}% so với mặc định`, `${Math.round(form.drinkScale * 100)}% of the default`)}</span>
+          </label>
           <Num id="rh-skill-son" label={tr(`${staffName('son')} nấu bếp`, `${staffName('son')} in the kitchen`)} unit={tr('1 = nhanh như công thức, cao hơn = chậm hơn', '1 = as fast as the recipe, higher = slower')} value={form.skill.sonKitchen} min={LIMITS.sonKitchen.min} max={LIMITS.sonKitchen.max} step={0.05} onChange={(v) => set('skill', { sonKitchen: v })} />
         </div>
       </fieldset>
@@ -175,7 +180,7 @@ export const RehearsalPanel: React.FC<RehearsalPanelProps> = ({ lang, form, edit
               const station = e?.stationSec ?? step.stationSec;
               return (
                 <div key={`${dishId}-${i}`} className="grid grid-cols-[1fr_5.5rem_5.5rem] gap-2 items-end mt-1">
-                  <span className="text-sm text-[#241916] pb-3">{STEP_NAME[step.name] ? tr(STEP_NAME[step.name][0], STEP_NAME[step.name][1]) : step.name}</span>
+                  <span className="text-sm text-[#241916] pb-3">{STEP_NAME[step.name] ? tr(STEP_NAME[step.name][0], STEP_NAME[step.name][1]) : step.label ? tr(step.label.vi, step.label.en) : step.name}</span>
                   <Num id={`rc-${dishId}-${i}-h`} label={tr('Tay', 'Hands')} value={hands} min={0} max={LIMITS.recipeSec.max} onChange={(v) => onEdits(setRecipeValue(recipesContent, edits, dishId, i, 'handsSec', v))} />
                   <Num id={`rc-${dishId}-${i}-s`} label={tr('Bếp', 'Station')} value={station} min={0} max={LIMITS.recipeSec.max} onChange={(v) => onEdits(setRecipeValue(recipesContent, edits, dishId, i, 'stationSec', v))} />
                 </div>

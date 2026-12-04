@@ -1,6 +1,8 @@
 // Mini Phoenix rehearsal form (M7): plain numbers a person types, turned into SimInputs for a separate sim session.
 // Pure: no DOM, no storage. The story session never sees any of this.
 import { staffContent, staffProfilesFromContent } from '../content/index.ts';
+import { gameMenuItems } from '../content/index.ts';
+import { menuDishMix } from '../sim/menu.ts';
 import { DEFAULT_SIM_INPUTS } from '../sim/scenario.ts';
 import type { Channel, RecipesContent, RotationPolicy, SimInputs, StaffId } from '../sim/types.ts';
 
@@ -38,6 +40,8 @@ export interface RehearsalForm {
     /** Son's kitchen hands-time multiplier (Loan Anh's is fixed by staff.json). Lower is faster. */
     sonKitchen: number;
   };
+  /** How many guests add a drink, 1 = the default share (0 to 2). */
+  drinkScale: number;
   seed: number;
   /** Game-seconds per real second while watching. */
   speed: number;
@@ -68,6 +72,7 @@ export const LIMITS = {
   rotationEveryMin: { min: 15, max: 240 },
   queueThreshold: { min: 2, max: 20 },
   sonKitchen: { min: 1, max: 1.6 },
+  drinkScale: { min: 0, max: 2 },
 } as const;
 
 export function defaultForm(): RehearsalForm {
@@ -88,6 +93,7 @@ export function defaultForm(): RehearsalForm {
     portions: DEFAULT_CLAYPOT,
     rotation: { mode: 'interval_or_queue', everyMin: DEFAULT_SIM_INPUTS.rotation.everySec / 60, firstCook: DEFAULT_SIM_INPUTS.rotation.firstCook, queueThreshold: DEFAULT_SIM_INPUTS.rotation.queueThreshold },
     skill: { sonKitchen: staffContent.staff.son.skill.kitchen },
+    drinkScale: DEFAULT_SIM_INPUTS.drinks.addOnScale,
     seed: DEFAULT_SEED,
     speed: 60,
   };
@@ -125,6 +131,7 @@ export function sanitizeForm(f: RehearsalForm): RehearsalForm {
       queueThreshold: whole(f.rotation?.queueThreshold, LIMITS.queueThreshold.min, LIMITS.queueThreshold.max, d.rotation.queueThreshold),
     },
     skill: { sonKitchen: Math.round(clamp(f.skill?.sonKitchen, LIMITS.sonKitchen.min, LIMITS.sonKitchen.max, d.skill.sonKitchen) * 20) / 20 },
+    drinkScale: Math.round(clamp(f.drinkScale, LIMITS.drinkScale.min, LIMITS.drinkScale.max, d.drinkScale) * 10) / 10,
     seed: Math.abs(Math.trunc(Number.isFinite(f.seed) ? f.seed : d.seed)) % 2147483647,
     speed: SPEEDS.includes(f.speed as (typeof SPEEDS)[number]) ? f.speed : d.speed,
   };
@@ -163,6 +170,8 @@ export function formToInputs(form: RehearsalForm): SimInputs {
     laneCapacity: f.laneCapacity,
     arrivalRates: PROFILE.map((p) => ({ fromSec: p.fromMin * 60, toSec: p.toMin * 60, perHour: Math.round(peakPerHour * p.factor * 100) / 100 })),
     channelSplit: split,
+    dishMix: menuDishMix(gameMenuItems),
+    drinks: { ...DEFAULT_SIM_INPUTS.drinks, addOnScale: f.drinkScale },
     quotedWindowSec: f.quotedWindowMin * 60,
     inventory: {
       baguettes: Math.max(1, Math.round(base.baguettes * scale)),

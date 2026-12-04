@@ -1,7 +1,8 @@
 // Ambient story shop: the busier default of the gift scene (src/content/ambient.json) layered over the sim defaults.
 // Pure TypeScript. The rehearsal never uses it: rehearsal inputs come from the form and DEFAULT_SIM_INPUTS.
 import ambientJson from '../content/ambient.json' with { type: 'json' };
-import { staffProfilesFromContent } from '../content/index.ts';
+import { gameMenuItems, staffProfilesFromContent } from '../content/index.ts';
+import { menuDishMix } from '../sim/menu.ts';
 import { DEFAULT_SIM_INPUTS, mergeInputs } from '../sim/scenario.ts';
 import type { Channel, RotationPolicy, SimInputs, SimInputsPatch, TableSpec } from '../sim/types.ts';
 
@@ -44,6 +45,7 @@ export function ambientPatch(nowSec = 0, content: AmbientContent = ambientConten
     rotation: { mode: content.rotation.mode, everySec: content.rotation.everyMin * 60 },
     arrivalRates: content.arrivals.map((a) => ({ fromSec: nowSec + a.fromMin * 60, toSec: nowSec + a.toMin * 60, perHour: a.perHour })),
     channelSplit: { ...content.channelSplit },
+    dishMix: menuDishMix(gameMenuItems),
     tables: content.tables.map((t) => ({ ...t })),
   };
 }

@@ -120,6 +120,31 @@ export const RehearsalReport: React.FC<RehearsalReportProps> = ({ lang, report, 
       <p role="status" className={`mt-1 text-sm font-semibold ${v.perfect ? 'text-[#1F5F2A]' : 'text-[#241916]'}`}>{v.headline}</p>
       <p className="text-[11px] text-[#5E463E]">{tr(`Seed ${seed}. Cùng seed thì khách đến giống hệt nhau.`, `Seed ${seed}. The same seed brings exactly the same guests.`)}</p>
 
+      <div className="mt-3" data-testid="report-menu">
+        <h4 className="text-sm font-bold text-[#241916]">{v.menu.title}</h4>
+        {v.menu.rows.length > 0 && (
+          <ol className="mt-1 text-sm">
+            {v.menu.rows.map((row) => (
+              <li key={row.id} className="flex justify-between gap-3" data-dish={row.id}>
+                <span>{row.name}</span>
+                <span className="font-semibold tabular-nums">{row.count}</span>
+              </li>
+            ))}
+          </ol>
+        )}
+        <p className="text-[11px] text-[#5E463E]">{v.menu.drinksText}</p>
+        <p className="text-[11px] text-[#5E463E]">{v.menu.salesText}</p>
+        {v.menu.banhMi && (
+          <div className="mt-2 rounded-xl bg-[#FFF4DE] px-3 py-2 text-sm" data-testid="report-banhmi">
+            <strong>{v.menu.banhMi.title}</strong>
+            <span className="block">{v.menu.banhMi.builtText}</span>
+            <span className="block">{v.menu.banhMi.rightText}</span>
+            <span className="block">{v.menu.banhMi.missedText}</span>
+            <span className="block">{v.menu.banhMi.reactionsText}</span>
+          </div>
+        )}
+      </div>
+
       <h4 className="mt-3 text-sm font-bold text-[#241916]">{tr('Chỗ nghẽn', 'What held the shop back')}</h4>
       {v.limiting.length === 0 ? (
         <p className="text-sm text-[#5E463E]">{tr('Không có chỗ nào làm khách chờ lâu. Bếp chạy trơn tru.', 'Nothing made guests wait long. The kitchen ran smoothly.')}</p>
