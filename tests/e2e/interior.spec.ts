@@ -1,6 +1,6 @@
 // M12: the inside of the restaurant (Vào trong quán): enter and leave, what is hidden, the draw-call budget, reduced motion.
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { hook, openScene, settle } from './helpers.ts';
+import { fastForward, hook, openScene, settle } from './helpers.ts';
 
 type Stats = { drawCalls: number; view: string; trianglesColour: number; triangles: number };
 const stats = (p: Page) => hook<Stats>(p, 'm.stats()');
@@ -67,6 +67,29 @@ test('draw calls inside are no more than in the overview on every quality tier, 
     if (tier === 'low') expect(inside).toBeLessThanOrEqual(120);
   }
   await ctx.close();
+});
+
+test('M13: after 30 game minutes an indoor table is used and the log has a seating line', async ({ browser }) => {
+  const { ctx, page } = await calmPage(browser);
+  let indoor = false;
+  for (let i = 0; i < 6 && !indoor; i++) {
+    await fastForward(page, 600);
+    await settle(page, 1500);
+    indoor = await hook<boolean>(page, "(m.debug.snapshot?.tables ?? []).some((t) => t.area === 'indoor' && t.guestId !== null)");
+  }
+  expect(indoor, 'a guest sits at an indoor table').toBe(true);
+  expect(await hook<number>(page, '(m.debug.snapshot?.tables ?? []).length')).toBe(11);
+  await expect(page.getByRole('log').first()).toContainText(/ngồi bàn \d+ \(trong quán\)|sat at table \d+ \(indoors\)/, { timeout: 30_000 });
+  await ctx.close();
+});
+
+test('M13: the read-only Thực đơn panel opens from the camera bar and closes with Escape', async ({ page }) => {
+  await openScene(page);
+  await page.getByRole('button', { name: 'Thực đơn' }).first().click();
+  await expect(page.getByTestId('menu-panel')).toBeVisible();
+  await expect(page.getByTestId('menu-panel')).toContainText('$');
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('menu-panel')).toBeHidden();
 });
 
 test('reduced motion: the view is a cut, with no transition frames', async ({ browser }) => {
