@@ -71,6 +71,8 @@ export interface FeedbackLayer {
   setSign(text: string | null, world: WorldPoint | null): void;
   /** Name labels above actors (the staff). An empty list removes them. Without `dots`, labels over the cap are not drawn at all. */
   setLabels(tags: readonly NameTag[], cap?: number, dots?: boolean): void;
+  /** Most bubbles visible at once (4 by default; phone mode 3, Battery saver 2). */
+  setBubbleCap(n: number): void;
   /** Progress rings over stations. An empty list removes them. */
   setRings(rings: readonly RingBadge[]): void;
   update(nowMs: number): void;
@@ -229,6 +231,9 @@ export function createFeedbackLayer(opts: FeedbackLayerOptions): FeedbackLayer {
         root.appendChild(node);
         hintEls.set(h.id, { node, hint: h });
       }
+    },
+    setBubbleCap(n) {
+      queue.max = Math.max(1, Math.floor(n));
     },
     setLabels(tags, cap = 99, dots = true) {
       labelCap = cap;

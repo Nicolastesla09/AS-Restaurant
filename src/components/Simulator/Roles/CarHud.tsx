@@ -15,7 +15,7 @@ interface CarProps extends GuestHudProps {
 const STEP_LABEL = { in: 'in', speaker: 'speaker', window: 'window', out: 'out' } as const;
 
 /** The drive-thru guest's bottom sheet: lane strip, Lái tới at each gate, the lane-full card, the menu board, payment and Lái đi. */
-export const CarHud: React.FC<CarProps> = ({ lang, fs, snapshot, guest, speed, assistSec, onSpeed, onAssist, onAct, laneBlocked }) => {
+export const CarHud: React.FC<CarProps> = ({ lang, fs, layout, snapshot, guest, speed, assistSec, onSpeed, onAssist, onAct, laneBlocked }) => {
   const t = ROLE_TEXT[lang];
   const [dish, setDish] = useState<string | null>(null);
   const step = carStep(guest.carState);
@@ -47,7 +47,7 @@ export const CarHud: React.FC<CarProps> = ({ lang, fs, snapshot, guest, speed, a
               : t.atWindow
             : '';
   return (
-    <SheetShell lang={lang} fs={fs} title={t.carSheet} role="guest_car" speed={speed} assistSec={assistSec} onSpeed={onSpeed} onAssist={onAssist}>
+    <SheetShell lang={lang} fs={fs} layout={layout} title={t.carSheet} role="guest_car" speed={speed} assistSec={assistSec} onSpeed={onSpeed} onAssist={onAssist}>
       <ol aria-label={t.checklist} className="px-3 pt-2 flex flex-wrap gap-x-1 gap-y-1" data-testid="car-strip">
         {CAR_STEPS.map((s, i) => {
           const at = CAR_STEPS.indexOf(step);

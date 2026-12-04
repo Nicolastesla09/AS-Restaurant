@@ -15,9 +15,11 @@ export interface Prefs {
   /** 0 to 1. */
   volume: number;
   quality: QualityPref;
+  /** Phone mode (v6 11.2): null = not asked yet on this device. */
+  phoneMode: 'on' | 'off' | null;
 }
 
-export const DEFAULT_PREFS: Prefs = { nameMode: 'all', assistSec: 90, soundOn: true, volume: 0.6, quality: 'auto' };
+export const DEFAULT_PREFS: Prefs = { nameMode: 'all', assistSec: 90, soundOn: true, volume: 0.6, quality: 'auto', phoneMode: null };
 export const PREFS_KEY = 'mini_phoenix_prefs_v1';
 
 export function sanitizePrefs(raw: unknown): Prefs {
@@ -35,6 +37,7 @@ export function sanitizePrefs(raw: unknown): Prefs {
     soundOn: typeof o.soundOn === 'boolean' ? o.soundOn : DEFAULT_PREFS.soundOn,
     volume,
     quality,
+    phoneMode: o.phoneMode === 'on' || o.phoneMode === 'off' ? o.phoneMode : null,
   };
 }
 

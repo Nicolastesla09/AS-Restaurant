@@ -2,6 +2,7 @@
 // Pitch 50 degrees, yaw 0, zoom 0.7x-2.5x, pan clamped to the scene bounds, presets framed from marker bounds.
 // No scene coordinates live here: presets are computed from spots.json / paths.json (exported from Blender markers).
 // Three space: +Y up, north is -Z, east is +X. Screen up (v) = y*cos(pitch) + (-z)*sin(pitch), screen right (u) = x.
+import { rotationOf, toLocalDelta, type Rotation } from '../components/Simulator/phone/rotate.ts';
 import { OrthographicCamera, Vector3 } from 'three';
 import type { PathData, PathsFile, SpotsFile } from './loaders.ts';
 
@@ -324,7 +325,7 @@ export function createCameraRig(spots: SpotsFile, paths: PathsFile, sceneBounds:
 /** What the pointer, wheel and keyboard drive: the overview rig, or the orbit and dolly of the interior view. */
 export type ControlTarget = Pick<CameraRig, 'panByPixels' | 'panByView' | 'zoomBy' | 'setPreset'>;
 
-export function attachControls(el: HTMLElement, rig: ControlTarget): () => void {
+export function attachControls(el: HTMLElement, rig: ControlTarget, rotation: () => Rotation = () => rotationOf(el)): () => void {
   const pointers = new Map<number, { x: number; y: number }>();
   let pinchDist = 0;
   const down = (e: PointerEvent) => {
@@ -341,7 +342,8 @@ export function attachControls(el: HTMLElement, rig: ControlTarget): () => void 
     const nx = e.clientX;
     const ny = e.clientY;
     if (pointers.size === 1) {
-      rig.panByPixels(nx - p.x, ny - p.y);
+      const d = toLocalDelta(nx - p.x, ny - p.y, rotation()); // canvas axes, also in the CSS-rotated phone layout
+      rig.panByPixels(d.x, d.y);
     } else if (pointers.size === 2) {
       pointers.set(e.pointerId, { x: nx, y: ny });
       const [a, b] = [...pointers.values()];

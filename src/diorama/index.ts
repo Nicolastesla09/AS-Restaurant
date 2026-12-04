@@ -2,6 +2,7 @@
 // dollhouse camera. Positions come from glTF marker nodes / paths.json / spots.json, never from constants in this file.
 // The story session (ambient shop) and a rehearsal session are two separate sim workers; only the active one is advanced
 // and drawn, and the other is left untouched (spec/tasks/M7.md step 2 and 6).
+import { localSize, rotationOf, toLocal } from '../components/Simulator/phone/rotate.ts';
 import {
   Box3,
   type Camera,
@@ -152,6 +153,8 @@ export interface MiniPhoenix {
   requestCommandLog(): Promise<CommandLogEntry[]>;
   /** Name and role labels above everyone, only the staff, or nobody (the played character always keeps one). */
   setNameMode(mode: NameMode): void;
+  /** Phone mode (v6 11.4): at most 6 full labels (Saver 4) and 3 bubbles (Saver 2). */
+  setPhoneCaps(on: boolean): void;
   /** Progress rings over the burners (the cook role). Unit 0 or 1; an empty list removes them. */
   setBurnerRings(rings: ReadonlyArray<{ unit: number; state: 'free' | 'cooking' | 'ready'; pct: number | null; text: string }>): void;
   /** Burner unit a ticket's pot sits on, or undefined. */
@@ -429,6 +432,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
   };
 
   let nameMode: NameMode = 'all';
+  let phoneCaps = false;
   let lastSnapshot: SimSnapshot | null = null;
   let labelSig = '';
   const SOON_CHIP = { vi: 'Sắp đổi ca', en: 'Swap soon' } as const;
@@ -445,7 +449,8 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       guest: l.guest,
     }));
     const q = quality.settings;
-    const cap = q.maxLabels;
+    const cap = phoneCaps ? Math.min(q.maxLabels, 6) : q.maxLabels;
+    feedback.setBubbleCap(phoneCaps ? (q.tier === 'saver' ? 2 : 3) : 4);
     // without dots (Battery saver) only the best `cap` labels exist at all: the staff, the played and the focused character
     const shown = q.labelDots ? list : list.slice(0, cap);
     const sig = JSON.stringify([shown, cap, q.labelDots]);
@@ -647,8 +652,10 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     if (!start || start.id !== e.pointerId || !fx) return;
     if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > TAP_SLOP_PX || performance.now() - start.t > 600) return;
     const rect = canvas.getBoundingClientRect();
-    const px = e.clientX - rect.left;
-    const py = e.clientY - rect.top;
+    const local = toLocal(e.clientX, e.clientY, rect, rotationOf(canvas)); // canvas-local px, also in the CSS-rotated phone layout
+    const px = local.x;
+    const py = local.y;
+    const rw = localSize(rect, rotationOf(canvas));
     picker ??= createPicker(fx.pickTargets());
     const cam = activeCam();
     // inside, only the ticket and the pot answer a tap (the sign, mailbox and door are outside; the indoor menu board answers too)
@@ -661,7 +668,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       const at = actors?.locate(a.id);
       return !!at && at.x >= roomBox.min.x && at.x <= roomBox.max.x && at.z >= roomBox.min.z && at.z <= roomBox.max.z;
     });
-    const direct = cam && rect.width > 0 ? picker.pick((px / rect.width) * 2 - 1, -(py / rect.height) * 2 + 1, cam, visibleActors) : null;
+    const direct = cam && rw.width > 0 ? picker.pick((px / rw.width) * 2 - 1, -(py / rw.height) * 2 + 1, cam, visibleActors) : null;
     if (direct?.kind === 'actor') {
       options.onActorTap?.(direct.id);
       return;
@@ -1037,6 +1044,12 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     requestCommandLog() {
       const b = bridgeOf();
       return b ? b.requestCommandLog() : Promise.reject(new Error('no session'));
+    },
+    setPhoneCaps(on) {
+      phoneCaps = on;
+      labelSig = '';
+      applyNameTags();
+      requestRender();
     },
     setNameMode(mode) {
       nameMode = mode;

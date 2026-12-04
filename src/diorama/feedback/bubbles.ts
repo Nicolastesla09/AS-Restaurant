@@ -67,6 +67,8 @@ export function pickLine(lines: readonly DialogueLine[], trigger: string, lang: 
 /** Keeps the bubble list: add, expire, and fade the oldest when more than MAX_BUBBLES would be visible. */
 export class BubbleQueue {
   private list: ActiveBubble[] = [];
+  /** Bubbles visible at once (phone mode lowers it to 3, Battery saver 2). */
+  max = MAX_BUBBLES;
 
   /** Adds a bubble; returns the ids of bubbles that started fading because of it. */
   add(spec: BubbleSpec, nowMs: number): string[] {
@@ -80,7 +82,7 @@ export class BubbleQueue {
     }
     this.list.push({ spec, bornMs: nowMs, fadingAtMs: null, ttlMs: bubbleTtlMs(spec.text) });
     const visible = this.list.filter((b) => b.fadingAtMs === null);
-    for (let i = 0; i < visible.length - MAX_BUBBLES; i++) {
+    for (let i = 0; i < visible.length - this.max; i++) {
       visible[i].fadingAtMs = nowMs;
       faded.push(visible[i].spec.id);
     }

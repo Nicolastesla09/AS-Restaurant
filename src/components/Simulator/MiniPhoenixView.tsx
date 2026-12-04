@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Camera, DoorOpen, Dumbbell, Flame, MoreHorizontal, ScrollText, Settings, UserRound, UtensilsCrossed } from 'lucide-react';
+import { DoorOpen, Flame, Settings } from 'lucide-react';
 import { dialogueContent, recipesContent, rolesContent, staffContent } from '../../content/index.ts';
 import { staffLabels } from '../../diorama/labels.ts';
 import { createMiniPhoenix, type HotspotId, type MiniPhoenix, type PresetName, type SceneStatus, type SessionKind, type SessionSpec } from '../../diorama/index.ts';
@@ -35,6 +35,7 @@ import { addSecondsToClock } from './Hud/clockText.ts';
 import { CreditsPanel } from './Hud/CreditsPanel.tsx';
 import { MenuPanel } from './Hud/MenuPanel.tsx';
 import { FullscreenButton } from './Hud/FullscreenButton.tsx';
+import { FullscreenBottomBar, FullscreenTopBar } from './Hud/FullscreenBars.tsx';
 import { JournalPanel } from './Hud/JournalPanel.tsx';
 import { loadPrefs, savePrefs, type Prefs, type QualityPref } from './Hud/prefs.ts';
 import { RehearsalPanel } from './Hud/RehearsalPanel.tsx';
@@ -1086,31 +1087,18 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
         {fs && (
           <>
             {/* top bar: exit, clock, open chip, served, speed, language */}
-            <div data-testid="fs-topbar" className="absolute top-0 inset-x-0 z-30 h-12 px-2 flex items-center gap-1.5 bg-[#241916]/85 text-[#FFF4DE] text-sm">
-              {fsButton(true)}
-              <span aria-label={`${t.clock}: ${snapshot?.localTime ?? '--:--'}`} className="font-bold tabular-nums">
-                {snapshot?.localTime ?? '--:--'}
-              </span>
-              <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${shopOpen ? 'bg-[#2E6B3F] text-white' : 'bg-[#5E463E] text-white'}`}>{shopOpen ? t.openChip : t.closedChip}</span>
-              <span aria-label={`${t.served}: ${snapshot?.counts.served ?? 0}`} title={t.served} className="inline-flex items-center gap-1 tabular-nums">
-                <UtensilsCrossed className="w-4 h-4" aria-hidden="true" />
-                {snapshot?.counts.served ?? 0}
-              </span>
-              <span className="flex-1" />
-              {unlocked && !playing && (
-                <select aria-label={t.speed} value={speed} onChange={(e) => changeSpeed(Number(e.target.value))} className="min-h-[44px] rounded-lg border border-[#5E463E]/20 bg-white px-1 text-[#241916]">
-                  <option value={0}>{t.pause}</option>
-                  {[...new Set([15, 30, 60, 120, 300, speed])].filter((v) => v > 0).sort((a, b) => a - b).map((v) => (
-                    <option key={v} value={v}>
-                      ×{v}
-                    </option>
-                  ))}
-                </select>
-              )}
-              <button type="button" onClick={toggleLang} aria-label={t.toggleLangLabel} className="min-h-[44px] min-w-[44px] rounded-full border border-[#FFF4DE]/40 text-xs font-bold">
-                {lang === 'vi' ? 'EN' : 'VI'}
-              </button>
-            </div>
+            <FullscreenTopBar
+              t={t}
+              lang={lang}
+              fsButton={fsButton(true)}
+              localTime={snapshot?.localTime}
+              shopOpen={shopOpen}
+              served={snapshot?.counts.served ?? 0}
+              showSpeed={unlocked && !playing}
+              speed={speed}
+              onSpeed={changeSpeed}
+              onToggleLang={toggleLang}
+            />
 
             {unlocked && !playing && tickets.length > 0 && (
               <div className="absolute top-12 inset-x-0 z-20 bg-[#FFFDF9]/85 pb-1" data-testid="fs-rail">
@@ -1182,30 +1170,21 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
 
             {/* bottom bar: camera menu, rehearsal, role, log drawer, more (the role sheet takes its place while playing) */}
             {!playing && (
-            <div data-testid="fs-bottombar" className="absolute bottom-0 inset-x-0 z-40 h-14 px-2 flex items-center justify-center gap-1.5 bg-[#241916]/85">
-              <button type="button" onClick={() => { setCameraOpen((o) => !o); setMoreOpen(false); setLogOpen(false); }} aria-expanded={cameraOpen} aria-haspopup="true" className={`${BTN_PLAIN} flex-1 max-w-[180px] justify-center !px-1 !gap-1 !text-[13px] whitespace-nowrap`}>
-                <Camera className="w-4 h-4" aria-hidden="true" />
-                {t.cameraMenu}
-              </button>
-              <button type="button" disabled={!ready || !unlocked} onClick={() => setRehearsalOpen((o) => !o)} aria-expanded={rehearsalOpen} aria-controls="rehearsal-region" className={`${BTN_PLAIN} flex-1 max-w-[180px] justify-center !px-1 !gap-1 !text-[13px] whitespace-nowrap`}>
-                <Dumbbell className="w-4 h-4" aria-hidden="true" />
-                {t.rehearse}
-              </button>
-              {roleButton && (
-                <button type="button" disabled={!ready} onClick={() => { roleButton.onToggle(); setCameraOpen(false); setMoreOpen(false); setLogOpen(false); }} aria-expanded={roleButton.open} aria-controls="role-region" data-testid="fs-open-role-panel" className={`${BTN_PLAIN} flex-1 max-w-[180px] justify-center !px-1 !gap-1 !text-[13px] whitespace-nowrap`}>
-                  <UserRound className="w-4 h-4" aria-hidden="true" />
-                  {roleButton.label}
-                </button>
-              )}
-              <button type="button" onClick={() => { setLogOpen((o) => !o); setCameraOpen(false); setMoreOpen(false); }} aria-expanded={logOpen} aria-controls="log-drawer" className={`${BTN_PLAIN} flex-1 max-w-[180px] justify-center !px-1 !gap-1 !text-[13px] whitespace-nowrap`}>
-                <ScrollText className="w-4 h-4" aria-hidden="true" />
-                {t.logToggle}
-              </button>
-              <button type="button" onClick={() => { setMoreOpen((o) => !o); setCameraOpen(false); setLogOpen(false); }} aria-expanded={moreOpen} aria-controls="more-sheet" className={`${BTN_PLAIN} flex-1 max-w-[180px] justify-center !px-1 !gap-1 !text-[13px] whitespace-nowrap`}>
-                <MoreHorizontal className="w-4 h-4" aria-hidden="true" />
-                {t.moreMenu}
-              </button>
-            </div>
+            <FullscreenBottomBar
+              t={t}
+              ready={ready}
+              unlocked={unlocked}
+              cameraOpen={cameraOpen}
+              rehearsalOpen={rehearsalOpen}
+              logOpen={logOpen}
+              moreOpen={moreOpen}
+              roleButton={roleButton}
+              onCamera={() => { setCameraOpen((o) => !o); setMoreOpen(false); setLogOpen(false); }}
+              onRehearsal={() => setRehearsalOpen((o) => !o)}
+              onCloseOthers={() => { setCameraOpen(false); setMoreOpen(false); setLogOpen(false); }}
+              onLog={() => { setLogOpen((o) => !o); setCameraOpen(false); setMoreOpen(false); }}
+              onMore={() => { setMoreOpen((o) => !o); setCameraOpen(false); setLogOpen(false); }}
+            />
             )}
           </>
         )}

@@ -56,6 +56,7 @@ export const RoleTopBar: React.FC<TopBarProps> = ({ lang, label, fs, toast, onEx
 interface SheetProps {
   lang: Lang;
   fs: boolean;
+  layout?: HudLayout;
   snapshot: SimSnapshot;
   role: RoleId;
   label: string;
@@ -84,9 +85,13 @@ const realLeft = (gameSec: number, speed: number) => realSeconds(gameSec, speed)
 
 const cardKey = (n: number) => (n < 9 ? n + 1 : null);
 
+/** Where a role HUD is drawn: the v5 bottom sheet / inline block, or the phone drawer (v6 11.4; the drawer chrome lives in Hud/PhoneHud.tsx). */
+export type HudLayout = 'desktop' | 'phone';
+
 interface ShellProps {
   lang: Lang;
   fs: boolean;
+  layout?: HudLayout;
   title: string;
   role: RoleId;
   speed: number;
@@ -99,14 +104,14 @@ interface ShellProps {
 }
 
 /** The frame every role HUD shares: title, speed buttons, the assist delay and the scrolling content (bottom sheet in full screen). */
-export const SheetShell: React.FC<ShellProps> = ({ lang, fs, title, role, speed, assistSec, onSpeed, onAssist, extra, children }) => {
+export const SheetShell: React.FC<ShellProps> = ({ lang, fs, layout = 'desktop', title, role, speed, assistSec, onSpeed, onAssist, extra, children }) => {
   const t = ROLE_TEXT[lang];
   return (
     <section
       aria-label={title}
       data-testid="role-sheet"
       data-role={role}
-      className={fs ? 'absolute inset-x-0 bottom-0 z-40 max-h-[45%] overflow-auto rounded-t-2xl border-t-2 border-[#2B2440]/30 bg-[#FFFDF9] pb-[max(0.5rem,env(safe-area-inset-bottom))]' : 'border-t border-[#5E463E]/15 bg-[#FFFDF9]'}
+      className={layout === 'phone' ? 'pb-2' : fs ? 'absolute inset-x-0 bottom-0 z-40 max-h-[45%] overflow-auto rounded-t-2xl border-t-2 border-[#2B2440]/30 bg-[#FFFDF9] pb-[max(0.5rem,env(safe-area-inset-bottom))]' : 'border-t border-[#5E463E]/15 bg-[#FFFDF9]'}
     >
       <div className="px-3 pt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
         <h3 className="font-display text-base font-bold text-[#241916] mr-auto">{title}</h3>
@@ -135,7 +140,7 @@ export const SheetShell: React.FC<ShellProps> = ({ lang, fs, title, role, speed,
 };
 
 /** Bottom sheet of the staff role HUDs: the cards (cook, cashier and owner share it). */
-export const RoleSheet: React.FC<SheetProps> = ({ lang, fs, snapshot, role, label, cards, speed, assistSec, reducedMotion, rejected, onSpeed, onAssist, onAct, onSwap, belowHeader, seatFor, onSeatFor }) => {
+export const RoleSheet: React.FC<SheetProps> = ({ lang, fs, layout, snapshot, role, label, cards, speed, assistSec, reducedMotion, rejected, onSpeed, onAssist, onAct, onSwap, belowHeader, seatFor, onSeatFor }) => {
   const t = ROLE_TEXT[lang];
   const [chosenTab, setTab] = useState<'order' | 'handoff'>('order');
   const isCashier = role === 'cashier';
@@ -151,7 +156,7 @@ export const RoleSheet: React.FC<SheetProps> = ({ lang, fs, snapshot, role, labe
     </button>
   ) : null;
   return (
-    <SheetShell lang={lang} fs={fs} title={title} role={role} speed={speed} assistSec={assistSec} onSpeed={onSpeed} onAssist={onAssist} extra={swap}>
+    <SheetShell lang={lang} fs={fs} layout={layout} title={title} role={role} speed={speed} assistSec={assistSec} onSpeed={onSpeed} onAssist={onAssist} extra={swap}>
       {belowHeader}
       {isCashier && (
         <div role="tablist" aria-label={title} className="px-3 pt-2 flex gap-2">

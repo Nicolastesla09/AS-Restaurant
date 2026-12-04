@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { rolesContent } from '../../src/content/index.ts';
 import { REJECT_REASONS, ROLE_UI_KEYS } from '../../src/sim/content.ts';
-import { cardsFor, describeRoleEvent, guestStatus, labelFor, newCardsSummary, panelEntries, rejectText, roleOf, stepLabel } from '../../src/components/Simulator/Roles/roleModel.ts';
+import { cardsFor, dockActions, describeRoleEvent, guestStatus, labelFor, newCardsSummary, panelEntries, rejectText, roleOf, stepLabel } from '../../src/components/Simulator/Roles/roleModel.ts';
 import { createSim } from '../../src/sim/engine.ts';
 import type { SimSnapshot } from '../../src/sim/types.ts';
 import { actionFor, content, SEED, scripted } from '../sim/helpers.ts';
@@ -110,5 +110,32 @@ test('log lines for role play exist in both languages and never show raw ids as 
     assert.ok(rej && rej.includes(rejectText('station_busy', lang)));
     const assist = describeRoleEvent({ t: 3, type: 'auto_assist', target: { kind: 'staff', id: 'anh' }, task: 'grill', ticketId: 'T002', guestId: null, tableId: null }, lang, ctx);
     assert.ok(assist && assist.includes('T002'));
+  }
+});
+
+test('dockActions: at most three, urgent first, labels in both languages, cook steps carry their action', () => {
+  const sim = run(200, 'anh');
+  const cards = cardsFor(sim.snapshot(), 'vi', { dishOfGuest: dishOf });
+  const dock = dockActions(cards, 'cook');
+  assert.ok(dock.length > 0 && dock.length <= 3);
+  assert.ok(dock.every((d) => d.action?.kind === 'cook_step' && d.short.vi.length > 0 && d.short.en.length > 0));
+  const urgent = dock.findIndex((d) => d.urgent);
+  if (urgent >= 0) assert.ok(dock.slice(0, urgent).every((d) => d.urgent), 'urgent actions lead');
+  const fake = (id: string, urgentLeftSec: number | null) => ({ ...cards[0], id, urgentLeftSec });
+  const mixed = dockActions([fake('a', null), fake('b', 12), fake('c', null), fake('d', null)], 'cook');
+  assert.deepEqual(mixed.map((d) => d.id), ['b', 'a', 'c']);
+  assert.equal(mixed[0].short.vi, 'Nhấc nắp!');
+  assert.deepEqual(dockActions([], 'owner'), []);
+});
+
+test('dockActions for the cashier: greet and order open the drawer, hand-off is one tap', () => {
+  const sim = run(90, 'son');
+  const cards = cardsFor(sim.snapshot(), 'vi', { dishOfGuest: dishOf });
+  const dock = dockActions(cards, 'cashier');
+  assert.ok(dock.length > 0 && dock.length <= 3);
+  for (const d of dock) {
+    const c = cards.find((x) => x.id === d.id)!;
+    assert.equal(d.action, c.action);
+    if (c.needs === 'greet' || c.needs === 'menu') assert.equal(d.action, null);
   }
 });

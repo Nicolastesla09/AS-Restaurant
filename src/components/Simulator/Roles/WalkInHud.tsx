@@ -5,12 +5,14 @@ import { BTN_PLAIN, BTN_PRIMARY } from '../Hud/styles.ts';
 import type { Lang } from '../Hud/text.ts';
 import { assistLeft, complimentChoices, queuePosition, ticketProgress, walkChecklist, type WalkStep } from './guestModel.ts';
 import { MenuPicker } from './MenuPicker.tsx';
-import { SheetShell } from './RoleHud.tsx';
+import { SheetShell, type HudLayout } from './RoleHud.tsx';
 import { fmt, ROLE_TEXT } from './roleText.ts';
 
 export interface GuestHudProps {
   lang: Lang;
   fs: boolean;
+  /** 'phone': drawn inside the phone drawer (default 'desktop'). */
+  layout?: HudLayout;
   snapshot: SimSnapshot;
   guest: SnapshotGuest;
   speed: number;
@@ -30,7 +32,7 @@ const STEP_KEY: Record<WalkStep, 'stepEnter' | 'stepQueue' | 'stepOrder' | 'step
 };
 
 /** The walk-in guest's bottom sheet: the 6-step strip, the menu at the counter, ticket progress, seat, eating, compliment and leave. */
-export const WalkInHud: React.FC<GuestHudProps> = ({ lang, fs, snapshot, guest, speed, assistSec, onSpeed, onAssist, onAct }) => {
+export const WalkInHud: React.FC<GuestHudProps> = ({ lang, fs, layout, snapshot, guest, speed, assistSec, onSpeed, onAssist, onAct }) => {
   const t = ROLE_TEXT[lang];
   const [dish, setDish] = useState<string | null>(null);
   const [dineIn, setDineIn] = useState(true);
@@ -48,7 +50,7 @@ export const WalkInHud: React.FC<GuestHudProps> = ({ lang, fs, snapshot, guest, 
   const eaten = guest.eaten ?? 0;
   const canLeave = guest.phase === 'eating' && eaten >= 0.5;
   return (
-    <SheetShell lang={lang} fs={fs} title={t.walkSheet} role="guest_walk" speed={speed} assistSec={assistSec} onSpeed={onSpeed} onAssist={onAssist}>
+    <SheetShell lang={lang} fs={fs} layout={layout} title={t.walkSheet} role="guest_walk" speed={speed} assistSec={assistSec} onSpeed={onSpeed} onAssist={onAssist}>
       <ol aria-label={t.checklist} className="px-3 pt-2 flex flex-wrap gap-x-1 gap-y-1" data-testid="guest-checklist">
         {check.steps.map((s, i) => (
           <li

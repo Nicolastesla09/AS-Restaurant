@@ -316,3 +316,72 @@ export function describeRoleEvent(e: SimEvent, lang: L, ctx: LogContext): string
 
 /** Game speeds the role HUD offers: 4 / 8 / 15 / pause (the default while playing is 8). */
 export const ROLE_SPEEDS = [4, 8, 15, 0] as const;
+
+// ---------- phone dock (v6 11.5) ----------
+
+export type DockIcon = 'flame' | 'hand' | 'order' | 'seat' | 'serve' | 'ask' | 'clean' | 'step';
+
+export interface DockAction {
+  id: string;
+  icon: DockIcon;
+  /** One short word per language for the 56 px dock row. */
+  short: { vi: string; en: string };
+  /** Sent as it is; null when the card needs input (greeting language, the order, a table) and the dock opens the drawer. */
+  action: PlayerAction | null;
+  urgent: boolean;
+}
+
+export const DOCK_MAX = 3;
+
+const firstWord = (s: string): string => s.trim().split(/\s+/)[0] ?? s;
+
+/**
+ * The (at most three) primary actions for the phone dock: urgent first, then the order `cardsFor` already gives (continuations,
+ * then oldest). Cards keep their sort order, so this only picks and labels.
+ */
+export function dockActions(cards: readonly RoleCard[], role: RoleId | null): DockAction[] {
+  const out: DockAction[] = [];
+  const urgent = [...cards.filter((c) => c.urgentLeftSec !== null), ...cards.filter((c) => c.urgentLeftSec === null)];
+  for (const c of urgent) {
+    if (out.length >= DOCK_MAX) break;
+    const isUrgent = c.urgentLeftSec !== null;
+    let icon: DockIcon = 'step';
+    let short = { vi: firstWord(c.title), en: firstWord(c.title) };
+    switch (c.kind) {
+      case 'cook_step':
+        icon = isUrgent ? 'flame' : 'step';
+        if (isUrgent) short = { vi: 'Nhấc nắp!', en: 'Lift lid!' };
+        break;
+      case 'service_step':
+        icon = 'serve';
+        short = { vi: c.tab === 'handoff' ? 'Giao' : firstWord(c.title), en: c.tab === 'handoff' ? 'Hand off' : firstWord(c.title) };
+        break;
+      case 'greet':
+        icon = 'hand';
+        short = { vi: 'Chào', en: 'Greet' };
+        break;
+      case 'take_order':
+        icon = 'order';
+        short = { vi: c.needs === 'greet' ? 'Chào' : 'Gọi món', en: c.needs === 'greet' ? 'Greet' : 'Order' };
+        break;
+      case 'seat':
+        icon = 'seat';
+        short = { vi: 'Xếp bàn', en: 'Seat' };
+        break;
+      case 'check_table':
+        icon = 'ask';
+        short = { vi: 'Hỏi thăm', en: 'Check' };
+        break;
+      case 'bus':
+        icon = 'clean';
+        short = { vi: 'Dọn', en: 'Clear' };
+        break;
+      default:
+        break;
+    }
+    // a cook never gets floor or cashier prompts on the dock
+    if (role === 'cook' && c.kind !== 'cook_step' && c.kind !== 'service_step') continue;
+    out.push({ id: c.id, icon, short, action: c.action, urgent: isUrgent });
+  }
+  return out;
+}
