@@ -38,3 +38,4 @@ __pycache__/
 # Playwright output
 test-results/
 playwright-report/
+tools/perf/results/
