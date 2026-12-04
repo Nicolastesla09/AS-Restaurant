@@ -148,6 +148,8 @@ test('A11: the cashier picks a wrong dish, the guest corrects, then the right di
       await page.locator('[data-dish="bm-bbq-pork"]').first().click();
       await page.getByTestId('role-pay-cash').first().click();
       await expect(page.getByTestId('role-toast')).toContainText('Khách không gọi món đó');
+      await fastForward(page, 10);
+      await settle(page, 500);
       await page.locator('[data-dish="fav-goi-cuon"]').first().click();
       await page.getByTestId('role-pay-cash').first().click();
       await expect(page.getByText(/Bạn nhận đơn/).first()).toBeAttached();
