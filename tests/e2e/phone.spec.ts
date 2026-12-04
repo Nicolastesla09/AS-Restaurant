@@ -101,7 +101,7 @@ test('the chooser never appears on a desktop viewport; Giả lập điện tho�
   await expect(page.getByTestId('phone-chooser')).toHaveCount(0);
   await expect(page.getByTestId('phone-toggle')).toHaveCount(0);
   await page.getByTestId('open-settings').click();
-  await page.getByLabel('Giả lập điện thoại').check();
+  await page.getByLabel('Giả lập điện thoại').click();
   await expect(root(page)).toHaveAttribute('data-phone', /landscape|portrait|rotated/);
   await page.getByTestId('phone-menu-button').click();
   await page.getByTestId('phone-exit').click();

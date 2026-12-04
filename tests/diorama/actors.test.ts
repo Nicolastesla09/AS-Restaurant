@@ -283,6 +283,7 @@ test('visual RNG: deterministic, forks are independent, and drawing from it neve
 
 // ------------------------------------------------------------------------------------------------ palette swaps
 
+import { fitHat, ONE_SHOT } from '../../src/diorama/actors/character.ts';
 import { applyRemap, buildRemap, faceRect, faceUv, lookChannels, swatchCell, type CharacterLook, type CharLayout } from '../../src/diorama/actors/palette.ts';
 
 const layout = JSON.parse(readFileSync('public/models/chars_layout.json', 'utf8')) as CharLayout;
@@ -324,6 +325,28 @@ test('palette: swatch cells, channel remap, face rectangles', () => {
 test('guest looks cover every archetype in guests.json with at least one variant', async () => {
   const guests = JSON.parse(readFileSync('src/content/guests.json', 'utf8')) as { archetypes: { id: string }[] };
   for (const a of guests.archetypes) assert.ok((looks.archetypes[a.id]?.length ?? 0) >= 1, `look for ${a.id}`);
+});
+
+test('Son keeps short curly hair (v6 9): curly_short exists in the kit, hats are fitted on the curls, fitHat is identity without a fit', () => {
+  const son = looks.heroes.son as CharacterLook & { hatFit?: { scale: number; lift: number } };
+  assert.equal(son.hair.style, 'curly_short');
+  assert.ok((layout as unknown as { hairStyles?: string[] }).hairStyles?.includes('curly_short') ?? JSON.stringify(layout).includes('"curly_short"'));
+  assert.ok(son.hatFit && son.hatFit.scale >= 1 && son.hatFit.scale <= 1.2 && son.hatFit.lift >= 0 && son.hatFit.lift <= 0.05);
+  const id = { pos: [0, 1, 0] as [number, number, number], quat: [0, 0, 0, 1] as [number, number, number, number], scale: 1.5 };
+  assert.deepEqual(fitHat(id, { x: 0, y: 1.1, z: 0 }, undefined), id);
+  const fitted = fitHat(id, { x: 0, y: 1.1, z: 0 }, { scale: 1.1, lift: 0.02 });
+  assert.ok(Math.abs(fitted.scale - 1.65) < 1e-9);
+  // scaling about the hat base keeps the base centre where it was (up to the lift)
+  assert.ok(Math.abs(fitted.pos[1] - (1 + 1.5 * 1.1 * (1 - 1.1) + 0.02)) < 1e-9);
+  for (const nm of ['bottle', 'can', 'glass_wine', 'glass_beer', 'juice_cup', 'id_card', 'banhmi_wrapped', 'soup_bowl', 'ladle', 'basket']) assert.ok(JSON.stringify(layout).includes(`"${nm}"`), `prop ${nm} in the kit`);
+});
+
+test('v6.1: the home markers load, the closing clips are one-shots, and there is no side_hug', () => {
+  assert.ok(JSON.stringify(spots).includes('SPOT_home'));
+  assert.ok(JSON.stringify(paths).includes('PATH_walk_home'));
+  for (const c of ['hug', 'cheek_kiss', 'pat_shoulder', 'cheers_cup', 'show_id']) assert.ok(ONE_SHOT.has(c), c);
+  assert.equal(ONE_SHOT.has('side_hug'), false);
+  assert.equal(readFileSync('tools/blender/anims.py', 'utf8').includes("clip('side_hug'"), false);
 });
 
 // ------------------------------------------------------------------------------------------------ navigation

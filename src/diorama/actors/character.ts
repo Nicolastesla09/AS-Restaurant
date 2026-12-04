@@ -10,6 +10,8 @@ import {
   LinearFilter,
   LoopOnce,
   LoopRepeat,
+  Quaternion,
+  Vector3,
   Matrix4,
   Mesh,
   MeshToonMaterial,
@@ -50,10 +52,14 @@ export const CLIP_PROPS: Record<string, Array<[string, 'R' | 'L']>> = {
   check_phone: [['phone', 'R']],
   wipe_table: [['rag', 'R']],
   ring_bell: [['bell', 'R']],
+  cheers_cup: [['glass_beer', 'R']],
+  show_id: [['id_card', 'R']],
+  ladle_soup: [['ladle', 'R']],
+  fry_basket: [['basket', 'R']],
 };
 
 /** Clips that play once and then hand control back to the idle clip. */
-export const ONE_SHOT = new Set(['lift_lid', 'hand_off', 'ring_bell', 'wave', 'bow', 'nod', 'cheer', 'high_five', 'take_payment', 'wipe_brow', 'laugh']);
+export const ONE_SHOT = new Set(['lift_lid', 'hand_off', 'ring_bell', 'wave', 'bow', 'nod', 'cheer', 'high_five', 'take_payment', 'wipe_brow', 'laugh', 'pat_shoulder', 'cheers_cup', 'hug', 'cheek_kiss', 'show_id']);
 
 /**
  * What the characters need to know about the camera to skip work nobody sees (set once per frame by the renderer): a character
@@ -191,7 +197,7 @@ export async function loadCharacterKit(baseUrl: string, factory: ToonFactory, si
       const sc = look.scale ?? 1;
       const w = look.wide ?? 1;
       group.scale.set(sc * w * ACTOR_SCALE, sc * ACTOR_SCALE, sc * w * ACTOR_SCALE);
-      return new Character({ id, group, mesh, rootBone, uv, f0, f1, faceBase, layout, clips, props, rng: rng.fork(`char:${id}`), geometry: merged, lod });
+      return new Character({ id, group, mesh, rootBone, uv, f0, f1, faceBase, layout, clips, props, rng: rng.fork(`char:${id}`), geometry: merged, lod, hatFit: look.hatFit });
     },
     dispose() {
       material.dispose();
@@ -219,6 +225,37 @@ interface CharacterParts {
   rng: VisualRng;
   geometry: BufferGeometry;
   lod: CharacterLod;
+  /** Per-look hat fit (v6 9): the hats are scaled and lifted a little so they sit on the look's hair. */
+  hatFit?: HatFits;
+}
+
+/** How a hat is adjusted for one look: `scale` about the hat's own base centre, then `lift` metres up. Read from the look. */
+export interface HatFit {
+  scale: number;
+  lift: number;
+}
+
+/** A look's fits: the default for every hat, and an optional fit per hat prop (a head-hugging cap needs more room than a toque). */
+export type HatFits = HatFit & { [hat: string]: HatFit | number };
+
+/** The fit that applies to one hat of a look. */
+export function hatFitOf(fits: HatFits | undefined, kind: string): HatFit | undefined {
+  if (!fits) return undefined;
+  const own = fits[kind];
+  return own && typeof own === 'object' ? own : { scale: fits.scale, lift: fits.lift };
+}
+
+/**
+ * The hat's attach transform with a fit applied. The mesh maps a geometry point v to pos + quat * (scale * v), so scaling by s
+ * about the geometry point `base` and lifting by `lift` along the geometry's up axis (+Y in glTF) is a change of pos and
+ * scale only. Pure; the identity when there is no fit.
+ */
+export function fitHat(a: { pos: [number, number, number]; quat: [number, number, number, number]; scale: number }, base: { x: number; y: number; z: number }, fit?: HatFit): { pos: [number, number, number]; quat: [number, number, number, number]; scale: number } {
+  if (!fit || (fit.scale === 1 && fit.lift === 0)) return a;
+  const q = new Quaternion(...a.quat);
+  // new origin of the geometry: pos + q * (scale * (1 - s) * base + lift up)
+  const off = new Vector3(base.x, base.y, base.z).multiplyScalar(a.scale * (1 - fit.scale)).add(new Vector3(0, fit.lift, 0)).applyQuaternion(q);
+  return { pos: [a.pos[0] + off.x, a.pos[1] + off.y, a.pos[2] + off.z], quat: a.quat, scale: a.scale * fit.scale };
 }
 
 export class Character {
@@ -252,9 +289,11 @@ export class Character {
   private lodAcc = 0;
   private hatKind: string | null = null;
   private hatNode: Mesh | null = null;
+  private readonly hatFit: HatFits | undefined;
 
   constructor(parts: CharacterParts) {
     this.id = parts.id;
+    this.hatFit = parts.hatFit;
     this.group = parts.group;
     this.mesh = parts.mesh;
     this.rootBone = parts.rootBone;
@@ -355,9 +394,12 @@ export class Character {
     if (!proto || !a || !socket) return;
     const m = new Mesh(proto.mesh.geometry, proto.mesh.material);
     m.name = `hat:${kind}`;
-    m.position.set(...a.pos);
-    m.quaternion.set(...a.quat);
-    m.scale.setScalar(a.scale);
+    // the look's hat fit (Sơn's curls) moves and scales the hat about its own base; hats of looks without a fit are untouched
+    const bb = proto.mesh.geometry.boundingBox ?? (proto.mesh.geometry.computeBoundingBox(), proto.mesh.geometry.boundingBox);
+    const fitted = fitHat(a, bb ? { x: (bb.min.x + bb.max.x) / 2, y: bb.min.y, z: (bb.min.z + bb.max.z) / 2 } : { x: 0, y: 0, z: 0 }, hatFitOf(this.hatFit, kind));
+    m.position.set(...fitted.pos);
+    m.quaternion.set(...fitted.quat);
+    m.scale.setScalar(fitted.scale);
     m.castShadow = false; // a hat's shadow is lost in the head's own; one fewer pass per hat keeps the draw-call budget
     socket.add(m);
     this.hatNode = m;

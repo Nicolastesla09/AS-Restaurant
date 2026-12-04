@@ -49,6 +49,8 @@ export interface CharacterLook {
   wide?: number;
   role?: string;
   props?: string[];
+  /** Hat fit for this look (v6 9): `scale` about the hat base, `lift` in metres. Written by tools/blender/looks.py. */
+  hatFit?: { scale: number; lift: number; [hat: string]: { scale: number; lift: number } | number };
 }
 
 const without = (o: Record<string, string>, ...keys: string[]) => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));

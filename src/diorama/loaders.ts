@@ -33,7 +33,10 @@ export interface SpotEntry {
   pitch?: number;
   fov?: number;
   pivot?: string;
+  /** Walk zone of a waypoint or station spot (v6 10.2): where tap to move may go and how far a station is. */
+  zone?: WalkZone;
 }
+export type WalkZone = 'kitchen' | 'front' | 'floor' | 'patio' | 'street';
 export interface SpotsFile {
   version: number;
   spots: Record<string, SpotEntry>;

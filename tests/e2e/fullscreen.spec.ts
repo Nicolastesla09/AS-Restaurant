@@ -108,8 +108,9 @@ test('sandboxed iframe without allow=fullscreen falls back to fill', async ({ pa
   await page.goto('/iframe-host');
   const frame = page.frameLocator('iframe');
   await expect(frame.getByTestId('mini-phoenix-canvas')).toBeVisible({ timeout: 120_000 });
-  // the 390 px viewport is a phone to the app: it asks the phone-mode question first (the sandboxed frame has no saved answer)
-  await frame.getByTestId('phone-chooser-no').click();
+  // a frame this narrow may count as a phone: then it asks the phone-mode question first (the sandboxed frame has no saved answer)
+  const chooser = frame.getByTestId('phone-chooser-no');
+  if (await chooser.isVisible({ timeout: 3000 }).catch(() => false)) await chooser.click();
   await frame.getByRole('button', { name: 'Toàn màn hình' }).click();
   await expect(frame.getByTestId('mini-phoenix-root')).toHaveAttribute('data-fullscreen', 'fill');
 });

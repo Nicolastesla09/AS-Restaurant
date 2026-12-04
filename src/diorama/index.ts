@@ -841,6 +841,8 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     const lanterns = scene3d.markers.get('SM_glow_lanterns');
     lanternNode = lanterns ?? null;
     if (lanternNode) lanternNode.visible = false;
+    const homeGlow = scene3d.markers.get('SM_glow_home'); // the casita porch light stays off until the closing beat (M21)
+    if (homeGlow) homeGlow.visible = false;
     lanterns?.traverse((o) => {
       const m = o as Mesh;
       if (m.isMesh) m.material = scene3d.factory.lanternGlowMaterial();
