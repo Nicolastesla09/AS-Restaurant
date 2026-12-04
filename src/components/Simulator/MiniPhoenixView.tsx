@@ -31,6 +31,7 @@ import { CAMERA_ORDER, type CameraButtonKey } from './Hud/cameraKeys.ts';
 import { ClockBar } from './Hud/ClockBar.tsx';
 import { addSecondsToClock } from './Hud/clockText.ts';
 import { CreditsPanel } from './Hud/CreditsPanel.tsx';
+import { MenuPanel } from './Hud/MenuPanel.tsx';
 import { FullscreenButton } from './Hud/FullscreenButton.tsx';
 import { JournalPanel } from './Hud/JournalPanel.tsx';
 import { loadPrefs, savePrefs, type Prefs } from './Hud/prefs.ts';
@@ -82,10 +83,12 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
   const [focused, setFocused] = useState<string | null>(null);
   const handleHotspotRef = useRef<(id: HotspotId) => void>(() => undefined);
   const archetypes = useRef(new Map<string, string>());
+  const channels = useRef(new Map<string, string>());
   const [archetypeNames, setArchetypeNames] = useState<Record<string, string>>({});
   const [prefs, setPrefs] = useState<Prefs>(() => loadPrefs());
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [creditsOpen, setCreditsOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [soundLive, setSoundLive] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(() => (typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)').matches : false));
   const prefsRef = useRef(prefs);
@@ -215,8 +218,11 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
         onEvents: (events: SimEvent[], kind) => {
           const lines: string[] = [];
           for (const e of events) {
-            if (e.type === 'guest_arrived') archetypes.current.set(e.guestId, e.archetype);
-            const line = describeEvent(e, langRef.current, (id) => archetypes.current.get(id));
+            if (e.type === 'guest_arrived') {
+              archetypes.current.set(e.guestId, e.archetype);
+              channels.current.set(e.guestId, e.channel);
+            }
+            const line = describeEvent(e, langRef.current, (id) => archetypes.current.get(id), (id) => channels.current.get(id));
             if (line && kind === sessionRef.current) lines.push(line);
             if (e.type === 'staff_break_started' || e.type === 'staff_break_ended') {
               const starting = e.type === 'staff_break_started';
@@ -493,6 +499,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
           else doOpenShop();
         }
       } else if (id === 'door') toggleInterior();
+      else if (id === 'menu') setMenuOpen(true);
       else if (id === 'pot') doLiftLid();
       else if (id === 'mailbox') doMailbox();
       else if (id === 'ticket') doTicket();
@@ -514,6 +521,11 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
     if (!h) return;
     if (key === 'interior') {
       toggleInterior();
+      return;
+    }
+    if (key === 'menu') {
+      setMenuOpen(true);
+      announce(key);
       return;
     }
     if (key === 'zoomIn') h.zoomIn();
@@ -539,13 +551,14 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
           : undefined
       : undefined;
   const tickets = snapshot ? railTickets(snapshot.tickets) : [];
+  const tableOf = (guestId: string) => snapshot?.guests.find((g) => g.id === guestId)?.tableId ?? null;
   const archetypeOf = (guestId: string) => snapshot?.guests.find((g) => g.id === guestId)?.archetype ?? archetypeNames[guestId];
   const breaking = onBreak[session];
   const openedAtLabel = story.firstVisitAt ? new Date(story.firstVisitAt).toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-US') : undefined;
 
   // ---- full screen (v5 5.1): the whole root goes full screen; the CSS fill mode is the fallback
   const fs = fsMode !== 'off';
-  const dialogOpen = ticketOpen || letterOpen || settingsOpen || creditsOpen || journalOpen;
+  const dialogOpen = ticketOpen || letterOpen || settingsOpen || creditsOpen || menuOpen || journalOpen;
   const dialogOpenRef = useRef(false);
   const popoverRef = useRef({ cameraOpen: false, moreOpen: false, logOpen: false });
   useEffect(() => {
@@ -759,12 +772,13 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
         onClose={() => setSettingsOpen(false)}
       />
       <CreditsPanel open={creditsOpen} t={t} onClose={() => setCreditsOpen(false)} />
+      <MenuPanel open={menuOpen} t={t} lang={lang} onClose={() => setMenuOpen(false)} />
     </>
   );
   const journalPanel = <JournalPanel open={journalOpen} entries={journalEntries} persisted={story.journal.persisted} lang={lang} t={t} onClose={() => setJournalOpen(false)} />;
 
   const rehearsalSheetOpen = unlocked && (rehearsalOpen || report !== null);
-  const panelSheetOpen = settingsOpen || creditsOpen || journalOpen;
+  const panelSheetOpen = settingsOpen || creditsOpen || menuOpen || journalOpen;
 
   return (
     <section
@@ -819,7 +833,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
 
             {unlocked && tickets.length > 0 && (
               <div className="absolute top-12 inset-x-0 z-20 bg-[#FFFDF9]/85 pb-1" data-testid="fs-rail">
-                <TicketRail t={t} lang={lang} tickets={tickets} focused={focused} archetypeOf={archetypeOf} onFocus={focusTicket} />
+                <TicketRail t={t} lang={lang} tickets={tickets} focused={focused} archetypeOf={archetypeOf} tableOf={tableOf} onFocus={focusTicket} />
               </div>
             )}
 
@@ -917,7 +931,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
 
           <ClockBar t={t} localTime={snapshot?.localTime} served={snapshot?.counts.served ?? 0} unlocked={unlocked} speed={speed} swap={swapText} onSpeed={changeSpeed} />
 
-          {unlocked && <TicketRail t={t} lang={lang} tickets={tickets} focused={focused} archetypeOf={archetypeOf} onFocus={focusTicket} />}
+          {unlocked && <TicketRail t={t} lang={lang} tickets={tickets} focused={focused} archetypeOf={archetypeOf} tableOf={tableOf} onFocus={focusTicket} />}
 
           {/* the control bar: every tappable thing in the scene is also a labeled button here */}
           {storyControls(false)}

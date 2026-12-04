@@ -51,12 +51,22 @@ export function archetypeName(id: string, lang: Lang): string {
 }
 
 const CHANNEL: Record<'vi' | 'en', Record<string, string>> = {
-  vi: { drive_thru: 'xe qua cửa sổ', walk_up: 'khách tới quầy', dine_in: 'khách ngồi sân' },
-  en: { drive_thru: 'drive-thru', walk_up: 'walk-up', dine_in: 'patio' },
+  vi: { drive_thru: 'xe qua cửa sổ', walk_up: 'mang đi', dine_in: 'ăn tại quán' },
+  en: { drive_thru: 'drive-thru', walk_up: 'take-away', dine_in: 'eat in' },
 };
 
+/** Table number from a table id like T7. */
+export function tableNumber(tableId: string | null | undefined): string {
+  return (tableId ?? '').replace(/\D/g, '') || '?';
+}
+
 /** The guest's archetype by id, learned from arrival events (the log needs it for later events). */
-export function describeEvent(e: SimEvent, lang: Lang, archetypeOf: (guestId: string) => string | undefined): string | null {
+export function describeEvent(
+  e: SimEvent,
+  lang: Lang,
+  archetypeOf: (guestId: string) => string | undefined,
+  channelOf: (guestId: string) => string | undefined = () => undefined
+): string | null {
   const who = (id: string) => archetypeName(archetypeOf(id) ?? '', lang) || (lang === 'vi' ? 'Khách' : 'A guest');
   switch (e.type) {
     case 'shop_opened':
@@ -70,13 +80,20 @@ export function describeEvent(e: SimEvent, lang: Lang, archetypeOf: (guestId: st
     case 'ticket_ready':
       return lang === 'vi' ? `Phiếu của ${who(e.guestId)} đã xong.` : `${who(e.guestId)}'s order is ready.`;
     case 'handed_off':
+      if (channelOf(e.guestId) === 'walk_up') return lang === 'vi' ? `${who(e.guestId)} nhận túi mang đi.` : `${who(e.guestId)} picked up the take-away bag.`;
+      if (channelOf(e.guestId) === 'dine_in') return lang === 'vi' ? `Món đã ra bàn cho ${who(e.guestId)}.` : `Food reached ${who(e.guestId)}'s table.`;
       return lang === 'vi' ? `Đã giao món cho ${who(e.guestId)}.` : `Handed off to ${who(e.guestId)}.`;
     case 'car_balked':
       return lang === 'vi' ? 'Một xe chạy qua vì làn đã đầy.' : 'A car drove past because the lane was full.';
     case 'guest_abandoned':
       return lang === 'vi' ? `${who(e.guestId)} bỏ đi vì chờ lâu.` : `${who(e.guestId)} left after waiting too long.`;
-    case 'guest_seated':
-      return lang === 'vi' ? `${who(e.guestId)} đã ngồi xuống.` : `${who(e.guestId)} sat down.`;
+    case 'guest_seated': {
+      const table = tableNumber(e.tableId);
+      const where = lang === 'vi' ? (e.area === 'indoor' ? 'trong quán' : 'ngoài sân') : e.area === 'indoor' ? 'indoors' : 'on the patio';
+      return lang === 'vi' ? `${who(e.guestId)} ngồi bàn ${table} (${where}).` : `${who(e.guestId)} sat at table ${table} (${where}).`;
+    }
+    case 'table_checked':
+      return lang === 'vi' ? `${staffName(e.staff ?? 'son')} ghé hỏi bàn ${tableNumber(e.tableId)} xem món có vừa miệng không.` : `${staffName(e.staff ?? 'son')} checked on table ${tableNumber(e.tableId)}.`;
     case 'compliment':
       return lang === 'vi' ? `${who(e.guestId)} khen: "Ngon quá!"` : `${who(e.guestId)} said it was delicious.`;
     case 'staff_break_started':
@@ -129,9 +146,10 @@ export function ticketStatus(status: TicketStatus, lang: Lang): string {
 }
 
 /** Label of a ticket-rail button. */
-export function ticketLabel(t: SnapshotTicket, archetype: string | undefined, lang: Lang): string {
+export function ticketLabel(t: SnapshotTicket, archetype: string | undefined, lang: Lang, tableId?: string | null): string {
   const who = archetype ? archetypeName(archetype, lang) : lang === 'vi' ? 'Khách' : 'Guest';
-  return `${dishName(t.dishId, lang)} · ${who} · ${ticketStatus(t.status, lang)}`;
+  const table = tableId ? ` · ${lang === 'vi' ? 'Bàn' : 'Table'} ${tableNumber(tableId)}` : '';
+  return `${dishName(t.dishId, lang)} · ${who}${table} · ${ticketStatus(t.status, lang)}`;
 }
 
 /** Tickets worth showing on the rail: the ones still moving through the shop, oldest first. */

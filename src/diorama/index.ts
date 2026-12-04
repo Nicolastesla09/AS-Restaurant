@@ -414,10 +414,10 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     const py = e.clientY - rect.top;
     picker ??= createPicker(fx.pickTargets());
     const cam = activeCam();
-    // inside, only the ticket and the pot answer a tap (the sign, mailbox and door are outside)
-    const allowed = (id: HotspotId | null): HotspotId | null => (id && views?.mode === 'interior' && id !== 'ticket' && id !== 'pot' ? null : id);
+    // inside, only the ticket and the pot answer a tap (the sign, mailbox and door are outside; the indoor menu board answers too)
+    const allowed = (id: HotspotId | null): HotspotId | null => (id && views?.mode === 'interior' && id !== 'ticket' && id !== 'pot' && id !== 'menu' ? null : id);
     const direct = cam && rect.width > 0 ? allowed(picker.pick((px / rect.width) * 2 - 1, -(py / rect.height) * 2 + 1, cam)) : null;
-    const spots = views?.mode === 'interior' ? fx.hotspots().filter((h) => h.id === 'ticket' || h.id === 'pot') : fx.hotspots();
+    const spots = views?.mode === 'interior' ? fx.hotspots().filter((h) => h.id === 'ticket' || h.id === 'pot' || h.id === 'menu') : fx.hotspots();
     const hit = direct ?? hitTest(spots, project, px, py, TAP_RADIUS_PX);
     if (hit) options.onHotspot?.(hit);
   };
