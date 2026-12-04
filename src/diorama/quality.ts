@@ -117,6 +117,10 @@ export const DOWN_WINDOW_MS = 3000;
 /** Step up only when the average over UP_WINDOW_MS is at or under UP_MS (UP_CAPPED_MS when the tier caps its frame rate). */
 export const UP_MS = 22;
 export const UP_CAPPED_MS = 35;
+/** A capped loop (30 fps cap: frames come about 33 ms apart even when the device is idle) steps down only above this, about 25 fps. */
+export const DOWN_CAPPED_MS = 40;
+/** Phones draw at most this many frames a second whatever the tier: a 120 Hz screen gains nothing from more on this scene. */
+export const PHONE_FPS_CAP = 30;
 export const UP_WINDOW_MS = 20000;
 /** Frames right after a tier change are ignored (shader compiles, buffer re-allocation). */
 export const SETTLE_MS = 1800;
@@ -137,6 +141,9 @@ export interface QualityOptions {
   downWindowMs?: number;
   upMs?: number;
   upCappedMs?: number;
+  downCappedMs?: number;
+  /** Frame cap of the device for every tier (phones); a tier's own cap wins when it is lower. 0 = none. */
+  frameCap?: number;
   upWindowMs?: number;
   settleMs?: number;
   banMs?: number;
@@ -152,6 +159,8 @@ export interface QualityController {
   resetWindow(): void;
   /** Settings override ('auto' returns to watching from the current tier). */
   override(tier: QualityTier | 'auto'): QualitySettings;
+  /** Frames a second the loop may draw right now (the tier's cap or the device's), 0 = the display's rate. */
+  readonly fpsCap: number;
   readonly forced: QualityTier | null;
   /** Why the last automatic change happened. */
   readonly lastChange: { from: QualityTier; to: QualityTier; reason: 'slow' | 'fast'; avgMs: number } | null;
@@ -167,6 +176,9 @@ export function createQuality(startOrOptions: QualityTier | QualityOptions = 'me
   const downWindow = o.downWindowMs ?? DOWN_WINDOW_MS;
   const upMs = o.upMs ?? UP_MS;
   const upCappedMs = o.upCappedMs ?? UP_CAPPED_MS;
+  const downCappedMs = o.downCappedMs ?? DOWN_CAPPED_MS;
+  const frameCap = o.frameCap ?? 0;
+  const capOf = () => (settings.fpsCap > 0 && frameCap > 0 ? Math.min(settings.fpsCap, frameCap) : settings.fpsCap || frameCap);
   const upWindow = o.upWindowMs ?? UP_WINDOW_MS;
   const settleMs = o.settleMs ?? SETTLE_MS;
   const banBase = o.banMs ?? BAN_MS;
@@ -218,7 +230,7 @@ export function createQuality(startOrOptions: QualityTier | QualityOptions = 'me
     if (buckets.length >= downN) {
       const recent = buckets.slice(-downN);
       const avg = avgOf(recent);
-      if (avg > downMs && idx(tier) > 0) {
+      if (avg > (capOf() > 0 ? downCappedMs : downMs) && idx(tier) > 0) {
         const from = tier;
         // a step up that fails again soon doubles the ban on that tier
         const upAt = steppedUpAt.get(from);
@@ -235,7 +247,7 @@ export function createQuality(startOrOptions: QualityTier | QualityOptions = 'me
       const next = TIER_ORDER[idx(tier) + 1];
       if (clock >= (bannedUntil.get(next) ?? 0)) {
         const recent = buckets.slice(-upN);
-        const limit = settings.fpsCap > 0 ? upCappedMs : upMs;
+        const limit = capOf() > 0 ? upCappedMs : upMs;
         const avg = avgOf(recent);
         const worst = Math.max(...recent.map((b) => (b.n ? b.sum / b.n : 0)));
         if (avg <= limit && worst <= limit * 1.3) {
@@ -256,6 +268,9 @@ export function createQuality(startOrOptions: QualityTier | QualityOptions = 'me
     },
     get settled() {
       return forced !== null || settled;
+    },
+    get fpsCap() {
+      return capOf();
     },
     get forced() {
       return forced;

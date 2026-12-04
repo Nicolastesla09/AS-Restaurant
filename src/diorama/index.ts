@@ -31,7 +31,7 @@ import { createDirector, type ComplimentInfo, type Director, type SessionKind } 
 import type { BubbleSpec } from './feedback/bubbles.ts';
 import { createFeedbackLayer, type FeedbackLayer, type ScreenPoint, type TapHint, type WorldPoint } from './feedback/layer.ts';
 import { createPost, type Post } from './post.ts';
-import { ceilingFor, createQuality, deviceHints, loadAutoTier, pixelRatioFor, saveAutoTier, startTierFor, TIER_ORDER, type QualityController, type QualitySettings, type QualityTier } from './quality.ts';
+import { ceilingFor, createQuality, isPhoneLike, PHONE_FPS_CAP, deviceHints, loadAutoTier, pixelRatioFor, saveAutoTier, startTierFor, TIER_ORDER, type QualityController, type QualitySettings, type QualityTier } from './quality.ts';
 import { attachControls, CAMERA_PITCH_DEG, CAMERA_YAW_DEG, createCameraRig, presetBounds, type CameraRig, type ControlTarget, type PresetName } from './camera.ts';
 import { createViews, type Views, type ViewMode } from './views.ts';
 import { createCutaway, cutawayOpacityForZoom, type Cutaway } from './cutaway.ts';
@@ -260,7 +260,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
   // Phones start on Low and may climb to Medium; PCs start on Medium and may climb to High. The tier the controller settled on
   // last time is where the next visit starts. The controller keeps watching the frame time for the whole session.
   const startTier: QualityTier = rememberedTier && TIER_ORDER.indexOf(rememberedTier) <= TIER_ORDER.indexOf(ceiling) ? rememberedTier : startTierFor(hints);
-  const quality: QualityController = createQuality({ start: startTier, ceiling });
+  const quality: QualityController = createQuality({ start: startTier, ceiling, frameCap: isPhoneLike(hints) ? PHONE_FPS_CAP : 0 });
 
   // ---- sessions: the story session (ambient shop) and an optional rehearsal, each with its own worker
   let storyBridge: SimBridge | null = null;
@@ -557,7 +557,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       const bridge = bridgeOf()!;
       const now = ts ?? performance.now();
       // frame cap (Battery saver): leave this vsync alone when the last drawn frame is too recent
-      const cap = quality.settings.fpsCap;
+      const cap = quality.fpsCap;
       if (cap > 0 && lastTs && now - lastTs < (1000 / cap) * 0.9) {
         frame = requestAnimationFrame(draw);
         return;

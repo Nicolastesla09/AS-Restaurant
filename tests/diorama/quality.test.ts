@@ -194,3 +194,15 @@ test('the settled tier is remembered between visits, with storage that may be mi
   assert.equal(loadAutoTier(broken), null);
   assert.doesNotThrow(() => saveAutoTier('high', broken));
 });
+
+test('a phone caps the loop at 30 fps on every tier: frames 33 ms apart are fine, they do not push Low down', () => {
+  const q = createQuality({ start: 'low', ceiling: 'low', frameCap: 30 });
+  assert.equal(q.fpsCap, 30);
+  assert.deepEqual(run(q, 40, 33.4), [], 'a capped loop at its cap is not slow');
+  const up = createQuality({ start: 'low', ceiling: 'medium', frameCap: 30 });
+  assert.deepEqual(run(up, 25, 33.4), ['medium'], 'and it still climbs when the device keeps the cap');
+  const bad = createQuality({ start: 'low', ceiling: 'medium', frameCap: 30 });
+  assert.deepEqual(run(bad, 20, 60), ['saver'], 'under 17 fps it still steps down');
+  assert.equal(createQuality({ start: 'low' }).fpsCap, 0, 'no device cap, no tier cap: the display rate');
+  assert.equal(createQuality({ start: 'saver' }).fpsCap, 30);
+});

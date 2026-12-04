@@ -3,6 +3,9 @@
 // to a busy noon (30 guests + 12 cars) and records, per quality tier and view (overview, interior, follow = playing the cook):
 // average and p95 frame time, draw calls, triangles and main-thread long tasks, plus the per-frame CPU buckets of the draw loop.
 // Software GL numbers say nothing about a phone GPU: use them to compare before and after.
+// Pacing: at 60 Hz or more, software GL queues more work than it can finish and the main thread stalls for seconds per frame on the
+// perspective views (the same scene held at 30 fps costs 0.15 s a frame). Phones and the Battery saver tier therefore cap the loop
+// at 30 fps in the app itself; --raf-cap <ms> paces the page's animation frames from outside (off by default, it does not help).
 //
 //   node tools/perf/perf.mjs [--label before] [--tiers low,medium,high] [--viewports phone,desktop] [--views overview,interior,follow]
 //        [--ms 8000] [--profile] [--out tools/perf/results] [--shots <dir>] [--reduced]
@@ -27,7 +30,9 @@ const REDUCED = opt('reduced', false) === true;
 const OUT = String(opt('out', 'tools/perf/results'));
 const SHOTS = opt('shots', null);
 const ABLATE = opt('ablate', null); // a tier: switch single costs off one at a time on that tier (overview) instead of the normal table
-const INTERIOR_TIERS = String(opt('interior-tiers', 'saver,low,medium')).split(','); // High is 40 s per frame in software GL
+const RAF_CAP = Number(opt('raf-cap', 0)); // ms between animation frames; see the note at the top
+const INTERIOR_TIERS = String(opt('interior-tiers', 'saver,low,medium,high')).split(','); // High is 40 s per frame in software GL
+const ABLATE_VIEW = String(opt('ablate-view', 'overview'));
 const THROTTLE = Number(opt('throttle', 4));
 const port = Number(process.env.PERF_PORT ?? 4183);
 const base = `http://127.0.0.1:${port}`;
@@ -237,14 +242,29 @@ async function ablate(page, cdp, tier) {
     ['no grade+vignette', 'm.debug.post.passes.grade.enabled = false', 'm.debug.post.passes.grade.enabled = true'],
     ['no AA', '(m.debug.post.passes.smaa.enabled = false, m.debug.post.passes.fxaa.enabled = false, m.debug.post.passes.grade.renderToScreen = true)', 'm.setQuality(m.qualitySettings.tier)'],
     ['pixel ratio 1', '(m.debug.renderer.setPixelRatio(1), m.resize())', 'm.setQuality(m.qualitySettings.tier)'],
+    ['pixel ratio 0.5', '(m.debug.renderer.setPixelRatio(0.5), m.resize())', 'm.setQuality(m.qualitySettings.tier)'],
     ['no characters (cull all)', 'm.debug.scene.traverse((o) => { if (o.name.startsWith("char:")) o.visible = false })', 'm.debug.scene.traverse((o) => { if (o.name.startsWith("char:")) o.visible = true })'],
   ];
+  if (tier === 'saver') {
+    // bisect the Battery saver: give it one setting of Low at a time (the settings object is shared, so patch it and re-apply)
+    const patch = (fields) => `(() => { const S = (window.__S ??= (m.setQuality('saver'), m.qualitySettings)); window.__S0 ??= { ...S }; Object.assign(S, ${JSON.stringify(fields)}); m.setQuality('low'); m.setQuality('saver'); })()`;
+    const restore = `(() => { Object.assign(window.__S, window.__S0); m.setQuality('low'); m.setQuality('saver'); })()`;
+    variants.length = 0;
+    variants.push(['saver as is', '0', '0']);
+    variants.push(['saver + low pixel ratio', patch({ hiDpiScale: 1 }), restore]);
+    variants.push(['saver + dynamic shadows', patch({ shadows: 'dynamic', shadowEveryMs: 60 }), restore]);
+    variants.push(['saver + no fps cap', patch({ fpsCap: 0 }), restore]);
+    variants.push(['saver + low crowd', patch({ maxGuests: 15, maxCars: 8, ambientCars: 2, maxPassers: 2 }), restore]);
+  }
   const out = [];
-  await hook(page, `m.setView('overview')`);
+  await hook(page, `m.setView('${ABLATE_VIEW}')`);
+  if (ABLATE_VIEW === 'interior') await waitFor(page, 'm.debug.views.amount >= 0.999');
   await hook(page, `m.setQuality('${tier}')`);
+  const only = opt('only', null);
   for (const [name, on, off] of variants) {
+    if (only && !String(only).split(',').includes(name)) continue;
     await hook(page, on);
-    const r = await measureWindow(page, cdp, `${tier} overview, ${name}`);
+    const r = await measureWindow(page, cdp, `${tier} ${ABLATE_VIEW}, ${name}`, ABLATE_VIEW === 'interior' ? { minFrames: 3, maxMs: 90_000, warmFrames: 2 } : {});
     out.push({ variant: name, ...r });
     await hook(page, off);
   }
@@ -263,6 +283,19 @@ async function main() {
       console.log(`== ${vpName}`);
       const ctx = await browser.newContext({ ...VP[vpName], reducedMotion: REDUCED ? 'reduce' : 'no-preference' });
       const page = await ctx.newPage();
+      if (RAF_CAP > 0) {
+        await page.addInitScript((cap) => {
+          const orig = window.requestAnimationFrame.bind(window);
+          let last = -1e9;
+          window.requestAnimationFrame = (cb) =>
+            orig(function wrap(t) {
+              if (t === last || t - last >= cap * 0.9) {
+                last = t;
+                cb(t);
+              } else orig(wrap);
+            });
+        }, RAF_CAP);
+      }
       const cdp = await ctx.newCDPSession(page);
       page.on('pageerror', (e) => console.log('  PAGEERROR', String(e.message).slice(0, 300)));
       page.on('console', (m) => {
@@ -277,7 +310,7 @@ async function main() {
       const seen = await hook(page, '({ guests: m.debug.snapshot.guests.length, lane: m.debug.snapshot.lane.length, chars: m.stats().characters })');
       console.log('  busy', JSON.stringify(seen));
       if (ABLATE) {
-        results.rows.push(...(await ablate(page, cdp, String(ABLATE))).map((r) => ({ viewport: vpName, tier: String(ABLATE), view: 'overview', ...r })));
+        results.rows.push(...(await ablate(page, cdp, String(ABLATE))).map((r) => ({ viewport: vpName, tier: String(ABLATE), view: ABLATE_VIEW, ...r })));
         await ctx.close();
         continue;
       }
