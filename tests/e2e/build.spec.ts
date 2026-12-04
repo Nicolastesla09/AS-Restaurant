@@ -50,7 +50,7 @@ test('A20: strict CSP build (no wasm, no worker, no inline script): the owner ca
   const out = mkdtempSync(join(tmpdir(), 'as-dist-'));
   execFileSync('npx', ['vite', 'build', '--base', './', '--outDir', out, '--emptyOutDir'], { stdio: 'pipe' });
   // a policy without 'wasm-unsafe-eval' (WebAssembly refused), without worker-src (workers refused) and without inline or eval script
-  const csp = "default-src 'self'; script-src 'self'; worker-src 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' data: blob:; object-src 'none'";
+  const csp = "default-src 'self'; script-src 'self'; worker-src 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' data: blob: https://api.open-meteo.com; object-src 'none'";
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://x');
     const file = join(out, url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname));
