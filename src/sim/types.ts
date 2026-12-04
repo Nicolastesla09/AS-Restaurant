@@ -335,7 +335,50 @@ export interface SimInputs {
   limitGraceSec: number;
   complimentThreshold: number;
   complimentChance: number;
+  /** Game-seconds of the player's own idle time before the AI does a waiting task for the controlled character (30..300). */
+  assistAfterSec: number;
+  /** Hands-busy time a wrong dish at the cashier costs the controlled person. */
+  mistakePenaltySec: number;
 }
+
+// ---------- Player control (v5 9.2, 9.3) ----------
+
+export type ControlTarget = { kind: 'staff'; id: StaffId } | { kind: 'guest'; id: string };
+export type Payment = 'cash' | 'card';
+
+export type PlayerAction =
+  | { kind: 'cook_step'; ticketId: string }
+  | { kind: 'greet'; guestId: string; lang: Lang }
+  | { kind: 'take_order'; guestId: string; dishId: string; payment: Payment }
+  /** Pack, hand off or run: whichever is the ticket's current step. */
+  | { kind: 'service_step'; ticketId: string }
+  | { kind: 'seat'; guestId: string; tableId: string }
+  | { kind: 'check_table'; tableId: string }
+  | { kind: 'bus'; tableId: string }
+  /** Guests; cars pass payment null. */
+  | { kind: 'choose_order'; dishId: string; dineIn: boolean; payment: Payment | null }
+  | { kind: 'pay'; payment: Payment }
+  | { kind: 'drive' }
+  | { kind: 'say'; lineId: string }
+  | { kind: 'leave' };
+
+export type PlayerActionKind = PlayerAction['kind'];
+
+export type RejectReason =
+  | 'no_control'
+  | 'wrong_role'
+  | 'unknown_target'
+  | 'not_ready'
+  | 'busy'
+  | 'rotating'
+  | 'station_busy'
+  | 'already_done'
+  | 'wrong_dish'
+  | 'table_dirty'
+  | 'table_occupied'
+  | 'table_too_small'
+  | 'invalid_line'
+  | 'on_break';
 
 // ---------- Events ----------
 
@@ -380,7 +423,7 @@ export type SimEvent =
   | (EventBase & { type: 'lid_lifted'; ticketId: string })
   | (EventBase & { type: 'ticket_ready'; ticketId: string; guestId: string })
   | (EventBase & { type: 'handed_off'; ticketId: string; guestId: string; staff: StaffId | null })
-  | (EventBase & { type: 'guest_greeted'; guestId: string; staff: StaffId })
+  | (EventBase & { type: 'guest_greeted'; guestId: string; staff: StaffId; lang: Lang; matched: boolean })
   | (EventBase & { type: 'guest_seated'; guestId: string; seatIds: string[]; tableId: string; area: TableArea })
   | (EventBase & { type: 'table_checked'; tableId: string; guestId: string; staff: StaffId | null })
   | (EventBase & { type: 'table_bussed'; tableId: string })
@@ -392,7 +435,22 @@ export type SimEvent =
   | (EventBase & { type: 'rotation_requested'; reason: RotationReason })
   | (EventBase & { type: 'rotation_deferred'; untilSec: number })
   | (EventBase & { type: 'rotation_skipped'; reason: 'break' | 'absent' | 'closed' })
-  | (EventBase & { type: 'staff_rotated'; posts: Record<StaffId, PostId>; reason: RotationReason });
+  | (EventBase & { type: 'staff_rotated'; posts: Record<StaffId, PostId>; reason: RotationReason })
+  | (EventBase & { type: 'control_taken'; target: ControlTarget; role: RoleId })
+  | (EventBase & { type: 'control_released'; target: ControlTarget; reason: 'player' | 'guest_done' | 'session_end' })
+  /** take_control was refused (nobody to control, on a break, or not available yet). */
+  | (EventBase & { type: 'control_rejected'; target: ControlTarget; reason: RejectReason })
+  | (EventBase & { type: 'player_action'; action: PlayerAction })
+  | (EventBase & { type: 'player_action_rejected'; action: PlayerAction; reason: RejectReason })
+  | (EventBase & { type: 'order_mistake'; guestId: string; wrongDishId: string; dishId: string })
+  | (EventBase & {
+      type: 'auto_assist';
+      target: ControlTarget;
+      task: string;
+      ticketId: string | null;
+      guestId: string | null;
+      tableId: string | null;
+    });
 
 export type SimEventType = SimEvent['type'];
 
@@ -405,7 +463,10 @@ export type SimCommand =
   | { type: 'set_inputs'; inputs: SimInputsPatch }
   | { type: 'start_break'; staff: StaffId; durationSec: number }
   | { type: 'end_break'; staff: StaffId }
-  | { type: 'rotate_now' };
+  | { type: 'rotate_now' }
+  | { type: 'take_control'; target: ControlTarget }
+  | { type: 'release_control' }
+  | { type: 'player'; action: PlayerAction };
 
 // ---------- Snapshot ----------
 
@@ -474,6 +535,32 @@ export interface SnapshotRotation {
   count: number;
 }
 
+export interface PlayerPrompt {
+  /** Deterministic: `${kind}:${ticketId ?? guestId ?? tableId}:${stepIndex ?? 0}`. */
+  id: string;
+  kind: PlayerActionKind;
+  ticketId: string | null;
+  guestId: string | null;
+  tableId: string | null;
+  step: string | null;
+  station: StationId | null;
+  /** Game-second the prompt was offered. */
+  since: number;
+  /** Game-second auto-assist will act (null while the character is busy, or when the task is optional). */
+  assistAt: number | null;
+  /** End of the crust grace for a crisp step. */
+  urgentUntil: number | null;
+}
+
+export interface SnapshotPlayer {
+  target: ControlTarget;
+  role: RoleId;
+  prompts: PlayerPrompt[];
+  idleSince: number | null;
+  assistAfterSec: number;
+  stats: { actions: number; rejected: number; mistakes: number; autoAssists: number };
+}
+
 export interface SimSnapshot {
   now: number;
   /** Phoenix local time, HH:MM. */
@@ -482,8 +569,6 @@ export interface SimSnapshot {
   /** Abstract slots, never world coordinates. */
   lane: string[];
   cars: SnapshotCar[];
-  /** Alias of `cashierQueue` (kept for one milestone). */
-  counter: string[];
   /** On-foot guests waiting to order or ordering, front first. */
   cashierQueue: string[];
   /** Take-away guests waiting for their order. */
@@ -495,13 +580,12 @@ export interface SimSnapshot {
   guests: SnapshotGuest[];
   /** Seat ID to guest ID (null when free). */
   seats: Record<string, string | null>;
-  /** Derived from `staff` (kept for the actors). */
-  staffAt: Record<StaffId, string>;
-  staffBusy: Record<StaffId, boolean>;
   staff: Record<StaffId, SnapshotStaff>;
   rotation: SnapshotRotation;
   burners: { busy: number; held: number; total: number };
   tickets: SnapshotTicket[];
+  /** Control state of the played character; prompts only for that character (at most about 20). */
+  player: SnapshotPlayer | null;
   counts: { arrived: number; served: number; balked: number; abandoned: number; compliments: number };
 }
 
@@ -548,6 +632,14 @@ export interface RotationReport {
   crispLostNearRotation: number;
 }
 
+export interface PlayerReport {
+  roleSec: Partial<Record<RoleId, number>>;
+  actions: number;
+  rejected: number;
+  mistakes: number;
+  autoAssists: number;
+}
+
 export interface SimReport {
   durationSec: number;
   quotedWindowSec: number;
@@ -575,6 +667,8 @@ export interface SimReport {
   seatsByArea: Record<TableArea, { seated: number; avgOccupancy: number }>;
   /** Table checks done. */
   tableChecks: number;
+  /** Set when a player took part in the run. */
+  player: PlayerReport | null;
   stationUtilization: Partial<Record<StationId, number>>;
   /** One entry per game-minute. */
   queueByMinute: { minute: number; lane: number; counter: number; openTickets: number }[];

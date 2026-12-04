@@ -109,7 +109,10 @@ export function candidatesFor(
 export function schedule<T extends SchedTask>(
   tasks: readonly T[],
   staff: Record<StaffId, StaffState>,
-  options: SchedOptions,
+  options: SchedOptions & {
+    /** True when `task` must not go to `staff` (it waits for the player who controls that person). */
+    skip?: (task: T, staff: StaffId) => boolean;
+  },
   gate?: StationGate<T>
 ): ScheduleResult<T> {
   const assignments: Assignment<T>[] = [];
@@ -124,6 +127,7 @@ export function schedule<T extends SchedTask>(
     let reasonSet = false;
 
     for (const cand of candidates) {
+      if (options.skip?.(task, cand.staff.id)) continue;
       const skilled = skilledHands(task.handsSec, task.role, cand.staff, options.skill);
       const hands = cand.penalized ? penalizedHands(skilled, options.penalty) : skilled;
       if (!taken.has(cand.staff.id) && canStartTask(cand.staff, options.now, hands)) {

@@ -7,3 +7,5 @@ export { buildRecipeBook, portionsFor } from './recipes.ts';
 export { DEFAULT_SIM_INPUTS, withoutSon, mergeInputs } from './scenario.ts';
 export { createSim, runScenario } from './engine.ts';
 export type { Sim, SimContent } from './engine.ts';
+export { replay } from './replay.ts';
+export type { CommandLogEntry } from './replay.ts';

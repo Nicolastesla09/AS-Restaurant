@@ -48,7 +48,7 @@ test('mid-rush on the ambient shop: several seated guests, a counter line and ca
     if (t < 1800) continue;
     const s = sim.snapshot();
     seated = Math.max(seated, s.guests.filter((g) => g.seatId).length);
-    counter = Math.max(counter, s.counter.length);
+    counter = Math.max(counter, s.cashierQueue.length);
     lane = Math.max(lane, s.lane.length);
   }
   assert.ok(seated >= 3, `seated ${seated}`);

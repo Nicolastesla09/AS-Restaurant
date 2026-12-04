@@ -1,22 +1,25 @@
 // Web Worker wrapper. The main thread drives time by sending `advance` messages with the real elapsed
 // milliseconds; the worker turns that into whole game-seconds at the requested speed. This file is the only
 // place in src/sim that may touch postMessage / onmessage, and it needs no timers or clocks of its own.
-import { createSim, type Sim, type SimContent } from './engine.ts';
+import { createSim, type CommandLogEntry, type Sim, type SimContent } from './engine.ts';
 import type { SimCommand, SimEvent, SimInputs, SimReport, SimSnapshot } from './types.ts';
 
 export type WorkerIn =
-  | { type: 'init'; content: SimContent; inputs: SimInputs; seed: number }
+  /** `replayLog` is applied at the right ticks while advancing (rehearsal "Replay exactly"). */
+  | { type: 'init'; content: SimContent; inputs: SimInputs; seed: number; replayLog?: readonly CommandLogEntry[] }
   | { type: 'command'; command: SimCommand }
   /** Game-seconds per real second; 0 pauses. */
   | { type: 'set_speed'; speed: number }
   | { type: 'advance'; realDtMs: number }
-  | { type: 'report' };
+  | { type: 'report' }
+  | { type: 'command_log' };
 
 export type WorkerOut =
   | { type: 'ready' }
   | { type: 'snapshot'; snapshot: SimSnapshot }
   | { type: 'events'; events: SimEvent[] }
   | { type: 'report'; report: SimReport }
+  | { type: 'command_log'; log: readonly CommandLogEntry[] }
   | { type: 'error'; message: string };
 
 /** At most this many snapshots per real second. */
@@ -31,6 +34,24 @@ export function createWorkerHandler(post: (message: WorkerOut) => void): (messag
   let gameSecCarry = 0;
   let sinceSnapshotMs = 0;
   let dirty = false;
+  let replayLog: readonly CommandLogEntry[] = [];
+  let replayNext = 0;
+
+  /** Commands of a replay log that are due at the sim's current second. */
+  const applyReplayDue = () => {
+    while (sim && replayNext < replayLog.length && replayLog[replayNext].t <= sim.now) sim.command(replayLog[replayNext++].cmd);
+  };
+  const stepSim = (n: number) => {
+    if (!sim) return;
+    if (replayLog.length === 0) {
+      sim.step(n);
+      return;
+    }
+    for (let i = 0; i < n; i++) {
+      sim.step(1);
+      applyReplayDue();
+    }
+  };
 
   const flushEvents = () => {
     if (!sim) return;
@@ -43,6 +64,9 @@ export function createWorkerHandler(post: (message: WorkerOut) => void): (messag
       switch (message.type) {
         case 'init':
           sim = createSim(message.content, message.inputs, message.seed);
+          replayLog = [...(message.replayLog ?? [])].sort((a, b) => a.seq - b.seq);
+          replayNext = 0;
+          applyReplayDue();
           gameSecCarry = 0;
           sinceSnapshotMs = 0;
           dirty = false;
@@ -62,7 +86,7 @@ export function createWorkerHandler(post: (message: WorkerOut) => void): (messag
           gameSecCarry += (Math.max(0, message.realDtMs) / 1000) * speed;
           const whole = Math.min(MAX_STEPS_PER_ADVANCE, Math.floor(gameSecCarry));
           gameSecCarry -= whole;
-          if (whole > 0) sim.step(whole);
+          if (whole > 0) stepSim(whole);
           if (whole > 0) dirty = true;
           sinceSnapshotMs += Math.max(0, message.realDtMs);
           flushEvents();
@@ -75,6 +99,9 @@ export function createWorkerHandler(post: (message: WorkerOut) => void): (messag
         }
         case 'report':
           if (sim) post({ type: 'report', report: sim.report() });
+          break;
+        case 'command_log':
+          if (sim) post({ type: 'command_log', log: [...sim.commandLog()] });
           break;
       }
     } catch (e) {

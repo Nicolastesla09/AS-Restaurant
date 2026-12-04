@@ -4,7 +4,7 @@
 // The bridge never reads the sim's RNG and never calls Math.random: visuals use src/diorama/visualRng.ts.
 import type { WorkerIn, WorkerOut } from '../sim/worker.ts';
 import type { SimCommand, SimEvent, SimInputs, SimReport, SimSnapshot } from '../sim/types.ts';
-import type { SimContent } from '../sim/engine.ts';
+import type { CommandLogEntry, SimContent } from '../sim/engine.ts';
 
 /** A frame longer than this (tab switch, breakpoint) is treated as this long so game time never jumps. */
 export const MAX_ADVANCE_MS = 100;
@@ -71,7 +71,7 @@ export interface BridgeOptions {
 }
 
 export interface SimBridge {
-  start(content: SimContent, inputs: SimInputs, seed: number): void;
+  start(content: SimContent, inputs: SimInputs, seed: number, replayLog?: readonly CommandLogEntry[]): void;
   command(command: SimCommand): void;
   setSpeed(speed: number): void;
   /** Called once per frame with the real elapsed time; ignored while the tab is hidden. */
@@ -87,6 +87,8 @@ export interface SimBridge {
   onSnapshot(fn: (snapshot: SimSnapshot) => void): () => void;
   /** Asks the worker for the report of this session so far. */
   requestReport(): Promise<SimReport>;
+  /** Asks the worker for every command applied in this session so far (v5 9.1). */
+  requestCommandLog(): Promise<CommandLogEntry[]>;
   readonly paused: boolean;
   readonly ready: boolean;
   readonly error: string | null;
@@ -147,7 +149,7 @@ export function createResilientWorker(): WorkerLike {
 
   function postMessage(message: WorkerIn) {
     if (closed) return;
-    if (!ready && message.type !== 'advance' && message.type !== 'report') log.push(message);
+    if (!ready && message.type !== 'advance' && message.type !== 'report' && message.type !== 'command_log') log.push(message);
     if (local) local(message);
     else if (localQueue) localQueue.push(message);
     else {
@@ -179,6 +181,7 @@ export function createBridge(options: BridgeOptions = {}): SimBridge {
   let disposed = false;
   let speed = 15;
   let reportWaiters: Array<(r: SimReport) => void> = [];
+  let logWaiters: Array<(l: CommandLogEntry[]) => void> = [];
 
   worker.onmessage = (e) => {
     if (disposed) return;
@@ -199,6 +202,12 @@ export function createBridge(options: BridgeOptions = {}): SimBridge {
       case 'error':
         error = m.message;
         break;
+      case 'command_log': {
+        const waiters = logWaiters;
+        logWaiters = [];
+        for (const w of waiters) w([...m.log]);
+        break;
+      }
       case 'report': {
         const waiters = reportWaiters;
         reportWaiters = [];
@@ -209,8 +218,8 @@ export function createBridge(options: BridgeOptions = {}): SimBridge {
   };
 
   return {
-    start(content, inputs, seed) {
-      worker.postMessage({ type: 'init', content, inputs, seed });
+    start(content, inputs, seed, replayLog) {
+      worker.postMessage({ type: 'init', content, inputs, seed, ...(replayLog ? { replayLog } : {}) });
     },
     command(command) {
       worker.postMessage({ type: 'command', command });
@@ -241,6 +250,12 @@ export function createBridge(options: BridgeOptions = {}): SimBridge {
       return new Promise<SimReport>((resolve) => {
         reportWaiters.push(resolve);
         worker.postMessage({ type: 'report' });
+      });
+    },
+    requestCommandLog() {
+      return new Promise<CommandLogEntry[]>((resolve) => {
+        logWaiters.push(resolve);
+        worker.postMessage({ type: 'command_log' });
       });
     },
     sample: (wallMs) => buffer.sample(wallMs ?? now()),

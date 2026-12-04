@@ -84,16 +84,23 @@ export const DEFAULT_SIM_INPUTS: SimInputs = {
   limitGraceSec: 20,
   complimentThreshold: 85,
   complimentChance: 0.7,
+  assistAfterSec: 90,
+  mistakePenaltySec: 8,
 };
 
 export function withoutSon(inputs: SimInputs): SimInputs {
   return { ...inputs, sonPresent: false, breaks: inputs.breaks.filter((b) => b.staff !== 'son') };
 }
 
+export const ASSIST_AFTER_RANGE = { min: 30, max: 300 } as const;
+
 export function mergeInputs(base: SimInputs, patch: SimInputsPatch): SimInputs {
+  const assist = patch.assistAfterSec ?? base.assistAfterSec ?? DEFAULT_SIM_INPUTS.assistAfterSec;
   return {
     ...base,
     ...patch,
+    assistAfterSec: Math.min(ASSIST_AFTER_RANGE.max, Math.max(ASSIST_AFTER_RANGE.min, Math.round(assist))),
+    mistakePenaltySec: patch.mistakePenaltySec ?? base.mistakePenaltySec ?? DEFAULT_SIM_INPUTS.mistakePenaltySec,
     tables: normalizeTables(patch.tables ?? base.tables),
     stationCapacity: { ...base.stationCapacity, ...(patch.stationCapacity ?? {}) },
     inventory: { ...base.inventory, ...(patch.inventory ?? {}) },

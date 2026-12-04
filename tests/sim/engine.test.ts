@@ -334,10 +334,10 @@ test('commands: open/close, set_inputs, breaks and lift_lid', () => {
 
   sim.command({ type: 'start_break', staff: 'son', durationSec: 120 });
   sim.step(2);
-  assert.equal(sim.snapshot().staffAt.son, 'OFFSTAGE');
+  assert.equal(sim.snapshot().staff.son.at, 'OFFSTAGE');
   sim.command({ type: 'end_break', staff: 'son' });
   sim.step(2);
-  assert.notEqual(sim.snapshot().staffAt.son, 'OFFSTAGE');
+  assert.notEqual(sim.snapshot().staff.son.at, 'OFFSTAGE');
 
   // Lift the lid: waits for the cook step to finish, then the crisp step gets top priority.
   sim.step(800);
@@ -359,7 +359,7 @@ test('snapshot uses abstract slots, and drainEvents hands events over once', () 
   assert.equal(snap.localTime, '11:01');
   assert.ok(snap.lane.every((id) => /^C\d+$/.test(id)));
   assert.ok(Object.keys(snap.seats).every((id) => /^SEAT_T\d+_\d+$/.test(id)));
-  assert.ok(Object.values(snap.staffAt).every((slot) => /^(SPOT_|OFFSTAGE)/.test(slot)));
+  assert.ok(Object.values(snap.staff).every(({ at: slot }) => /^(SPOT_|OFFSTAGE)/.test(slot)));
   assert.ok(snap.tickets.length >= 1);
   assert.equal(JSON.stringify(snap).includes('"x"'), false, 'no world coordinates');
 
@@ -407,8 +407,7 @@ test('snapshot lists guests still in the shop with archetype, patience fraction 
     assert.notEqual(g.phase, 'done');
     assert.ok(g.archetype.length > 0);
   }
-  assert.deepEqual(new Set(snap.counter), new Set(snap.guests.filter((g) => g.channel !== 'drive_thru' && (g.phase === 'waiting_order' || g.phase === 'ordering')).map((g) => g.id)));
-  assert.deepEqual(snap.cashierQueue, snap.counter);
+  assert.deepEqual(new Set(snap.cashierQueue), new Set(snap.guests.filter((g) => g.channel !== 'drive_thru' && (g.phase === 'waiting_order' || g.phase === 'ordering')).map((g) => g.id)));
   assert.equal(JSON.stringify(snap).includes('"x"'), false, 'still no world coordinates');
   sim.step(4000);
   assert.equal(sim.snapshot().guests.length, 0, 'everyone has left by the end');

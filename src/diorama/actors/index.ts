@@ -411,7 +411,7 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
       const w = staff.get(id)!;
       if ((staffHold.get(id) ?? 0) > 0 || highFiveLeft > 0) continue;
       const st = snap.staff[id];
-      const slot = snap.staffAt[id];
+      const slot = st.at;
       const swapping = slot === HANDOFF_SLOT;
       const place = swapping ? handoffPlacement(st.post) : staffPlacement(spots, slot);
       // the hat changes hands at the middle of the swap (when they meet; at once with reduced motion), otherwise follows the post

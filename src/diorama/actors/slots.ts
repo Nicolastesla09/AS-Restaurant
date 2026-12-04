@@ -115,7 +115,7 @@ export interface SnapshotIndex {
 
 export function indexSnapshot(snap: SimSnapshot): SnapshotIndex {
   const order = (ids: readonly string[]) => new Map(ids.map((id, i) => [id, i] as [string, number]));
-  const counter = order(snap.cashierQueue ?? snap.counter);
+  const counter = order(snap.cashierQueue ?? []);
   const pickup = order(snap.pickupWait ?? []);
   const inside = order(snap.waitingSeat ?? []);
   const patio = new Map<string, number>();

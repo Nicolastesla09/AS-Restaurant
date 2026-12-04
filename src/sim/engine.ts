@@ -14,25 +14,46 @@ import { createLane, type LaneModel, type LaneNotice } from './lane.ts';
 import { buildRecipeBook, portionsFor, stepsForDish, type RecipeBook } from './recipes.ts';
 import { createReportCollector, type ReportCollector } from './report.ts';
 import { createStreams, type Streams } from './rng.ts';
-import { chooseTable, createTables, type TableRec } from './tables.ts';
+import { canSeat, chooseTable, createTables, type TableRec } from './tables.ts';
 import { DEFAULT_STATION_CAPACITY, mergeInputs } from './scenario.ts';
-import { schedule, type Assignment, type Blocked, type SchedTask, type StationGate } from './scheduler.ts';
+import { schedule, skilledHands, type Assignment, type Blocked, type SchedTask, type StationGate } from './scheduler.ts';
+import {
+  buildPrompts,
+  createControl,
+  dueOrder,
+  emptyStats,
+  inScope,
+  PROMPT_KIND,
+  roleAllows,
+  sameTarget,
+  type ControlState,
+  type PromptSource,
+  type ScopeKind,
+} from './player.ts';
 import { createRotation, isReserved, noteOpened, requestCommand, updateRotation, type RotationState } from './rotation.ts';
 import {
   addBreak,
   createStaff,
   endActiveBreak,
+  canStartTask,
   HANDOFF_SLOT,
   homeSlotFor,
   OFFSTAGE_SLOT,
   updateBreaks,
+  wouldCrossBreak,
   type StaffState,
 } from './staff.ts';
 import type {
   DialogueContent,
   GuestsContent,
+  Lang,
+  ControlTarget,
   LimitingResourceId,
+  PlayerAction,
+  PlayerReport,
   PostId,
+  RejectReason,
+  RoleId,
   RecipeStep,
   RecipesContent,
   ScheduledArrival,
@@ -42,6 +63,7 @@ import type {
   SimInputsPatch,
   SimReport,
   SimSnapshot,
+  SnapshotPlayer,
   SnapshotStaff,
   SnapshotTable,
   StaffContent,
@@ -59,6 +81,13 @@ export interface SimContent {
   staff: StaffContent;
 }
 
+export interface CommandLogEntry {
+  /** Game-second the command was applied at (before that tick was processed). */
+  t: number;
+  seq: number;
+  cmd: SimCommand;
+}
+
 export interface Sim {
   readonly now: number;
   step(n?: number): void;
@@ -68,6 +97,8 @@ export interface Sim {
   /** Every event since the start, for determinism checks and reports. */
   eventLog(): readonly SimEvent[];
   command(cmd: SimCommand): void;
+  /** Every command applied so far, in order (v5 9.1). */
+  commandLog(): readonly CommandLogEntry[];
   report(): SimReport;
   /** True when nobody is in the shop, the lane or the patio and nothing is running. */
   isIdle(): boolean;
@@ -102,7 +133,8 @@ type Job =
   | { id: number; kind: 'take_order'; finishAt: number; staff: StaffId; guestId: string }
   | { id: number; kind: 'bus'; finishAt: number; staff: StaffId; tableIndex: number }
   | { id: number; kind: 'seat'; finishAt: number; staff: StaffId; guestId: string; tableIndex: number }
-  | { id: number; kind: 'check'; finishAt: number; staff: StaffId; guestId: string; tableIndex: number };
+  | { id: number; kind: 'check'; finishAt: number; staff: StaffId; guestId: string; tableIndex: number }
+  | { id: number; kind: 'greet'; finishAt: number; staff: StaffId; guestId: string };
 
 type EngineTask = SchedTask & {
   kind: 'step' | 'take_order' | 'bus' | 'seat' | 'check';
@@ -134,6 +166,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
   const busStep = book.service.bus[0];
   const seatStep = book.service.seat[0];
   const checkStep = book.service.checkTable[0];
+  const greetStep = book.service.greet[0];
 
   let inputs: SimInputs = mergeInputs(initialInputs, {});
   const clock = createClock(inputs.startLocalSec);
@@ -145,6 +178,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
   });
 
   const log: SimEvent[] = [];
+  const cmdLog: CommandLogEntry[] = [];
   let pending: SimEvent[] = [];
   const emit = (e: SimEvent) => {
     log.push(e);
@@ -181,6 +215,10 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
   let nextCar = 1;
   let nextTicket = 1;
   let nextJob = 1;
+  /** The played character (one per session) and the run-wide totals of the player's work. */
+  let control: ControlState | null = null;
+  let controlPrompts: SnapshotPlayer['prompts'] = [];
+  const playerTotals = { used: false, ...emptyStats() };
 
   function stationCapacities(inp: SimInputs): Record<StationId, number> {
     const caps: Record<StationId, number> = { ...DEFAULT_STATION_CAPACITY, ...inp.stationCapacity, burner: inp.burnerCount };
@@ -458,11 +496,13 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     if (task.kind === 'take_order') {
       const g = guests.get(task.guestId!)!;
       g.phase = 'ordering';
-      const waited = now - (g.readyToOrderAt ?? now);
-      const within = waited <= inputs.ackWithinSec;
-      g.acknowledged = true;
-      if (within) g.patience = Math.min(g.patienceStart, g.patience + inputs.ackBonusSec);
-      emit({ t: now, type: 'guest_acknowledged', guestId: g.id, withinWindow: within });
+      if (!g.acknowledged) {
+        const waited = now - (g.readyToOrderAt ?? now);
+        const within = waited <= inputs.ackWithinSec;
+        g.acknowledged = true;
+        if (within) g.patience = Math.min(g.patienceStart, g.patience + inputs.ackBonusSec);
+        emit({ t: now, type: 'guest_acknowledged', guestId: g.id, withinWindow: within });
+      }
       emit({ t: now, type: 'step_started', ticketId: null, guestId: g.id, step: task.step.name, staff: a.staff, station: null, unit: null, handsSec: a.handsSec, penalized: a.penalized });
       jobs.push({ id: nextJob++, kind: 'take_order', finishAt: now + a.handsSec, staff: a.staff, guestId: g.id });
       return;
@@ -597,6 +637,10 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       g.phase = 'waiting_food';
       emit({ t: now, type: 'step_finished', ticketId: null, guestId: g.id, step: seatStep.name });
       emit({ t: now, type: 'guest_seated', guestId: g.id, seatIds: tb.seats.slice(0, g.partySize).map((x) => x.id), tableId: tb.id, area: tb.area });
+      return;
+    }
+    if (job.kind === 'greet') {
+      emit({ t: now, type: 'step_finished', ticketId: null, guestId: job.guestId, step: greetStep.name });
       return;
     }
     if (job.kind === 'check') {
@@ -788,6 +832,9 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     // 5. Patience.
     updatePatience(now);
 
+    // 5b. The played character: prompts, idle time, auto-assist (before the scheduler so assist wins its own scope).
+    updatePlayer(now);
+
     // 6. Scheduling. Work that takes no time (instant steps) can unlock more work in the same tick.
     let blockedNow: Blocked<EngineTask>[] = [];
     for (let round = 0; round < 8; round++) {
@@ -846,7 +893,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     }
     const timed = tasks.filter((t) => !(t.kind === 'step' && t.handsSec === 0));
     claimedUnits.clear();
-    const result = schedule(timed, staff, { now, crossCover: inputs.crossCover, penalty: inputs.crossCoverPenalty, skill: { anh: inputs.staffProfiles.anh.skill, son: inputs.staffProfiles.son.skill } }, gate);
+    const result = schedule(timed, staff, { now, crossCover: inputs.crossCover, penalty: inputs.crossCoverPenalty, skill: skillTable(), skip: skipForPlayer }, gate);
     for (const a of result.assignments) {
       const unit = claimedUnits.get(a.task.key);
       if (unit !== undefined && a.task.station) {
@@ -931,6 +978,361 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     }
   }
 
+  // ---------- player control (v5 9) ----------
+
+  const skillTable = () => ({ anh: inputs.staffProfiles.anh.skill, son: inputs.staffProfiles.son.skill });
+  const roleOfStaff = (id: StaffId): RoleId => (staff[id].post === 'kitchen' ? 'cook' : inputs.staffProfiles[id].owner ? 'owner' : 'cashier');
+  const controlledStaffId = (): StaffId | null => (control && control.target.kind === 'staff' ? control.target.id : null);
+
+  /** What kind of work a task is, for scoping. Null for work that always stays with the AI (drinks, instant steps). */
+  function scopeKindOf(task: EngineTask): ScopeKind | null {
+    switch (task.kind) {
+      case 'take_order':
+        return 'take_order';
+      case 'seat':
+        return 'seat';
+      case 'check':
+        return 'check';
+      case 'bus':
+        return 'bus';
+      default: {
+        const t = task.ticket!;
+        const ts = t.steps[t.cursor];
+        if (ts.phase === 'cook') return task.step.role === 'cook' && task.handsSec > 0 ? 'cook_step' : null;
+        return t.channel === 'dine_in' ? 'run' : 'pack_handoff';
+      }
+    }
+  }
+
+  /** In-scope tasks wait for the player: the scheduler never gives them to the controlled person. */
+  const skipForPlayer = (task: EngineTask, id: StaffId): boolean => {
+    if (controlledStaffId() !== id) return false;
+    const k = scopeKindOf(task);
+    return k !== null && inScope(roleOfStaff(id), k);
+  };
+
+  function promptSources(id: StaffId): { source: PromptSource; task: EngineTask | null }[] {
+    const role = roleOfStaff(id);
+    const out: { source: PromptSource; task: EngineTask | null }[] = [];
+    for (const g of guests.values()) {
+      if (g.phase !== 'waiting_order' || g.readyToOrderAt === null || g.acknowledged) continue;
+      if (role === 'cashier' || (role === 'owner' && g.channel !== 'drive_thru')) {
+        out.push({
+          source: { kind: 'greet', ticketId: null, guestId: g.id, tableId: null, step: greetStep.name, stepIndex: 0, station: null, eligibleAt: g.readyToOrderAt, urgentUntil: null, assistable: false },
+          task: null,
+        });
+      }
+    }
+    const all = buildTasks();
+    if (inScope(role, 'seat')) {
+      // every party waiting for a table is a prompt, even when no table is free yet (the AI would only act once one is)
+      const waiting = [...guests.values()].filter((g) => g.phase === 'waiting_seat').sort((x, y) => x.arrivedAt - y.arrivedAt || (x.id < y.id ? -1 : 1));
+      for (const g of waiting) {
+        out.push({
+          source: { kind: 'seat', ticketId: null, guestId: g.id, tableId: null, step: seatStep.name, stepIndex: 0, station: null, eligibleAt: g.arrivedAt, urgentUntil: null, assistable: true },
+          task: all.find((x) => x.key === `seat:${g.id}`) ?? null,
+        });
+      }
+    }
+    for (const task of all) {
+      const k = scopeKindOf(task);
+      if (k === null || k === 'seat' || !inScope(role, k)) continue;
+      const t = task.ticket;
+      const ts = t ? t.steps[t.cursor] : null;
+      out.push({
+        source: {
+          kind: PROMPT_KIND[k],
+          ticketId: t?.id ?? null,
+          guestId: task.guestId ?? t?.guestId ?? null,
+          tableId: task.tableIndex !== undefined ? tables[task.tableIndex].id : null,
+          step: task.step.name,
+          stepIndex: t ? t.cursor : 0,
+          station: task.station,
+          eligibleAt: task.waitingSince,
+          urgentUntil: t && ts && task.continuation && ts.phase === 'cook' ? ts.eligibleAt + inputs.crustGraceSec : null,
+          assistable: true,
+        },
+        task,
+      });
+    }
+    return out;
+  }
+
+  let lastScoped: { source: PromptSource; task: EngineTask | null }[] = [];
+  function refreshPrompts(now: number) {
+    const id = controlledStaffId();
+    if (!control || id === null) {
+      controlPrompts = [];
+      lastScoped = [];
+      return;
+    }
+    control.idleSince = staffIdle(id, now) ? (control.idleSince ?? now) : null;
+    lastScoped = promptSources(id);
+    controlPrompts = buildPrompts(control, lastScoped.map((x) => x.source), now, inputs.assistAfterSec);
+  }
+
+  const staffIdle = (id: StaffId, now: number) => staff[id].present && !staff[id].onBreak && staff[id].busyUntil <= now;
+
+  function releaseControl(reason: 'player' | 'guest_done' | 'session_end', now: number) {
+    if (!control) return;
+    emit({ t: now, type: 'control_released', target: control.target, reason });
+    control = null;
+    controlPrompts = [];
+    lastScoped = [];
+  }
+
+  function takeControl(target: ControlTarget, now: number) {
+    if (target.kind !== 'staff') {
+      emit({ t: now, type: 'control_rejected', target, reason: 'unknown_target' });
+      return;
+    }
+    const p = staff[target.id];
+    if (!p || !p.present) {
+      emit({ t: now, type: 'control_rejected', target, reason: 'unknown_target' });
+      return;
+    }
+    if (p.onBreak) {
+      emit({ t: now, type: 'control_rejected', target, reason: 'on_break' });
+      return;
+    }
+    if (control) {
+      if (sameTarget(control.target, target)) return;
+      releaseControl('player', now);
+    }
+    control = createControl(target, now, staffIdle(target.id, now));
+    playerTotals.used = true;
+    emit({ t: now, type: 'control_taken', target, role: roleOfStaff(target.id) });
+    refreshPrompts(now);
+  }
+
+  /** What starting `task` for the controlled person now would take, or null when hands or a station are not free. */
+  function planStart(task: EngineTask, id: StaffId, now: number): { hands: number; unit: number | null } | null {
+    const person = staff[id];
+    const hands = skilledHands(task.handsSec, task.role, person, skillTable());
+    if (!canStartTask(person, now, hands)) return null;
+    let unit: number | null = null;
+    if (task.station) {
+      if (task.ticket?.held?.station === task.station) unit = task.ticket.held.unit;
+      else {
+        unit = freeUnit(task.station, now);
+        if (unit < 0) return null;
+      }
+    }
+    return { hands, unit };
+  }
+
+  /** Start `task` for the controlled person exactly as the scheduler would (same startAssignment path). */
+  function tryStart(task: EngineTask, id: StaffId, now: number, plan = planStart(task, id, now)): boolean {
+    if (!plan) return false;
+    startAssignment({ task, staff: id, handsSec: plan.hands, penalized: false }, plan.unit, now);
+    return true;
+  }
+
+  function updatePlayer(now: number) {
+    if (!control) return;
+    const id = controlledStaffId();
+    if (id === null) return;
+    if (!staff[id].present) {
+      releaseControl('session_end', now);
+      return;
+    }
+    const role = roleOfStaff(id);
+    playerTotals.secByRole[role] = (playerTotals.secByRole[role] ?? 0) + 1;
+    control.stats.secByRole[role] = (control.stats.secByRole[role] ?? 0) + 1;
+    refreshPrompts(now);
+    // one assist per tick, the oldest due prompt first
+    for (const prompt of dueOrder(controlPrompts, now)) {
+      const entry = lastScoped.find((x) => x.task && promptIdOf(x.source) === prompt.id);
+      if (!entry || !entry.task) continue;
+      const task = entry.task;
+      const plan = planStart(task, id, now);
+      if (!plan) continue;
+      control.stats.autoAssists += 1;
+      playerTotals.autoAssists += 1;
+      emit({
+        t: now,
+        type: 'auto_assist',
+        target: control.target,
+        task: task.step.name,
+        ticketId: task.ticket?.id ?? null,
+        guestId: task.guestId ?? task.ticket?.guestId ?? null,
+        tableId: task.tableIndex !== undefined ? tables[task.tableIndex].id : null,
+      });
+      tryStart(task, id, now, plan);
+      break;
+    }
+  }
+
+  const promptIdOf = (s: PromptSource) => `${s.kind}:${s.ticketId ?? s.guestId ?? s.tableId ?? 'none'}:${s.stepIndex}`;
+
+  function actorBlock(id: StaffId, now: number, hands: number): RejectReason | null {
+    const p = staff[id];
+    if (!p.present) return 'unknown_target';
+    if (p.onBreak) return 'on_break';
+    if (p.busyUntil > now) return p.task === 'rotate' ? 'rotating' : 'busy';
+    if (p.reserved) return 'rotating';
+    if (wouldCrossBreak(p, now, hands)) return 'on_break';
+    return null;
+  }
+
+  function startGreet(id: StaffId, g: GuestRecord, lang: Lang, now: number, hands: number) {
+    const person = staff[id];
+    person.busyUntil = now + hands;
+    person.busySec += hands;
+    person.at = g.channel === 'drive_thru' ? 'SPOT_window' : roleOfStaff(id) === 'owner' ? 'SPOT_host' : 'SPOT_counter_staff';
+    person.task = greetStep.name;
+    person.taskTicket = null;
+    const matched = lang === g.language;
+    const within = now - (g.readyToOrderAt ?? now) <= inputs.ackWithinSec;
+    g.acknowledged = true;
+    if (within) g.patience = Math.min(g.patienceStart, g.patience + (matched ? inputs.ackBonusSec : Math.floor(inputs.ackBonusSec / 2)));
+    emit({ t: now, type: 'guest_acknowledged', guestId: g.id, withinWindow: within });
+    emit({ t: now, type: 'guest_greeted', guestId: g.id, staff: id, lang, matched });
+    emit({ t: now, type: 'step_started', ticketId: null, guestId: g.id, step: greetStep.name, staff: id, station: null, unit: null, handsSec: hands, penalized: false });
+    jobs.push({ id: nextJob++, kind: 'greet', finishAt: now + hands, staff: id, guestId: g.id });
+  }
+
+  function playerAction(action: PlayerAction, now: number) {
+    const refuse = (reason: RejectReason) => {
+      if (control) {
+        control.stats.rejected += 1;
+        playerTotals.rejected += 1;
+      }
+      emit({ t: now, type: 'player_action_rejected', action, reason });
+    };
+    const id = controlledStaffId();
+    if (!control || id === null) return refuse('no_control');
+    const role = roleOfStaff(id);
+    if (!roleAllows(role, action.kind)) return refuse('wrong_role');
+    const accept = () => {
+      control!.stats.actions += 1;
+      playerTotals.actions += 1;
+      emit({ t: now, type: 'player_action', action });
+    };
+    const stationFree = (task: EngineTask) =>
+      !task.station || task.ticket?.held?.station === task.station || freeUnit(task.station, now) >= 0;
+
+    switch (action.kind) {
+      case 'cook_step':
+      case 'service_step': {
+        const t = tickets.get(action.ticketId);
+        if (!t || t.cancelled || t.cursor >= t.steps.length) return refuse('unknown_target');
+        const key = `step:${t.id}:${t.cursor}`;
+        const task = buildTasks().find((x) => x.key === key);
+        if (!task) return refuse(t.running || t.steps[t.cursor].state === 'running' ? 'already_done' : 'not_ready');
+        const k = scopeKindOf(task);
+        if (k === null || (action.kind === 'cook_step' ? k !== 'cook_step' : k === 'cook_step')) return refuse('not_ready');
+        if (action.kind === 'service_step' && !inScope(role, k)) return refuse('wrong_role');
+        const block = actorBlock(id, now, skilledHands(task.handsSec, task.role, staff[id], skillTable()));
+        if (block) return refuse(block);
+        if (!stationFree(task)) return refuse('station_busy');
+        accept();
+        tryStart(task, id, now);
+        return;
+      }
+      case 'greet': {
+        const g = guests.get(action.guestId);
+        if (!g || g.phase === 'done') return refuse('unknown_target');
+        if (role === 'owner' && g.channel === 'drive_thru') return refuse('wrong_role');
+        if (g.acknowledged) return refuse('already_done');
+        if (!(g.phase === 'waiting_order' && g.readyToOrderAt !== null)) return refuse('not_ready');
+        const hands = skilledHands(greetStep.handsSec, greetStep.role, staff[id], skillTable());
+        const block = actorBlock(id, now, hands);
+        if (block) return refuse(block);
+        accept();
+        startGreet(id, g, action.lang, now, hands);
+        return;
+      }
+      case 'take_order': {
+        const g = guests.get(action.guestId);
+        if (!g || g.phase === 'done') return refuse('unknown_target');
+        if (g.phase === 'ordering') return refuse('already_done');
+        const task = buildTasks().find((x) => x.key === `order:${g.id}`);
+        if (!task) return refuse('not_ready');
+        const hands = skilledHands(task.handsSec, task.role, staff[id], skillTable());
+        const block = actorBlock(id, now, hands);
+        if (block) return refuse(block);
+        if (action.dishId !== g.dishId) {
+          // the one rejection with a cost: the guest corrects the order and the cashier loses a few seconds
+          refuse('wrong_dish');
+          control.stats.mistakes += 1;
+          playerTotals.mistakes += 1;
+          const person = staff[id];
+          person.busyUntil = now + inputs.mistakePenaltySec;
+          person.busySec += inputs.mistakePenaltySec;
+          person.at = slotFor(task);
+          person.task = 'order_mistake';
+          person.taskTicket = null;
+          emit({ t: now, type: 'order_mistake', guestId: g.id, wrongDishId: action.dishId, dishId: g.dishId });
+          return;
+        }
+        accept();
+        tryStart(task, id, now);
+        return;
+      }
+      case 'seat': {
+        const g = guests.get(action.guestId);
+        if (!g || g.phase === 'done') return refuse('unknown_target');
+        if (g.phase === 'seating') return refuse('already_done');
+        if (g.phase !== 'waiting_seat') return refuse('not_ready');
+        const ti = tables.findIndex((x) => x.id === action.tableId);
+        if (ti < 0) return refuse('unknown_target');
+        const hands = skilledHands(seatStep.handsSec, seatStep.role, staff[id], skillTable());
+        const block = actorBlock(id, now, hands);
+        if (block) return refuse(block);
+        const verdict = canSeat(tables[ti], g.partySize);
+        if (verdict !== 'ok') return refuse(verdict === 'dirty' ? 'table_dirty' : verdict === 'occupied' ? 'table_occupied' : 'table_too_small');
+        accept();
+        const task: EngineTask = {
+          key: `seat:${g.id}`,
+          kind: 'seat',
+          priority: 2,
+          since: g.readyToOrderAt ?? g.arrivedAt,
+          waitingSince: g.arrivedAt,
+          role: seatStep.role,
+          handsSec: seatStep.handsSec,
+          station: null,
+          guestId: g.id,
+          tableIndex: ti,
+          step: seatStep,
+        };
+        tryStart(task, id, now);
+        return;
+      }
+      case 'check_table':
+      case 'bus': {
+        const ti = tables.findIndex((x) => x.id === action.tableId);
+        if (ti < 0) return refuse('unknown_target');
+        const tb = tables[ti];
+        if (action.kind === 'check_table') {
+          if (tb.checked) return refuse('already_done');
+        } else {
+          if (tb.bussingBy) return refuse('already_done');
+        }
+        const task = buildTasks().find((x) => x.key === `${action.kind === 'bus' ? 'bus' : 'check'}:${tb.id}`);
+        if (!task) return refuse('not_ready');
+        const block = actorBlock(id, now, skilledHands(task.handsSec, task.role, staff[id], skillTable()));
+        if (block) return refuse(block);
+        accept();
+        tryStart(task, id, now);
+        return;
+      }
+      default:
+        return refuse('wrong_role');
+    }
+  }
+
+  function playerReport(): PlayerReport | null {
+    if (!playerTotals.used) return null;
+    return {
+      roleSec: { ...playerTotals.secByRole },
+      actions: playerTotals.actions,
+      rejected: playerTotals.rejected,
+      mistakes: playerTotals.mistakes,
+      autoAssists: playerTotals.autoAssists,
+    };
+  }
+
   // ---------- commands ----------
 
   function applyInputs(patch: SimInputsPatch, now: number) {
@@ -962,6 +1364,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
 
   function command(cmd: SimCommand) {
     const now = clock.now;
+    cmdLog.push({ t: now, seq: cmdLog.length, cmd: JSON.parse(JSON.stringify(cmd)) as SimCommand });
     switch (cmd.type) {
       case 'open_shop':
         if (!open) {
@@ -998,7 +1401,17 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       case 'rotate_now':
         rotation = requestCommand(rotation);
         break;
+      case 'take_control':
+        takeControl(cmd.target, now);
+        break;
+      case 'release_control':
+        releaseControl('player', now);
+        break;
+      case 'player':
+        playerAction(cmd.action, now);
+        break;
     }
+    if (control) refreshPrompts(now);
   }
 
   // ---------- public ----------
@@ -1038,7 +1451,6 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       cars: lane.cars
         .filter((c) => c.state !== 'despawned' && c.state !== 'approach' && c.state !== 'exit' && c.seq >= 0)
         .map((c) => ({ id: c.id, guestId: c.guestId, state: c.state as Exclude<typeof c.state, 'despawned'> })),
-      counter: cashierQueue,
       cashierQueue,
       pickupWait: [...guests.values()].filter((g) => g.channel === 'walk_up' && g.phase === 'waiting_food').map((g) => g.id),
       waitingSeat: [...guests.values()].filter((g) => g.channel === 'dine_in' && (g.phase === 'waiting_seat' || g.phase === 'seating')).map((g) => g.id),
@@ -1062,8 +1474,6 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
           ticketId: g.ticketId,
         })),
       seats,
-      staffAt: { anh: staff.anh.at, son: staff.son.at },
-      staffBusy: { anh: staff.anh.busyUntil > now, son: staff.son.busyUntil > now },
       staff: { anh: snapshotStaff('anh', now), son: snapshotStaff('son', now) },
       rotation: { mode: inputs.rotation.mode, nextAtSec: rotation.nextAtSec, pending: rotation.phase !== 'idle', count: rotation.count },
       burners: {
@@ -1080,7 +1490,21 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
           status: t.status,
           step: t.cursor < t.steps.length ? t.steps[t.cursor].step.name : null,
         })),
+      player: snapshotPlayer(),
       counts: { ...counts },
+    };
+  }
+
+  function snapshotPlayer(): SnapshotPlayer | null {
+    const id = controlledStaffId();
+    if (!control || id === null) return null;
+    return {
+      target: control.target,
+      role: roleOfStaff(id),
+      prompts: controlPrompts.map((p) => ({ ...p })),
+      idleSince: control.idleSince,
+      assistAfterSec: inputs.assistAfterSec,
+      stats: { actions: control.stats.actions, rejected: control.stats.rejected, mistakes: control.stats.mistakes, autoAssists: control.stats.autoAssists },
     };
   }
 
@@ -1099,7 +1523,8 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     },
     eventLog: () => log,
     command,
-    report: () => ({ ...collector.build(clock.now), remainingInventory: { ...inventory } }),
+    commandLog: () => cmdLog,
+    report: () => ({ ...collector.build(clock.now), remainingInventory: { ...inventory }, player: playerReport() }),
     isIdle() {
       return (
         jobs.length === 0 &&

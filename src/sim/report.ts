@@ -69,7 +69,7 @@ export interface ReportCollector {
   crispLostNearRotation(): void;
   /** An instantaneous limit (lane full, stocked out). */
   limit(resource: LimitingResourceId, now: number, detail: string): void;
-  build(now: number): Omit<SimReport, 'remainingInventory'>;
+  build(now: number): Omit<SimReport, 'remainingInventory' | 'player'>;
 }
 
 export function createReportCollector(opts: {
