@@ -42,6 +42,8 @@ const chrome = process.env.E2E_CHROME ?? ['/usr/bin/google-chrome', '/usr/bin/ch
 const VP = {
   phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true },
   desktop: { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, isMobile: false, hasTouch: false },
+  // v6 11: a Galaxy A73 held sideways (phone mode); the same scene, the sim and the draw loop, wider than tall
+  phoneland: { viewport: { width: 915, height: 412 }, deviceScaleFactor: 2.625, isMobile: true, hasTouch: true },
 };
 
 async function ensureServer() {

@@ -286,3 +286,75 @@ html.mp-fill-lock body {
 [data-fullscreen='fill'] * {
   transition: none !important;
 }
+
+/* ---- phone mode (v6 11): root attribute data-phone = off | landscape | rotated | portrait ---- */
+[data-phone] {
+  --sa-t: env(safe-area-inset-top, 0px);
+  --sa-r: env(safe-area-inset-right, 0px);
+  --sa-b: env(safe-area-inset-bottom, 0px);
+  --sa-l: env(safe-area-inset-left, 0px);
+}
+/* phone mode is always full screen (native or the fill fallback); the HUD handles the safe areas, the canvas is full bleed */
+[data-phone='landscape'],
+[data-phone='portrait'],
+[data-phone='rotated'] {
+  padding: 0 !important;
+  overscroll-behavior: none;
+}
+/* CSS-rotated landscape for a phone held upright with the system rotation lock on: the root is turned 90 degrees clockwise.
+   Local top/right/bottom/left sit at screen right/bottom/left/top, so the safe-area variables are remapped. All canvas pointer
+   math goes through phone/rotate.ts (toLocal). */
+[data-phone='rotated'] {
+  position: fixed !important;
+  inset: auto !important;
+  top: 0 !important;
+  left: 0 !important;
+  width: 100vh !important;
+  width: 100dvh !important;
+  height: 100vw !important;
+  height: 100dvw !important;
+  transform-origin: 0 0;
+  transform: rotate(90deg) translateY(-100%);
+  z-index: 60;
+  --sa-t: env(safe-area-inset-right, 0px);
+  --sa-r: env(safe-area-inset-bottom, 0px);
+  --sa-b: env(safe-area-inset-left, 0px);
+  --sa-l: env(safe-area-inset-top, 0px);
+}
+[data-phone] .mp-bubble-text {
+  display: inline-block;
+  max-width: 26ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  vertical-align: bottom;
+}
+[data-phone] .mp-bubble {
+  pointer-events: auto;
+}
+[data-phone] .mp-bubble.mp-expanded .mp-bubble-text {
+  max-width: 60vw;
+  white-space: normal;
+}
+[data-phone] .mp-nametag {
+  font-size: 11px;
+}
+.mp-rotate-icon {
+  animation: mp-rotate-hint 2.4s ease-in-out infinite;
+}
+@keyframes mp-rotate-hint {
+  0%, 20% { transform: rotate(0deg); }
+  60%, 100% { transform: rotate(90deg); }
+}
+.mp-urgent-pulse {
+  animation: mp-urgent 1.2s ease-in-out infinite;
+}
+@keyframes mp-urgent {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(184, 134, 11, 0.55); }
+  50% { box-shadow: 0 0 0 6px rgba(184, 134, 11, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mp-rotate-icon,
+  .mp-urgent-pulse { animation: none; }
+}

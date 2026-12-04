@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { DoorOpen, Flame, Settings } from 'lucide-react';
+import { DoorOpen, Flame, Settings, Smartphone } from 'lucide-react';
 import { dialogueContent, recipesContent, rolesContent, staffContent } from '../../content/index.ts';
 import { staffLabels } from '../../diorama/labels.ts';
+import { deviceHints, isPhoneLike } from '../../diorama/quality.ts';
 import { createMiniPhoenix, type HotspotId, type MiniPhoenix, type PresetName, type SceneStatus, type SessionKind, type SessionSpec } from '../../diorama/index.ts';
 import type { CommandLogEntry } from '../../sim/replay.ts';
 import type { PhoenixDate } from '../../diorama/sky.ts';
@@ -36,6 +37,11 @@ import { CreditsPanel } from './Hud/CreditsPanel.tsx';
 import { MenuPanel } from './Hud/MenuPanel.tsx';
 import { FullscreenButton } from './Hud/FullscreenButton.tsx';
 import { FullscreenBottomBar, FullscreenTopBar } from './Hud/FullscreenBars.tsx';
+import { PhoneChooser, TapToPlay } from './Hud/PhoneChooser.tsx';
+import { PhoneLayer } from './Hud/PhoneLayer.tsx';
+import { PhoneMenu } from './Hud/PhoneMenu.tsx';
+import { RotatePrompt } from './Hud/RotatePrompt.tsx';
+import { enterPhoneMode, exitPhoneMode, watchOrientation, type PhoneLayout, type PhoneModeResult } from './phone/phoneMode.ts';
 import { JournalPanel } from './Hud/JournalPanel.tsx';
 import { loadPrefs, savePrefs, type Prefs, type QualityPref } from './Hud/prefs.ts';
 import { RehearsalPanel } from './Hud/RehearsalPanel.tsx';
@@ -53,7 +59,7 @@ import { ResultCard } from './Roles/ResultCard.tsx';
 import { RoleSheet, RoleTopBar } from './Roles/RoleHud.tsx';
 import { TablePicker } from './Roles/TablePicker.tsx';
 import { WalkInHud } from './Roles/WalkInHud.tsx';
-import { describeRoleEvent, labelOfTarget, panelEntries, roleOf } from './Roles/roleModel.ts';
+import { describeRoleEvent, dockActions, labelOfTarget, panelEntries, roleOf, type DockAction } from './Roles/roleModel.ts';
 import { ROLE_TEXT } from './Roles/roleText.ts';
 import { TryRoleDialog } from './Roles/TryRoleDialog.tsx';
 import { useRolePlay } from './Roles/useRolePlay.ts';
@@ -61,6 +67,8 @@ import { useRolePlay } from './Roles/useRolePlay.ts';
 type ButtonKey = CameraButtonKey;
 const PRESETS: Record<'center' | 'kitchen' | 'lane', PresetName> = { center: 'center', kitchen: 'kitchen', lane: 'lane' };
 const MAX_LOG = 14;
+const SHEET_FS = 'inset-x-0 top-12 bottom-14';
+const SHEET_PHONE = 'left-[5%] right-[5%] top-[5%] bottom-[5%] rounded-2xl border-2 border-[#2B2440]/30 shadow-xl';
 /** The ambient shop of the gift scene (busier than the rehearsal default; see src/content/ambient.json). */
 const STORY_BASE = ambientInputs();
 /** A BRB lasts five game minutes unless the person comes back earlier. */
@@ -86,6 +94,13 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
   const rootRef = useRef<HTMLElement | null>(null);
   const fsBtnRef = useRef<HTMLButtonElement | null>(null);
   const [fsMode, setFsMode] = useState<FullscreenMode>('off');
+  // phone mode (v6 11): chosen by the player; full screen + landscape, or the rotate prompt / CSS rotation fallbacks
+  const phoneLike = useMemo(() => isPhoneLike(deviceHints()), []);
+  const [phone, setPhone] = useState<{ result: PhoneModeResult; layout: PhoneLayout } | null>(null);
+  const phoneRef = useRef(phone);
+  const [landscapeNow, setLandscapeNow] = useState(() => (typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia('(orientation: landscape)').matches : false));
+  const [phoneMenuOpen, setPhoneMenuOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [inside, setInside] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -734,6 +749,12 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
   useEffect(() => {
     return onFullscreenChange((active) => {
       if (!active && fsModeRef.current === 'native') {
+        if (phoneRef.current) {
+          // the system back gesture left full screen: phone mode stays on in the fill layout
+          fsModeRef.current = 'fill';
+          setFsMode('fill');
+          return;
+        }
         fsModeRef.current = 'off';
         keepFocusRef.current = true;
         setFsMode('off');
@@ -758,7 +779,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || fsModeRef.current !== 'fill') return;
+      if (e.key !== 'Escape' || fsModeRef.current !== 'fill' || phoneRef.current) return;
       if (dialogOpenRef.current) return; // the dialog's own Escape handler closes it first
       const pop = popoverRef.current;
       if (pop.cameraOpen || pop.moreOpen || pop.logOpen) {
@@ -794,6 +815,50 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
       if (fsModeRef.current === 'off') toggleFullscreen();
     };
   }, [toggleFullscreen]);
+
+  // ---- phone mode (v6 11.2, 11.3): the request runs synchronously inside the click (user activation)
+  useEffect(() => {
+    phoneRef.current = phone;
+  }, [phone]);
+  const startPhone = useCallback(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    updatePrefs({ ...prefsRef.current, phoneMode: 'on' });
+    setPhoneMenuOpen(false);
+    void enterPhoneMode(el).then((result) => {
+      fsModeRef.current = result.fullscreen;
+      setFsMode(result.fullscreen);
+      setCameraOpen(false);
+      setMoreOpen(false);
+      setLandscapeNow(typeof window.matchMedia === 'function' ? window.matchMedia('(orientation: landscape)').matches : true);
+      setPhone({ result, layout: result.layout });
+    });
+  }, [updatePrefs]);
+  const exitPhone = useCallback(() => {
+    const p = phoneRef.current;
+    updatePrefs({ ...prefsRef.current, phoneMode: 'off' });
+    setPhoneMenuOpen(false);
+    setDrawerOpen(false);
+    if (!p) return;
+    phoneRef.current = null;
+    setPhone(null);
+    keepFocusRef.current = true;
+    fsModeRef.current = 'off';
+    setFsMode('off');
+    void exitPhoneMode(p.result);
+  }, [updatePrefs]);
+  const phoneActive = phone !== null;
+  useEffect(() => {
+    if (!phoneActive) return;
+    return watchOrientation((land) => {
+      setLandscapeNow(land);
+      // turning the phone sideways switches the CSS rotation and the prompt off; turning it back upright brings the prompt back
+      setPhone((cur) => (cur ? { ...cur, layout: land ? 'landscape' : cur.result.locked || cur.layout !== 'landscape' ? cur.layout : 'rotate_prompt' } : cur));
+    });
+  }, [phoneActive]);
+  useEffect(() => {
+    handleRef.current?.setPhoneCaps(phoneActive);
+  }, [phoneActive, ready]);
 
   // ---- role play: derived state, keyboard, rings
   const playing = role.playing;
@@ -899,7 +964,8 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
     else if (st === 'taken') role.act({ kind: 'check_table', tableId: tb.id });
   };
   const playedGuest = snapshot && playing && playing.target.kind === 'guest' ? snapshot.guests.find((g) => g.id === playing.target.id) : undefined;
-  const guestProps = { lang, fs, snapshot: snapshot!, speed, assistSec: prefs.assistSec, onSpeed: changeSpeed, onAssist: (sec: number) => updatePrefs({ ...prefs, assistSec: sec }), onAct: role.act };
+  const phoneLayoutProp = phoneActive ? ('phone' as const) : ('desktop' as const);
+  const guestProps = { lang, fs, layout: phoneLayoutProp, snapshot: snapshot!, speed, assistSec: prefs.assistSec, onSpeed: changeSpeed, onAssist: (sec: number) => updatePrefs({ ...prefs, assistSec: sec }), onAct: role.act };
   const roleSheet =
     snapshot && playing && playedRole ? (
       playedRole === 'guest_walk' ? (
@@ -910,6 +976,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
         <RoleSheet
           lang={lang}
           fs={fs}
+          layout={phoneLayoutProp}
           snapshot={snapshot}
           role={playedRole}
           label={playedLabel}
@@ -928,7 +995,21 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
         />
       )
     ) : null;
-  const roleBottom = role.result ? <ResultCard lang={lang} fs={fs} result={role.result} onClose={role.closeResult} /> : roleSheet;
+  const roleBottom = role.result ? <ResultCard lang={lang} fs={fs} layout={phoneLayoutProp} result={role.result} onClose={role.closeResult} /> : phoneActive ? null : roleSheet;
+
+  // phone layout: data-phone on the root, the dock, the drawer and the ≡ menu
+  const phoneLayout: PhoneLayout | null = phone ? (landscapeNow || phone.layout === 'landscape' ? 'landscape' : phone.layout) : null;
+  const phoneAttr = !phoneLayout ? 'off' : phoneLayout === 'landscape' ? 'landscape' : phoneLayout === 'css_rotated' ? 'rotated' : 'portrait';
+  const hudLayout = phoneAttr === 'portrait' ? ('portrait' as const) : ('landscape' as const);
+  const dock = useMemo(() => (phoneActive ? dockActions(roleCards, playedRole) : []), [phoneActive, roleCards, playedRole]);
+  const onDock = (a: DockAction) => {
+    if (a.action) role.act(a.action);
+    else setDrawerOpen(true);
+  };
+  const phoneToggle = () => {
+    if (phoneActive) exitPhone();
+    else startPhone();
+  };
 
   const fsButton = (compact: boolean) => <FullscreenButton ref={fsBtnRef} t={t} active={fs} compact={compact} onToggle={toggleFullscreen} />;
   const toggleLang = () => setLang((l) => (l === 'vi' ? 'en' : 'vi'));
@@ -957,7 +1038,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
           )}
         </div>
       )}
-      {session === 'rehearsal' && (
+      {session === 'rehearsal' && !phoneActive && (
         <div data-testid="rehearsal-banner" className={`absolute left-2 right-2 rounded-xl bg-[#2B2440]/90 text-[#FFF4DE] px-3 py-2 text-sm font-bold pointer-events-none ${playing ? 'top-28' : fs ? 'top-14' : 'top-2'}`}>
           {t.rehearsalBanner}
           <span className="block text-[11px] font-medium opacity-90">{t.rehearsalBannerNote}</span>
@@ -968,7 +1049,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
 
   const openingPanel =
     opening.phase !== 'done' ? (
-      <div className={fs ? 'absolute left-2 right-2 bottom-16 z-10 rounded-2xl bg-[#FFFDF9]/95 border border-[#5E463E]/20 p-3' : 'px-4 pt-2'} data-testid="opening-panel">
+      <div className={phoneActive ? 'absolute left-1/2 -translate-x-1/2 bottom-[72px] z-10 w-[min(70%,520px)] rounded-2xl bg-[#FFFDF9]/95 border border-[#5E463E]/20 p-3' : fs ? 'absolute left-2 right-2 bottom-16 z-10 rounded-2xl bg-[#FFFDF9]/95 border border-[#5E463E]/20 p-3' : 'px-4 pt-2'} data-testid="opening-panel">
         <p role="status" className="text-sm font-semibold text-[#241916]">
           {t.story[opening.phase]}
         </p>
@@ -1049,6 +1130,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
         onPrefs={updatePrefs}
         onOpenCredits={() => setCreditsOpen(true)}
         onClose={() => setSettingsOpen(false)}
+        phone={{ active: phoneActive, simulate: !phoneLike, onToggle: phoneToggle }}
       />
       <CreditsPanel open={creditsOpen} t={t} onClose={() => setCreditsOpen(false)} />
       <MenuPanel open={menuOpen} t={t} lang={lang} onClose={() => setMenuOpen(false)} />
@@ -1064,13 +1146,29 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
       ref={rootRef}
       data-testid="mini-phoenix-root"
       data-fullscreen={fsMode}
+      data-phone={phoneAttr}
       tabIndex={-1}
       onKeyDown={onRootKeyDown}
       className={fs ? `${fsMode === 'fill' ? 'mp-fill ' : ''}overflow-hidden flex flex-col outline-none` : 'rounded-2xl border border-[#5E463E]/20 bg-[#FFFDF9] overflow-hidden flex flex-col outline-none'}
       aria-label={t.scene}
       lang={lang}
     >
-      {!fs && <SceneHeader t={t} onToggleLang={toggleLang} actions={fsButton(false)} />}
+      {!fs && (
+        <SceneHeader
+          t={t}
+          onToggleLang={toggleLang}
+          actions={
+            <>
+              {phoneLike && (
+                <button type="button" onClick={startPhone} aria-label={t.phone.setting} data-testid="phone-toggle" className={BTN_PLAIN}>
+                  <Smartphone className="w-4 h-4" aria-hidden="true" />
+                </button>
+              )}
+              {fsButton(false)}
+            </>
+          }
+        />
+      )}
 
       <div className={fs ? 'relative flex-1 min-h-0' : 'relative'}>
         <div
@@ -1081,12 +1179,13 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
           {canvasChildren}
         </div>
 
-        {playing && playedRole && <RoleTopBar lang={lang} label={playedLabel} fs={fs} toast={role.toast} onExit={() => role.exit()} />}
-        {fs && (playing || role.result) && roleBottom}
+        {playing && playedRole && !phoneActive && <RoleTopBar lang={lang} label={playedLabel} fs={fs} toast={role.toast} onExit={() => role.exit()} />}
+        {fs && (phoneActive ? role.result : playing || role.result) && roleBottom}
 
         {fs && (
           <>
             {/* top bar: exit, clock, open chip, served, speed, language */}
+            {!phoneActive && (
             <FullscreenTopBar
               t={t}
               lang={lang}
@@ -1099,8 +1198,9 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
               onSpeed={changeSpeed}
               onToggleLang={toggleLang}
             />
+            )}
 
-            {unlocked && !playing && tickets.length > 0 && (
+            {unlocked && !playing && !phoneActive && tickets.length > 0 && (
               <div className="absolute top-12 inset-x-0 z-20 bg-[#FFFDF9]/85 pb-1" data-testid="fs-rail">
                 <TicketRail t={t} lang={lang} tickets={tickets} focused={focused} archetypeOf={archetypeOf} tableOf={tableOf} onFocus={focusTicket} />
               </div>
@@ -1145,31 +1245,36 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
             )}
 
             {rolePanel && !playing && (
-              <div id="role-region" data-testid="fs-role-sheet" className="absolute inset-x-0 top-12 bottom-14 z-30 overflow-auto bg-[#FFFDF9] pb-4">
+              <div id="role-region" data-testid="fs-role-sheet" className={`absolute z-30 overflow-auto bg-[#FFFDF9] pb-4 ${phoneActive ? SHEET_PHONE : SHEET_FS}`}>
                 {rolePanel}
               </div>
             )}
 
             {rehearsalSheetOpen && (
-              <div id="rehearsal-region" data-testid="fs-rehearsal-sheet" className="absolute inset-x-0 top-12 bottom-14 z-20 overflow-auto bg-[#FFFDF9] pb-4">
+              <div id="rehearsal-region" data-testid="fs-rehearsal-sheet" className={`absolute z-30 overflow-auto bg-[#FFFDF9] pb-4 ${phoneActive ? SHEET_PHONE : SHEET_FS}`}>
                 {rehearsalRegion}
               </div>
             )}
 
             {panelSheetOpen && (
-              <div id="settings-region" data-testid="fs-panel-sheet" className="absolute inset-x-0 top-12 bottom-14 z-30 overflow-auto bg-[#FFFDF9] pb-4">
+              <div id="settings-region" data-testid="fs-panel-sheet" className={`absolute z-30 overflow-auto bg-[#FFFDF9] pb-4 ${phoneActive ? SHEET_PHONE : SHEET_FS}`}>
                 {settingsRegion}
                 {journalPanel}
               </div>
             )}
 
             {/* the log stays mounted and live in every mode; the drawer only hides it visually */}
-            <div id="log-drawer" className={logOpen ? 'absolute inset-x-2 bottom-16 z-30 max-h-[45%] overflow-auto rounded-2xl border border-[#5E463E]/20 bg-[#FFFDF9] p-2' : 'sr-only'}>
+            <div id="log-drawer" className={logOpen ? `absolute z-30 overflow-auto rounded-2xl border border-[#5E463E]/20 bg-[#FFFDF9] p-2 ${phoneActive ? 'left-[5%] right-[5%] top-[10%] max-h-[80%]' : 'inset-x-2 bottom-16 max-h-[45%]'}` : 'sr-only'}>
+              {logOpen && phoneActive && (
+                <button type="button" onClick={() => setLogOpen(false)} className={`${BTN_PLAIN} mb-1`} data-testid="phone-log-close">
+                  {t.phone.close}
+                </button>
+              )}
               <ActivityLog t={t} lines={log} />
             </div>
 
             {/* bottom bar: camera menu, rehearsal, role, log drawer, more (the role sheet takes its place while playing) */}
-            {!playing && (
+            {!playing && !phoneActive && (
             <FullscreenBottomBar
               t={t}
               ready={ready}
@@ -1185,6 +1290,74 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
               onLog={() => { setLogOpen((o) => !o); setCameraOpen(false); setMoreOpen(false); }}
               onMore={() => { setMoreOpen((o) => !o); setCameraOpen(false); setLogOpen(false); }}
             />
+            )}
+
+            {phoneActive && (
+              <PhoneLayer
+                t={t}
+                lang={lang}
+                layout={hudLayout}
+                reducedMotion={reducedMotion}
+                ready={ready}
+                unlocked={unlocked}
+                inside={inside}
+                localTime={snapshot?.localTime}
+                shopOpen={shopOpen}
+                speed={speed}
+                snapshot={snapshot}
+                playedRole={snapshot && playing ? playedRole : null}
+                playedGuest={playedGuest}
+                roleLabel={playedLabel}
+                toast={role.toast}
+                rehearsal={session === 'rehearsal'}
+                dock={dock}
+                cardCount={roleCards.length}
+                drawerOpen={drawerOpen}
+                drawerTitle={playedLabel}
+                drawerContent={roleSheet}
+                onDrawer={setDrawerOpen}
+                onMenu={() => setPhoneMenuOpen(true)}
+                onBack={() => role.exit()}
+                onSpeed={changeSpeed}
+                onCamera={run}
+                onToggleInterior={toggleInterior}
+                onTryRole={() => role.setPanelOpen((o) => !o)}
+                onAct={role.act}
+                onDock={onDock}
+                onCardsOverflow={() => setDrawerOpen(true)}
+              >
+                {phoneMenuOpen && (
+                  <PhoneMenu
+                    t={t}
+                    ready={ready}
+                    unlocked={unlocked}
+                    inside={inside}
+                    lang={lang}
+                    speedSelect={
+                      unlocked && !playing ? (
+                        <select aria-label={t.speed} value={speed} onChange={(e) => changeSpeed(Number(e.target.value))} className="min-h-[44px] rounded-lg border border-[#5E463E]/20 bg-white px-1 text-[#241916]">
+                          <option value={0}>{t.pause}</option>
+                          {[...new Set([15, 30, 60, 120, 300, speed])].filter((v) => v > 0).sort((a, b) => a - b).map((v) => (
+                            <option key={v} value={v}>
+                              ×{v}
+                            </option>
+                          ))}
+                        </select>
+                      ) : null
+                    }
+                    storyControls={storyControls(true)}
+                    ticketRail={unlocked && !playing && tickets.length > 0 ? <TicketRail t={t} lang={lang} tickets={tickets} focused={focused} archetypeOf={archetypeOf} tableOf={tableOf} onFocus={focusTicket} /> : null}
+                    onCamera={run}
+                    onToggleRehearsal={() => setRehearsalOpen((o) => !o)}
+                    onLog={() => setLogOpen(true)}
+                    onSettings={() => setSettingsOpen(true)}
+                    onToggleLang={toggleLang}
+                    onExit={exitPhone}
+                    onClose={() => setPhoneMenuOpen(false)}
+                  />
+                )}
+                {phoneLayout === 'rotate_prompt' && <RotatePrompt t={t} reducedMotion={reducedMotion} onRotateForMe={() => setPhone((c) => (c ? { ...c, layout: 'css_rotated' } : c))} onPlayUpright={() => setPhone((c) => (c ? { ...c, layout: 'portrait' } : c))} />}
+              </PhoneLayer>
             )}
           </>
         )}
@@ -1228,6 +1401,9 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
           </div>
         </>
       )}
+
+      {phoneLike && prefs.phoneMode === null && !phoneActive && <PhoneChooser t={t} onYes={startPhone} onNo={() => updatePrefs({ ...prefs, phoneMode: 'off' })} />}
+      {prefs.phoneMode === 'on' && !phoneActive && <TapToPlay t={t} onTap={startPhone} />}
 
       {roleDialog && dialogRole && (
         <TryRoleDialog

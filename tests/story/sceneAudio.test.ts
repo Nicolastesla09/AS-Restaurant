@@ -49,9 +49,9 @@ test('preferences: defaults, sanitising and storage round trip', () => {
   assert.deepEqual(sanitizePrefs({ volume: 7, quality: 'ultra', nameTags: 'yes' }), { ...DEFAULT_PREFS, volume: 1 });
   const store = new Map<string, string>();
   const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
-  savePrefs({ nameMode: 'staff', assistSec: 30, soundOn: false, volume: 0.25, quality: 'low' }, storage);
+  savePrefs({ nameMode: 'staff', assistSec: 30, soundOn: false, volume: 0.25, quality: 'low', phoneMode: 'on' }, storage);
   assert.ok(store.has(PREFS_KEY));
-  assert.deepEqual(loadPrefs(storage), { nameMode: 'staff', assistSec: 30, soundOn: false, volume: 0.25, quality: 'low' });
+  assert.deepEqual(loadPrefs(storage), { nameMode: 'staff', assistSec: 30, soundOn: false, volume: 0.25, quality: 'low', phoneMode: 'on' });
   assert.equal(sanitizePrefs({ nameTags: false }).nameMode, 'off'); // the v4 switch
   assert.equal(sanitizePrefs({ assistSec: 45 }).assistSec, 90);
   assert.deepEqual(loadPrefs({ getItem: () => '{bad json' }), DEFAULT_PREFS);

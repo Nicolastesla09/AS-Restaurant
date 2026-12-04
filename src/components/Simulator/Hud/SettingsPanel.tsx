@@ -16,12 +16,14 @@ interface SettingsPanelProps {
   onPrefs: (next: Prefs) => void;
   onOpenCredits: () => void;
   onClose: () => void;
+  /** Phone mode switch: "Chế độ điện thoại" on a phone, "Giả lập điện thoại" elsewhere (testing). */
+  phone?: { active: boolean; simulate: boolean; onToggle: () => void };
 }
 
 const FIELD = 'min-h-[44px] rounded-lg border border-[#5E463E]/25 bg-white px-2 text-sm text-[#241916]';
 
 /** Settings (plan 10.1): name tags, sound and volume, quality, credits. Preferences are kept on this device. */
-export const SettingsPanel: React.FC<SettingsPanelProps> = ({ open, prefs, t, reducedMotion, soundLive, activeQuality, onPrefs, onOpenCredits, onClose }) => {
+export const SettingsPanel: React.FC<SettingsPanelProps> = ({ open, prefs, t, reducedMotion, soundLive, activeQuality, onPrefs, onOpenCredits, onClose, phone }) => {
   const closeRef = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     if (!open) return;
@@ -119,6 +121,13 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ open, prefs, t, re
             </p>
           ) : null}
         </div>
+
+        {phone && (
+          <label className="flex items-center gap-3 min-h-[44px] text-sm font-semibold">
+            <input type="checkbox" className="w-5 h-5" checked={phone.active} onChange={phone.onToggle} data-testid="pref-phone" />
+            {phone.simulate ? t.phone.settingSim : t.phone.setting}
+          </label>
+        )}
 
         <p className="text-xs text-[#5E463E]" data-testid="motion-note">
           {t.motionNote} {reducedMotion ? t.motionOn : t.motionOff}

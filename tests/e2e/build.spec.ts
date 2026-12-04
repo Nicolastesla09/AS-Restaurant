@@ -73,6 +73,8 @@ test('A20: strict CSP build (no wasm, no worker, no inline script): the owner ca
   page.on('pageerror', (e) => violations.push(String(e)));
   try {
     await page.emulateMedia({ reducedMotion: 'reduce' });
+    // the 390 px test viewport is also the screen, so the app would ask the phone-mode question first: answer it up front
+    await page.addInitScript(() => localStorage.setItem('mini_phoenix_prefs_v1', JSON.stringify({ phoneMode: 'off' })));
     await page.goto(`http://127.0.0.1:${port}/index.html?opening=skip&date=2026-12-03`);
     await expect(page.getByTestId('mini-phoenix-canvas')).toBeVisible({ timeout: 120_000 });
     await expect(page.getByText(/Giờ trong quán/)).toBeVisible({ timeout: 120_000 });

@@ -99,6 +99,13 @@ export function createFeedbackLayer(opts: FeedbackLayerOptions): FeedbackLayer {
   const root = el('div', 'mp-overlay');
   root.setAttribute('aria-hidden', 'true');
   opts.container.appendChild(root);
+  // phone mode: a bubble shows one line; a tap on it expands the full text for 4 s (CSS keys on [data-phone])
+  root.addEventListener('click', (e) => {
+    const b = (e.target as Element | null)?.closest?.('.mp-bubble');
+    if (!b) return;
+    b.classList.add('mp-expanded');
+    setTimeout(() => b.classList.remove('mp-expanded'), 4000);
+  });
   const queue = new BubbleQueue();
   const bubbleEls = new Map<string, HTMLElement>();
   const waitEls = new Map<string, { node: HTMLElement; kind: EmoteKind }>();
