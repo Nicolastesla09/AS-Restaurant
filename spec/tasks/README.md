@@ -27,12 +27,19 @@ Work through these in order. Each file is self-contained: goal, inputs, steps, f
 | [M20.md](M20.md) | Story guidance, hints and tap to move | UI + Sim + Render | M19 |
 | [M21.md](M21.md) | Loan Anh & Sơn moments; second golden (story shop) | Sim + Render + UI | M20 |
 | [M22.md](M22.md) | v6 acceptance, performance and docs | QA + All | M21 |
+| [M23.md](M23.md) | v6.1 weather in the sim and the HUD: seven states, live Phoenix weather with offline fallback, demand and seating effects, hot drinks, cooler restock, chip and panel; **third golden** (`weather-log.sha256`) | Sim + UI | M22 |
+| [M24.md](M24.md) | v6.1 weather looks and sound: tiered rain, wet roads, puddles, fog, lightning policy, dust, clouds, heat, umbrellas, kitchen and road changes, synthesised audio | Render + Blender + UI | M23 |
+| [M25.md](M25.md) | v6.1 the city: east block (jewelry, generic phone store, cinema), west block (pub with patio), store life, cards, city camera preset | Blender + Render + UI | M24 |
+| [M26.md](M26.md) | v6.1 the Phoenix airport: backdrop, planes, departures board, "Về Việt Nam" / "Bay đi Sydney" moment (UI only) | Blender + Render + UI | M25 |
+| [M27.md](M27.md) | v6.1 acceptance, performance and docs (A56-A72) | QA + All | M26 |
 
 M1 and M2 can run in parallel. M4 and M5 can start as soon as M1 fixes the layout and marker names, and they can run alongside M3.
 
 M0–M8 are done (`main` at `6b30259`). The v5 milestones land one at a time with green CI after each. M10 and M11 only depend on M9 and may run in either order; everything after M11 is sequential. Each v5 task names its plan sections as "v5 §n".
 
 M9–M15 and the perf pass are done (`main` at `13306e6`). The v6 milestones (M16–M22) also land one at a time, each leaving the app shippable. M16 (UI only) and M17 (assets and content only) touch different files and may run in parallel; M18 onwards is sequential. Each v6 task names its plan sections as "v6 §n". **Golden log rule (v6 §5.9):** `tests/sim/fixtures/default-log.sha256` changes only in M18's regeneration step; `story-log.sha256` is added in M21; any other change to either file means stop and ask Son.
+
+The v6.1 milestones (M23-M27, `spec/as_restaurant_v6_1_weather_city_addendum.md`, which wins over v6 where they conflict) follow M22 in order. **Golden log rule (v6.1 §4.9):** `default-log.sha256` and `story-log.sha256` do not change in any v6.1 milestone; `weather-log.sha256` is added once, in M23, in its own commit. Perf is a hard budget in every v6.1 milestone: tiered effects, merged geometry, draw calls reported before and after.
 
 ## Prompt template for the coding agent
 
