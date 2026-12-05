@@ -9,7 +9,7 @@ import type { SimEvent, BanhMiSpec } from '../../sim/types.ts';
 /** Instances: bottom bread, up to nine layers, top bread; the wrapped loaf uses one. */
 export const MAX_INSTANCES = 12;
 /** Farther than this from the viewer the build is not drawn (v6 3.7). */
-export const SHOW_WITHIN_M = 12;
+export const SHOW_WITHIN_M = 22;
 
 const BREAD = '#E8B96A';
 const PAPER = '#F4E6C8';

@@ -8,6 +8,8 @@ const SHOTS = process.env.SHOTS_DIR;
 const shot = async (page: Page, name: string) => {
   if (!SHOTS) return;
   mkdirSync(SHOTS, { recursive: true });
+  await page.evaluate(() => document.querySelector('[data-testid="mini-phoenix-canvas"]')?.scrollIntoView({ block: 'start' }));
+  await page.waitForTimeout(300);
   await page.screenshot({ path: `${SHOTS}/${name}.png` });
 };
 

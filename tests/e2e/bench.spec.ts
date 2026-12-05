@@ -9,6 +9,8 @@ const SHOTS = process.env.SHOTS_DIR;
 const shot = async (page: Page, name: string) => {
   if (!SHOTS) return;
   mkdirSync(SHOTS, { recursive: true });
+  await page.evaluate(() => document.querySelector('[data-testid="mini-phoenix-canvas"]')?.scrollIntoView({ block: 'start' }));
+  await page.waitForTimeout(300);
   await page.screenshot({ path: `${SHOTS}/${name}.png` });
 };
 
@@ -151,11 +153,20 @@ test('M19 A73: phone mode landscape, touch: the bench is a compact strip (<= 36 
   await shot(page, 'phone-bench-compact');
   await buildPerfect(page, want, false);
   await shot(page, 'phone-bench-perfect');
+  // the sandwich is also built in 3D on the counter (one InstancedMesh): bread, the layers, bread
+  const layers = await hook<{ visible: boolean; count: number; dist: number; tier: string } | null>(
+    page,
+    `(() => { let o = null; m.debug.scene.traverse((x) => { if (x.name === 'BanhMiLayers') o = x; }); if (!o) return null; const c = m.activeCamera.position; const b = m.debug.loaded.spots.spots.SPOT_banhmi_board.pos; return { visible: o.visible, count: o.count, dist: Math.hypot(c.x - b[0], c.y - b[1], c.z - b[2]), tier: String(m.debug.snapshot && 0) }; })()`,
+  );
+  expect(layers?.visible, '3D layers are shown while the bench is open').toBe(true);
+  expect(layers!.count).toBeGreaterThanOrEqual(4);
   // collapsible: a one-line pill remains
   await page.getByTestId('bench-toggle').click();
   const small = (await page.getByTestId('banhmi-bench').boundingBox())!;
   expect(small.height).toBeLessThan(70);
   await page.getByTestId('bench-toggle').click();
   await wrapAndCheck(page, false);
+  await settle(page, 1200);
+  await shot(page, 'phone-wrapped-loaf');
   await ctx.close();
 });

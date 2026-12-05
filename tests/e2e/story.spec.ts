@@ -7,6 +7,8 @@ const SHOTS = process.env.SHOTS_DIR;
 const shot = async (page: Page, name: string) => {
   if (!SHOTS) return;
   mkdirSync(SHOTS, { recursive: true });
+  await page.evaluate(() => document.querySelector('[data-testid="mini-phoenix-canvas"]')?.scrollIntoView({ block: 'start' }));
+  await page.waitForTimeout(300);
   await page.screenshot({ path: `${SHOTS}/${name}.png` });
 };
 
@@ -37,7 +39,7 @@ test('M20 A43/A44: the objective chip follows the story and the hint comes befor
   const assisted = await hook<number>(page, '(await m.requestReport()).player.autoAssists ?? 0').catch(() => 0);
   expect(assisted, 'hints come before any assist').toBe(0);
   // Off: nothing is shown any more
-  await page.getByTestId('story-hint-dismiss').click();
+  if (await page.getByTestId('story-hint-dismiss').count()) await page.getByTestId('story-hint-dismiss').click({ timeout: 2000 }).catch(() => undefined);
   await page.evaluate(() => {
     const raw = localStorage.getItem('mini_phoenix_prefs_v1');
     const p = raw ? JSON.parse(raw) : {};

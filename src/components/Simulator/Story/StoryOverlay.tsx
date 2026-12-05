@@ -16,7 +16,7 @@ export const StoryOverlay: React.FC<Props> = ({ lang, view, phone, onDismiss }) 
   const text = view.chapterDone ? STORY.texts.chapterDone[lang] : o?.text[lang];
   return (
     <div
-      className={`absolute left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-1 pointer-events-none ${phone ? 'top-2 max-w-[44%]' : 'top-14 max-w-[70%]'}`}
+      className={`absolute z-20 flex flex-col gap-1 pointer-events-none ${phone ? 'bottom-2 left-[128px] max-w-[36%] items-start' : 'top-14 left-1/2 -translate-x-1/2 max-w-[70%] items-center'}`}
       data-testid="story-overlay"
     >
       {text && (
