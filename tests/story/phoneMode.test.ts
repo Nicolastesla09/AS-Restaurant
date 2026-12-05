@@ -99,3 +99,9 @@ test('phoneMode pref: only on, off or null survive sanitising', () => {
   assert.equal(sanitizePrefs({ phoneMode: 'yes' }).phoneMode, null);
   assert.equal(sanitizePrefs({ phoneMode: true }).phoneMode, null);
 });
+
+test('guidance pref: auto, story, stuck or off; anything else is auto', () => {
+  assert.equal(DEFAULT_PREFS.guidance, 'auto');
+  for (const g of ['story', 'stuck', 'off'] as const) assert.equal(sanitizePrefs({ guidance: g }).guidance, g);
+  assert.equal(sanitizePrefs({ guidance: 'loud' }).guidance, 'auto');
+});
