@@ -9,5 +9,6 @@
   "saverTowers": 20,
   "trees": true,
   "shot": { "halfH": 45 },
+  "skyline": { "towers": 10, "x": -2, "z": -91, "scale": 1.15, "depth": 0.3, "haze": 0.38 },
   "name": { "vi": "Phố Downtown", "en": "Downtown" }
 }

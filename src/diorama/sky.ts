@@ -162,6 +162,8 @@ export interface SkyOptions {
   lamps?: readonly PointLight[];
   /** Called with the night amount (0-1) whenever the sky changes: drives glow materials. */
   onLights?(lights: number): void;
+  /** Called with the sky's look and the sun state whenever the sky changes: drives things that fade into the horizon (the far skyline). */
+  onLook?(look: SkyLook, state: SunState): void;
 }
 
 export interface Sky {
@@ -234,6 +236,7 @@ export function createSky(opts: SkyOptions): Sky {
       opts.hemi.intensity = look.hemiIntensity;
       for (const lamp of opts.lamps ?? []) lamp.intensity = 14 * state.lights;
       opts.onLights?.(state.lights);
+      opts.onLook?.(look, state);
       return state;
     },
     setTint(next) {

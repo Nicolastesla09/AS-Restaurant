@@ -4,7 +4,7 @@ export const FALLBACK_TEXT = 'Thư được giao riêng cho Anh.';
 export const FIXED_DATE = '2026-12-03';
 
 /** Opens the app on the Mini Phoenix scene and waits until the sim and the actors are running. */
-export async function openScene(page: Page, query = 'opening=skip', opts: { clock?: boolean; quality?: 'auto' | 'saver' | 'low' | 'medium' | 'high'; phoneMode?: 'on' | 'off' | null; weather?: 'clear' | 'live' | 'seasonal' | 'pick' } = {}): Promise<void> {
+export async function openScene(page: Page, query = 'opening=skip', opts: { clock?: boolean; quality?: 'auto' | 'saver' | 'low' | 'medium' | 'high'; phoneMode?: 'on' | 'off' | null; weather?: 'clear' | 'live' | 'seasonal' | 'pick'; intro?: boolean } = {}): Promise<void> {
   // Software GL runs far below 30 fps, so the adaptive quality would keep stepping down while a test runs: tests start with the
   // tier the app used to settle on in this browser (Low) unless they ask for another. The preference is read by the app at start.
   const quality = opts.quality ?? 'low';
@@ -20,7 +20,9 @@ export async function openScene(page: Page, query = 'opening=skip', opts: { cloc
       // storage blocked: the app falls back to auto
     }
   }, [quality, phoneMode, weather] as const);
-  await page.goto(`/?${query}&date=${FIXED_DATE}`);
+  // The opening establishing shot (north over the ridge, then an ease to the default view) is off in tests unless one asks for it:
+  // they all assume the default camera at start.
+  await page.goto(`/?${query}&date=${FIXED_DATE}${opts.intro ? '' : '&nointro'}`);
   await page.waitForFunction(() => (window as unknown as { __miniPhoenix?: { stats(): unknown } }).__miniPhoenix?.stats() != null, undefined, { timeout: 120_000 });
   await expect(page.getByTestId('mini-phoenix-canvas')).toBeVisible();
   if (opts.clock !== false) await expect(page.getByText(/Giờ trong quán|Shop time/)).toBeVisible();

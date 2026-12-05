@@ -52,6 +52,7 @@ import { createVisualRng } from './visualRng.ts';
 import { createRain, type RainFx } from './weather/rain.ts';
 import { createCity, type CityFx } from './city/build.ts';
 import { createDowntown, downtownPlacement, loadDowntownDoc, type DowntownDoc, type DowntownFx, type DowntownTier } from './city/downtown.ts';
+import { createSkyline, type SkylineFx } from './city/skyline.ts';
 import { city as cityData, type StoreKind } from '../story/city.ts';
 import { flashEnvelope, FLASH_COLOR, newLightning, stepLightning, type LightningState } from './weather/lightning.ts';
 import { weatherLook, type FlashMode, type WeatherLook } from './weather/look.ts';
@@ -80,6 +81,13 @@ const FLOOR_PLANE = new Plane(new Vector3(0, 1, 0), 0);
 const TAP_SLOP_PX = 8;
 /** Seconds of real time the golden-hour camera ease takes. */
 const GOLDEN_EASE_MS = 7000;
+/** The opening establishing shot: the camera starts north over the ridge (the Downtown skyline above it), holds, then eases to the default view. */
+const INTRO_HOLD_MS = 1500;
+const INTRO_EASE_MS = 2000;
+/** Frame of the establishing shot: ground point and half of the view height in metres (the widest the camera allows). */
+const INTRO_SHOT = { x: -2, z: -54, halfH: 46 };
+/** Once per page load, whatever the scene is remounted into. */
+let introPlayed = false;
 
 export interface SessionSpec {
   inputs: SimInputs;
@@ -244,6 +252,10 @@ export interface MiniPhoenix {
     /** Perf tooling only: the WebGL renderer and the sun, to switch single costs off and measure them. */
     renderer: WebGLRenderer;
     sun: DirectionalLight;
+    /** The opening establishing shot: 'easing' (hold or ease running), 'done', 'cancelled' by input, or 'off' (not played). */
+    intro(): 'off' | 'easing' | 'done' | 'cancelled';
+    /** The far skyline LOD: switched on by the tier, drawn now, on screen now (frustum), and its size; null without the OpenStreetMap data. */
+    skyline(): { enabled: boolean; shown: boolean; inView: boolean; towers: number; triangles: number } | null;
   };
   /** Re-reads the container size (full screen on iOS, where the visual viewport changes without a ResizeObserver entry). */
   resize(): void;
@@ -398,6 +410,9 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     cityFx?.setVisible(q.cityDetail);
     cityFx?.setPlaneCap(!q.cityDetail ? 0 : q.tier === 'high' ? 3 : 2);
     downtownFx?.setTier(downtownTierOf(q.tier));
+    skylineFx?.setEnabled(q.tier !== 'saver');
+    if (q.tier === 'saver') endIntro(true); // no skyline there: no establishing shot
+    checkDowntownView();
     applyWeather();
     options.onQuality?.(q);
   };
@@ -411,6 +426,9 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
   let cityFx: CityFx | null = null;
   // OpenStreetMap downtown backdrop: loaded next to the scene, static, culled as one block (src/diorama/city/downtown.ts)
   let downtownFx: DowntownFx | null = null;
+  // the far skyline LOD (tallest towers in one mesh behind the ridge): everywhere except the Downtown view; off on Battery saver
+  let skylineFx: SkylineFx | null = null;
+  let skyLook: { horizon: string; daylight: number; dir: [number, number, number] } | null = null;
   let downtownInView = false;
   let downtownLabels = false;
   const downtownTierOf = (t: QualityTier): DowntownTier => (t === 'saver' ? 'saver' : t === 'low' ? 'low' : 'full');
@@ -422,18 +440,54 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     cam.updateMatrixWorld(true);
     downtownMat.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
     downtownFrustum.setFromProjectionMatrix(downtownMat);
-    const inView = views?.mode !== 'interior' && downtownFrustum.intersectsBox(downtownFx.box());
+    const outside = views?.mode !== 'interior';
+    const blockInView = outside && downtownFrustum.intersectsBox(downtownFx.box());
+    // street names (and the detailed block, once the skyline LOD is on) belong to the Downtown view: the camera centred over the block,
+    // not merely peeking in. Everywhere else the skyline LOD stands in for it, so the two never show together.
+    const e = downtownFx.extent();
+    const over = blockInView && rig!.target.x >= e.minX && rig!.target.x <= e.maxX && rig!.target.z >= e.minZ && rig!.target.z <= e.maxZ;
+    const lod = !!skylineFx && skylineFx.enabled;
+    downtownFx.setBlockShown(!lod || over);
+    skylineFx?.setSuppressed(over);
+    const inView = (downtownFx.blockShown && blockInView) || (!!skylineFx && skylineFx.shown && outside && downtownFrustum.intersectsBox(skylineFx.box()));
     if (inView !== downtownInView) {
       downtownInView = inView;
       options.onDowntownView?.(inView);
     }
-    // street names show while the camera is centred over the downtown block (the Downtown view), not while it only peeks in
-    const e = downtownFx.extent();
-    const over = inView && rig!.target.x >= e.minX && rig!.target.x <= e.maxX && rig!.target.z >= e.minZ && rig!.target.z <= e.maxZ;
     if (over !== downtownLabels) {
       downtownLabels = over;
       downtownFx.setLabels(over);
     }
+  };
+  // ---- opening establishing shot (render and camera only): north over the ridge, hold, ease down to the default view; any input ends it
+  let introState: 'off' | 'easing' | 'done' | 'cancelled' = 'off';
+  const introEvents = ['pointerdown', 'wheel', 'keydown', 'touchstart'] as const;
+  const onIntroInput = () => endIntro(true);
+  const endIntro = (cancel: boolean) => {
+    if (introState !== 'easing') return;
+    introState = cancel ? 'cancelled' : 'done';
+    for (const ev of introEvents) document.removeEventListener(ev, onIntroInput, true);
+    if (cancel) rig?.setPreset('center'); // hand over to the normal default view at once
+    requestRender();
+  };
+  const startIntro = () => {
+    if (introPlayed || !rig || !skylineFx || !skylineFx.enabled || reduced || views?.mode === 'interior') return;
+    if (new URLSearchParams(window.location.search).has('nointro')) return;
+    introPlayed = true;
+    rig.cutTo(INTRO_SHOT.x, INTRO_SHOT.z, INTRO_SHOT.halfH);
+    const hold = Number(new URLSearchParams(window.location.search).get('introhold')); // tests: a longer hold keeps the first frame still
+    if (!rig.easeToPreset('center', INTRO_EASE_MS, Number.isFinite(hold) && hold > 0 ? hold : INTRO_HOLD_MS)) return;
+    introState = 'easing';
+    for (const ev of introEvents) document.addEventListener(ev, onIntroInput, { capture: true, passive: true });
+    requestRender();
+  };
+  const skylineInFrustum = (): boolean => {
+    const cam = rig?.camera;
+    if (!skylineFx || !cam || views?.mode === 'interior') return false;
+    cam.updateMatrixWorld(true);
+    downtownMat.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    downtownFrustum.setFromProjectionMatrix(downtownMat);
+    return skylineFx.shown && downtownFrustum.intersectsBox(skylineFx.box());
   };
   let speedNow = 15;
   let weatherSnap: SnapshotWeather | null = null;
@@ -564,6 +618,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     const state = sky.setLocalSec(sec);
     cityFx?.setLights(sec, nightAmount);
     downtownFx?.setNight(nightAmount);
+    skylineFx?.setNight(nightAmount);
     if (cityFx && quality.settings.cityDetail && active === 'story') cityFx.setClock(sec, weatherSnap?.id ?? 'clear', speedNow, reduced);
     noteSun();
     hemiBase.copy(hemi.color);
@@ -742,6 +797,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
         return;
       }
       const eased = rig.tick(Math.min(dt, 100));
+      if (introState === 'easing' && !rig.easing) endIntro(false);
       stepFollow(dt);
       const moving = (views?.tick(Math.min(dt, 100)) ?? false) || followAmtLive;
       updateSky(false);
@@ -983,6 +1039,10 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       lon: sceneConfig.lon,
       rotationDeg: sceneConfig.rotation_deg,
       date: baseDate,
+      onLook: (look, state) => {
+        skyLook = { horizon: look.horizon, daylight: state.daylight, dir: state.direction };
+        skylineFx?.setSky(look.horizon, state.daylight, state.direction);
+      },
       onLights: (amount) => {
         scene3d.factory.setNight(amount);
         actors?.setNight(amount);
@@ -1120,6 +1180,14 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
         downtownFx = createDowntown(osmDoc, scene3d.factory.gradientMap, downtownPlacement);
         downtownFx.setTier(downtownTierOf(quality.settings.tier));
         scene.add(downtownFx.object);
+        const sk = downtownPlacement.skyline;
+        if (sk) {
+          skylineFx = createSkyline(osmDoc, downtownPlacement, sk);
+          skylineFx.setEnabled(quality.settings.tier !== 'saver');
+          skylineFx.setNight(nightAmount);
+          if (skyLook) skylineFx.setSky(skyLook.horizon, skyLook.daylight, skyLook.dir);
+          scene.add(skylineFx.object);
+        }
         const de = downtownFx.extent();
         // the towers rise on screen, so the pan limit reaches further north than the ground slab does
         scene3d.bounds.expandByPoint(new Vector3(de.minX, 0, de.minZ - downtownFx.box().max.y * 0.9));
@@ -1156,6 +1224,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       applyPost();
       resize();
       rig.setPreset('center');
+      startIntro();
       detachControls = attachControls(canvas, controlTarget(rig));
       canvas.addEventListener('pointerdown', onPointerDown);
       canvas.addEventListener('pointerup', onPointerUp);
@@ -1468,6 +1537,8 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
         },
         fx,
         post,
+        intro: () => introState,
+        skyline: () => (skylineFx ? { enabled: skylineFx.enabled, shown: skylineFx.shown, inView: skylineInFrustum(), ...skylineFx.stats() } : null),
         snapToWalkable: (x: number, z: number) => actors?.snapToWalkable(x, z) ?? null,
         followState: () =>
           followId && followRig
@@ -1521,6 +1592,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       canvas.removeEventListener('pointerup', onPointerUp);
       cityFx?.dispose();
       downtownFx?.dispose();
+      skylineFx?.dispose();
       rain?.dispose();
       veil.remove();
       flashEl.remove();
