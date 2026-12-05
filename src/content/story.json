@@ -1,0 +1,294 @@
+{
+  "version": 1,
+  "note": "Story chapters, objectives and hints for role play (v6 6). UI only: nothing here sends a command. All text is editable. Predicates are a closed set (objectives.ts parseStory rejects unknown keys); the *.moment objectives come with M21.",
+  "hints": {
+    "pulseMs": [3000, 8000],
+    "toastMs": [5000, 18000],
+    "pulseShare": 0.35,
+    "toastShare": 0.7,
+    "idleNoteMs": 35000,
+    "minToastGapMs": 12000,
+    "rejectBurst": { "count": 2, "withinMs": 10000 },
+    "maxPerObjective": 3,
+    "toastShowMs": 3500
+  },
+  "texts": {
+    "assistNote": { "vi": "AI sẽ làm giúp việc này", "en": "The AI will do this one for you" },
+    "nextTime": { "vi": "Lần sau thử tự làm nhé", "en": "Next time, try it yourself" },
+    "quiet": { "vi": "Đang vắng khách — đi dạo, ghé thăm Loan Anh, hoặc thử vai khác", "en": "It is quiet: take a walk, visit Loan Anh, or try another role" },
+    "waiting": { "vi": "Có {n} việc đang chờ bạn", "en": "{n} jobs are waiting for you" },
+    "urgent": { "vi": "Nhấc nắp ngay!", "en": "Lift the lid now!" },
+    "benchDwell": { "vi": "Xem phiếu: {what}", "en": "Check the ticket: {what}" },
+    "cantGo": { "vi": "Không vào được chỗ này", "en": "You can't go there" },
+    "backToWork": { "vi": "Quay lại làm việc", "en": "Back to work" },
+    "skip": { "vi": "Bỏ qua", "en": "Skip" },
+    "chapterDone": { "vi": "Xong chương này! Bạn muốn đi dạo hay thử vai khác?", "en": "Chapter done! Walk around, or try another role?" },
+    "reject": {
+      "station_busy": { "vi": "Lò đang bận, thử phiếu khác trước nhé", "en": "That station is busy, try another ticket first" },
+      "busy": { "vi": "Đang bận tay, đợi xíu rồi làm tiếp", "en": "Your hands are full, wait a moment" },
+      "wrong_dish": { "vi": "Nghe khách nói lại món rồi chọn nhé", "en": "Listen to the guest again and pick the dish" },
+      "wrong_option": { "vi": "Xem lại phần khách dặn (chip Khách nói)", "en": "Check what the guest asked for (the Guest said chip)" },
+      "id_needed": { "vi": "Xem ID của khách trước nhé", "en": "Check the guest's ID first" },
+      "not_ready": { "vi": "Chưa tới lượt việc này", "en": "That one is not ready yet" },
+      "default": { "vi": "Thử việc khác trong danh sách nhé", "en": "Try another job on the list" }
+    }
+  },
+  "places": [
+    { "id": "board", "marker": "SPOT_banhmi_board", "roles": ["cook"], "vi": "Quầy bánh mì", "en": "Bánh mì bench" },
+    { "id": "stove", "marker": "SPOT_stove", "roles": ["cook"], "vi": "Bếp niêu", "en": "Claypot stove" },
+    { "id": "oven", "marker": "SPOT_oven", "roles": ["cook"], "vi": "Lò nướng bánh", "en": "Bread oven" },
+    { "id": "counter", "marker": "SPOT_counter_staff", "roles": ["cashier", "owner"], "vi": "Quầy thu ngân", "en": "Cashier counter" },
+    { "id": "bar", "marker": "SPOT_bar", "roles": ["cashier", "owner"], "vi": "Quầy nước", "en": "Drinks bar" },
+    { "id": "host", "marker": "SPOT_host", "roles": ["owner", "cashier"], "vi": "Cửa đón khách", "en": "Host stand" },
+    { "id": "door", "marker": "SPOT_way_door_in", "roles": ["guest_walk"], "vi": "Cửa quán", "en": "Front door" },
+    { "id": "patio", "marker": "SPOT_patio", "roles": ["owner", "guest_walk"], "vi": "Hiên ngoài", "en": "Patio" }
+  ],
+  "roles": {
+    "cook": {
+      "title": { "vi": "Ca bếp trưa", "en": "The lunch shift in the kitchen" },
+      "intro": { "vi": "11:00 · Quán vừa mở. Bạn vào bếp, Loan Anh ra quầy.", "en": "11:00 · The shop just opened. You take the kitchen; Loan Anh takes the front." },
+      "objectives": [
+        {
+          "id": "cook.walk", "optional": true, "after": [],
+          "text": { "vi": "Nhấn vào quầy bánh mì để đi tới đó", "en": "Tap the bánh mì bench to walk there" },
+          "hints": [{ "vi": "Nhấn thẳng vào quầy gỗ có khay rau.", "en": "Tap the wooden bench with the herb trays." }],
+          "target": { "kind": "spot", "marker": "SPOT_banhmi_board" },
+          "done": { "any": [{ "event": "player_moved" }, { "event": "player_action" }] }
+        },
+        {
+          "id": "cook.first", "after": [],
+          "text": { "vi": "Có phiếu mới! Nhấn Làm trên phiếu đầu tiên", "en": "A new ticket! Tap Do it on the first one" },
+          "beat": { "vi": "Phiếu {ticket}: {dish}.", "en": "Ticket {ticket}: {dish}." },
+          "hints": [{ "vi": "Nhấn nút Làm (hoặc Nướng) trên phiếu.", "en": "Tap the Do it (or Toast) button on the ticket." }, { "vi": "Phiếu nằm ở danh sách việc bên dưới.", "en": "The ticket is in the job list below." }],
+          "target": { "kind": "prompt", "prompt": "cook_step" },
+          "done": { "event": "player_action", "where": { "action.kind": "cook_step" } }
+        },
+        {
+          "id": "cook.toast", "after": ["cook.first"],
+          "text": { "vi": "Nướng bánh: phiếu ghi bánh thường hay ổ lớn?", "en": "Toast the bread: does the ticket say regular or large loaf?" },
+          "hints": [{ "vi": "Chọn Bánh thường hoặc Ổ lớn đúng như phiếu.", "en": "Pick Regular or Large loaf to match the ticket." }],
+          "target": { "kind": "prompt", "prompt": "cook_step", "step": "toast" },
+          "done": { "event": "step_started", "where": { "step": "toast" }, "by": "player" }
+        },
+        {
+          "id": "cook.build", "after": ["cook.toast"],
+          "text": { "vi": "Kẹp bánh mì đúng như phiếu (xem chip trên phiếu)", "en": "Build the bánh mì exactly as the ticket says (see the chips)" },
+          "beat": { "vi": "Phiếu {ticket}: {dish}. Xem chip để biết khách dặn gì.", "en": "Ticket {ticket}: {dish}. The chips show what the guest asked for." },
+          "hints": [{ "vi": "Nhấn Kẹp để mở bàn kẹp bánh mì.", "en": "Tap Build to open the bench." }, { "vi": "Chạm từng khay đúng như chip trên phiếu, rồi Gói xong.", "en": "Tap each tray as the chips say, then Wrap up." }],
+          "target": { "kind": "prompt", "prompt": "build_start" },
+          "done": { "event": "banh_mi_built", "where": { "by": "player", "accuracy": 1 } }
+        },
+        {
+          "id": "cook.crisp", "after": ["cook.first"],
+          "availableWhen": { "has": "prompt", "kind": "cook_step", "urgent": true },
+          "text": { "vi": "Nhấc nắp niêu đúng lúc để cơm cháy giòn", "en": "Lift the claypot lid in time for a crisp crust" },
+          "hints": [{ "vi": "Nhấn Nhấc nắp khi thẻ chuyển vàng.", "en": "Tap Lift the lid while the card is yellow." }],
+          "target": { "kind": "prompt", "prompt": "cook_step", "urgent": true },
+          "done": { "event": "lid_lifted" }
+        },
+        {
+          "id": "cook.soup", "optional": true, "after": ["cook.first"],
+          "availableWhen": { "has": "prompt", "kind": "cook_step", "step": "blanch" },
+          "text": { "vi": "Trụng bánh phở rồi chan nước dùng", "en": "Blanch the noodles, then ladle the broth" },
+          "hints": [{ "vi": "Nhấn Trụng bánh phở trên phiếu.", "en": "Tap the Blanch step on the ticket." }],
+          "target": { "kind": "prompt", "prompt": "cook_step", "step": "blanch" },
+          "done": { "event": "step_finished", "where": { "step": "bowl" } }
+        },
+        {
+          "id": "cook.rush", "after": ["cook.build", "cook.crisp"],
+          "text": { "vi": "Qua giờ cao điểm: 5 khách hài lòng", "en": "Get through the rush: 5 happy guests" },
+          "hints": [{ "vi": "Làm phiếu cũ nhất trước.", "en": "Do the oldest ticket first." }],
+          "target": null,
+          "done": { "count": 5, "of": { "event": "guest_finished", "where": { "satisfaction": { "gte": 70 } } } }
+        },
+        {
+          "id": "cook.free", "after": ["cook.rush"],
+          "text": { "vi": "Xong ca! Giờ tự do: nhấn chỗ khác để đi dạo, hoặc thử vai khác", "en": "Shift done! Free time: tap anywhere to walk around, or try another role" },
+          "hints": [],
+          "target": null,
+          "done": { "event": "never" }
+        }
+      ]
+    },
+    "cashier": {
+      "title": { "vi": "Quầy thu ngân", "en": "The cashier counter" },
+      "intro": { "vi": "11:00 · Bạn đứng quầy. Chào khách, nghe món, ghi đúng ý họ.", "en": "11:00 · You are at the counter. Greet, listen, and write down exactly what they ask." },
+      "objectives": [
+        {
+          "id": "cash.greet", "after": [],
+          "text": { "vi": "Chào khách bằng đúng ngôn ngữ của họ", "en": "Greet the guest in their own language" },
+          "hints": [{ "vi": "Nhấn Chào (ngôn ngữ khách đang nói).", "en": "Tap Greet (in the guest's language)." }],
+          "target": { "kind": "prompt", "prompt": "greet" },
+          "done": { "event": "guest_greeted", "where": { "matched": true }, "by": "player" }
+        },
+        {
+          "id": "cash.listen", "after": ["cash.greet"],
+          "text": { "vi": "Nghe khách dặn và ghi đúng món, đúng ý", "en": "Listen and write the order exactly as asked" },
+          "hints": [{ "vi": "Đọc chip Khách nói rồi chọn món và các lựa chọn.", "en": "Read the Guest said chip, then pick the dish and options." }],
+          "target": { "kind": "prompt", "prompt": "take_order" },
+          "done": { "event": "order_placed", "by": "player" }
+        },
+        {
+          "id": "cash.drink", "optional": true, "after": ["cash.greet"],
+          "text": { "vi": "Khách muốn uống gì? Thêm nước", "en": "What would they drink? Add a drink" },
+          "hints": [{ "vi": "Chọn một ly ở hàng + Nước.", "en": "Pick one in the + Drink row." }],
+          "target": { "kind": "hud", "id": "order-drinks" },
+          "done": { "event": "order_placed", "where": { "drinkId": { "ne": null } }, "by": "player" }
+        },
+        {
+          "id": "cash.id", "after": ["cash.greet"],
+          "availableWhen": { "has": "prompt", "kind": "check_id" },
+          "text": { "vi": "Khách gọi bia: xem ID trước", "en": "The guest ordered beer: check their ID first" },
+          "hints": [{ "vi": "Nhấn Xem ID.", "en": "Tap Check ID." }],
+          "target": { "kind": "prompt", "prompt": "check_id" },
+          "done": { "event": "id_checked", "by": "player" }
+        },
+        {
+          "id": "cash.make", "after": ["cash.listen"],
+          "availableWhen": { "has": "prompt", "kind": "drink_step" },
+          "text": { "vi": "Pha ly nước cho khách", "en": "Make the guest's drink" },
+          "hints": [{ "vi": "Mở tab Pha nước hoặc nhấn Nước.", "en": "Open the Drinks tab or tap Drinks." }],
+          "target": { "kind": "prompt", "prompt": "drink_step" },
+          "done": { "event": "step_finished", "where": { "ticketId": { "ne": null } }, "by": "player" }
+        },
+        {
+          "id": "cash.handoff", "after": ["cash.listen"],
+          "text": { "vi": "Đóng túi và giao món", "en": "Pack the bag and hand it over" },
+          "hints": [{ "vi": "Nhấn Giao ở tab Giao món.", "en": "Tap Hand off in the Hand-off tab." }],
+          "target": { "kind": "prompt", "prompt": "service_step" },
+          "done": { "event": "handed_off", "by": "player" }
+        },
+        {
+          "id": "cash.free", "after": ["cash.handoff"],
+          "text": { "vi": "Xong ca! Giờ tự do: đi dạo hoặc thử vai khác", "en": "Done! Free time: walk around or try another role" },
+          "hints": [],
+          "target": null,
+          "done": { "event": "never" }
+        }
+      ]
+    },
+    "owner": {
+      "title": { "vi": "Phòng ăn của Loan Anh", "en": "Loan Anh's dining room" },
+      "intro": { "vi": "11:00 · Bạn là chủ quán: đón khách, xếp bàn, bưng món, hỏi thăm, dọn bàn.", "en": "11:00 · You run the room: greet, seat, serve, check in, clear." },
+      "objectives": [
+        {
+          "id": "owner.greet", "after": [],
+          "text": { "vi": "Chào khách ở cửa", "en": "Greet a guest at the door" },
+          "hints": [{ "vi": "Nhấn Chào trên khách đang chờ.", "en": "Tap Greet on a waiting guest." }],
+          "target": { "kind": "prompt", "prompt": "greet" },
+          "done": { "event": "guest_greeted", "by": "player" }
+        },
+        {
+          "id": "owner.seat", "after": ["owner.greet"],
+          "text": { "vi": "Xếp nhóm khách vào bàn vừa đủ chỗ", "en": "Seat the party at a table that fits" },
+          "hints": [{ "vi": "Nhấn Xếp bàn rồi chạm bàn trên sơ đồ.", "en": "Tap Seat, then tap a table on the plan." }],
+          "target": { "kind": "prompt", "prompt": "seat" },
+          "done": { "event": "guest_seated", "by": "player" }
+        },
+        {
+          "id": "owner.run", "after": ["owner.seat"],
+          "text": { "vi": "Bưng món ra bàn", "en": "Carry the food to the table" },
+          "hints": [{ "vi": "Nhấn Bưng khi món sẵn sàng.", "en": "Tap Serve when the food is ready." }],
+          "target": { "kind": "prompt", "prompt": "service_step" },
+          "done": { "event": "step_finished", "where": { "step": "run" }, "by": "player" }
+        },
+        {
+          "id": "owner.check", "after": ["owner.seat"],
+          "text": { "vi": "Hỏi thăm một bàn", "en": "Check in on a table" },
+          "hints": [{ "vi": "Nhấn Hỏi thăm, hoặc nhấn bàn đang ăn.", "en": "Tap Check in, or tap a table that is eating." }],
+          "target": { "kind": "prompt", "prompt": "check_table" },
+          "done": { "event": "table_checked", "by": "player" }
+        },
+        {
+          "id": "owner.bus", "after": ["owner.seat"],
+          "text": { "vi": "Dọn một bàn", "en": "Clear a table" },
+          "hints": [{ "vi": "Nhấn Dọn, hoặc nhấn bàn bẩn trên sơ đồ.", "en": "Tap Clear, or tap a dirty table on the plan." }],
+          "target": { "kind": "prompt", "prompt": "bus" },
+          "done": { "event": "table_bussed", "by": "player" }
+        },
+        {
+          "id": "owner.free", "after": ["owner.bus"],
+          "text": { "vi": "Xong ca! Đi dạo ngoài hiên hoặc thử vai khác", "en": "Done! Stroll to the patio or try another role" },
+          "hints": [],
+          "target": { "kind": "spot", "marker": "SPOT_patio" },
+          "done": { "event": "never" }
+        }
+      ]
+    },
+    "guest_walk": {
+      "title": { "vi": "Một bữa trưa ở AS", "en": "Lunch at AS" },
+      "intro": { "vi": "Bạn là khách. Vào quán, gọi bánh mì theo ý mình, ăn và khen món nếu thích.", "en": "You are a guest. Walk in, order a bánh mì your way, eat, and say so if you love it." },
+      "objectives": [
+        {
+          "id": "walk.door", "after": [],
+          "text": { "vi": "Nhấn vào cửa quán để đi vào", "en": "Tap the shop door to walk in" },
+          "hints": [{ "vi": "Nhấn vào cửa kính của quán.", "en": "Tap the glass door of the shop." }],
+          "target": { "kind": "spot", "marker": "SPOT_way_door_in" },
+          "done": { "any": [{ "has": "guest_phase", "phase": "waiting_order" }, { "has": "guest_phase", "phase": "ordering" }, { "has": "guest_phase", "phase": "waiting_food" }, { "has": "guest_phase", "phase": "waiting_seat" }, { "has": "guest_phase", "phase": "eating" }] }
+        },
+        {
+          "id": "walk.order", "after": ["walk.door"],
+          "text": { "vi": "Gọi bánh mì theo ý bạn: thêm pate? ổ lớn? nhiều ớt?", "en": "Order a bánh mì your way: pâté? large loaf? extra chili?" },
+          "hints": [{ "vi": "Chọn bánh mì rồi đổi vài lựa chọn.", "en": "Pick a bánh mì and change a few options." }],
+          "target": { "kind": "hud", "id": "guest-order" },
+          "done": { "event": "player_action", "where": { "action.kind": "choose_order" } }
+        },
+        {
+          "id": "walk.drink", "optional": true, "after": ["walk.order"],
+          "text": { "vi": "Gọi thêm một ly nước", "en": "Add a drink" },
+          "hints": [{ "vi": "Chọn một ly ở hàng + Nước.", "en": "Pick one in the + Drink row." }],
+          "target": { "kind": "hud", "id": "order-drinks" },
+          "done": { "event": "player_action", "where": { "action.kind": "choose_order", "action.drinkId": { "ne": null } } }
+        },
+        {
+          "id": "walk.eat", "after": ["walk.order"],
+          "text": { "vi": "Ăn và khen món nếu thích", "en": "Eat, and compliment the food if you like it" },
+          "hints": [{ "vi": "Nhấn Khen món khi ăn xong.", "en": "Tap Compliment when you are done." }],
+          "target": { "kind": "hud", "id": "guest-praise" },
+          "done": { "any": [{ "event": "player_action", "where": { "action.kind": "compliment" } }, { "event": "guest_finished" }] }
+        },
+        {
+          "id": "walk.leave", "after": ["walk.eat"],
+          "text": { "vi": "Ra về", "en": "Head out" },
+          "hints": [{ "vi": "Nhấn Ra về.", "en": "Tap Leave." }],
+          "target": { "kind": "hud", "id": "guest-leave" },
+          "done": { "event": "guest_finished" }
+        }
+      ]
+    },
+    "guest_car": {
+      "title": { "vi": "Ghé làn xe", "en": "The drive-thru" },
+      "intro": { "vi": "Bạn lái xe vào làn. Tới loa, gọi món, trả tiền ở cửa sổ rồi lái đi.", "en": "You pull into the lane. Order at the speaker, pay at the window, drive off." },
+      "objectives": [
+        {
+          "id": "car.speaker", "after": [],
+          "text": { "vi": "Lái tới loa gọi món", "en": "Drive up to the speaker" },
+          "hints": [{ "vi": "Nhấn Lái tới khi nút sáng lên.", "en": "Tap Drive on when the button lights up." }],
+          "target": { "kind": "hud", "id": "car-drive" },
+          "done": { "event": "player_action", "where": { "action.kind": "drive" } }
+        },
+        {
+          "id": "car.order", "after": ["car.speaker"],
+          "text": { "vi": "Gọi món ở loa", "en": "Order at the speaker" },
+          "hints": [{ "vi": "Chọn món rồi nhấn Gọi món.", "en": "Pick a dish, then tap Place order." }],
+          "target": { "kind": "hud", "id": "car-board" },
+          "done": { "event": "player_action", "where": { "action.kind": "choose_order" } }
+        },
+        {
+          "id": "car.pay", "after": ["car.order"],
+          "text": { "vi": "Trả tiền ở cửa sổ", "en": "Pay at the window" },
+          "hints": [{ "vi": "Nhấn Trả tiền.", "en": "Tap Pay." }],
+          "target": { "kind": "hud", "id": "car-pay" },
+          "done": { "event": "player_action", "where": { "action.kind": "pay" } }
+        },
+        {
+          "id": "car.leave", "after": ["car.pay"],
+          "text": { "vi": "Lái đi", "en": "Drive away" },
+          "hints": [{ "vi": "Nhấn Lái đi.", "en": "Tap Drive away." }],
+          "target": { "kind": "hud", "id": "car-drive" },
+          "done": { "event": "guest_finished" }
+        }
+      ]
+    }
+  }
+}
