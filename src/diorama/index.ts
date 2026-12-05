@@ -185,6 +185,10 @@ export interface MiniPhoenix {
   setNightPreview(on: boolean): void;
   /** Moves the camera to a store of the east or west block (v6.1 8), or to the east block when none is named. */
   focusCity(id?: StoreKind): void;
+  /** Moves the camera to the airport on the north-east horizon. */
+  focusAirport(): void;
+  /** A plane rolls down the runway now (UI and render only; the sim is not told). */
+  bonusTakeoff(): void;
   /** Phone mode (v6 11.4): at most 6 full labels (Saver 4) and 3 bubbles (Saver 2). */
   setPhoneCaps(on: boolean): void;
   /** Progress rings over the burners (the cook role). Unit 0 or 1; an empty list removes them. */
@@ -387,6 +391,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     labelSig = '';
     applyNameTags();
     cityFx?.setVisible(q.cityDetail);
+    cityFx?.setPlaneCap(!q.cityDetail ? 0 : q.tier === 'high' ? 3 : 2);
     applyWeather();
     options.onQuality?.(q);
   };
@@ -398,6 +403,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
   container.appendChild(veil);
   let rain: RainFx | null = null;
   let cityFx: CityFx | null = null;
+  let speedNow = 15;
   let weatherSnap: SnapshotWeather | null = null;
   let flashMode: FlashMode = 'soft';
   let lightning: LightningState = newLightning();
@@ -525,6 +531,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     lastSkySec = sec;
     const state = sky.setLocalSec(sec);
     cityFx?.setLights(sec, nightAmount);
+    if (cityFx && quality.settings.cityDetail && active === 'story') cityFx.setClock(sec, weatherSnap?.id ?? 'clear', speedNow, reduced);
     noteSun();
     hemiBase.copy(hemi.color);
     if ((views?.amount ?? 0) > 0) hemi.color.lerp(WARM, 0.3 * (views?.amount ?? 0));
@@ -711,7 +718,8 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       const moved = actors.update(dt, now) || (closing?.active ?? false);
       if (profile.on) t = lap('actors', t);
       const pxPerMetre = renderer.domElement.height / Math.max(0.001, rig.camera.top - rig.camera.bottom);
-      const fxMoved = (fx?.update(Math.min(dt, 100) / 1000, pxPerMetre) ?? false) || weatherFrame(Math.min(dt, 100) / 1000, now);
+      const weatherMoved = weatherFrame(Math.min(dt, 100) / 1000, now); // always run: rain, flashes and planes keep their own clocks
+      const fxMoved = (fx?.update(Math.min(dt, 100) / 1000, pxPerMetre) ?? false) || weatherMoved;
       if (profile.on) t = lap('fx', t);
       const drawing = moved || fxMoved || eased || moving || needsDraw;
       // only the interval between two frames that were both drawn says how fast this device renders (idle frames are cheap)
@@ -1062,6 +1070,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       scene.add(scene3d.root);
       cityFx = createCity(scene3d.factory.gradientMap, cityData, document.documentElement.lang === 'en' ? 'en' : 'vi');
       cityFx.setVisible(quality.settings.cityDetail);
+      cityFx.setPlaneCap(!quality.settings.cityDetail ? 0 : quality.settings.tier === 'high' ? 3 : 2);
       scene.add(cityFx.object);
       const ce = cityFx.extent();
       scene3d.bounds.expandByPoint(new Vector3(ce.minX, 0, ce.minZ));
@@ -1164,6 +1173,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       bridgeOf()?.command(command);
     },
     setSpeed(speed) {
+      speedNow = speed;
       bridgeOf()?.setSpeed(speed);
     },
     fastForward(gameSec) {
@@ -1264,6 +1274,16 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       if (!rig || !cityFx) return;
       const p = cityFx.shotOf(id ?? 'cinema');
       rig.focusOn(p.x, p.z + 4, 1.3);
+      requestRender();
+    },
+    focusAirport() {
+      if (!rig || !cityFx) return;
+      const p = cityFx.shotOf('airport');
+      rig.focusOn(p.x, p.z, 1.3);
+      requestRender();
+    },
+    bonusTakeoff() {
+      cityFx?.bonusTakeoff(performance.now(), reduced);
       requestRender();
     },
     setNightPreview(on) {

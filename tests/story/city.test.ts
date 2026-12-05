@@ -71,3 +71,48 @@ test('the stores sit on the sidewalk side, do not overlap and stay inside the gr
   const east = city.stores.filter((s) => s.block === 'east').sort((a, b) => a.box.x - b.box.x);
   for (let i = 1; i < east.length; i++) assert.ok(east[i].box.x >= east[i - 1].box.x + east[i - 1].box.w, 'no overlap');
 });
+
+import { departures, statusOf, STATUS_TEXT, weatherDelayMin } from '../../src/story/city.ts';
+
+test('flights parse in time order with the shipped schedule and the two fly moments', () => {
+  assert.equal(city.flights.length, 10);
+  assert.deepEqual(city.flights.filter((f) => f.home).map((f) => f.home), ['vn', 'vn', 'syd', 'vn']);
+  assert.match(city.airport.label, /^PHOENIX SKY HARBOR$/);
+  assert.equal(city.flyMoments.vn.card.vi, 'Chuyến bay về Việt Nam đã cất cánh! Hẹn ngày về nhà.');
+  const bad = JSON.parse(JSON.stringify(cityJson));
+  bad.flights[3].time = '10:00';
+  assert.throws(() => parseCity(bad), /flights\[3\]\.time/);
+  assert.ok(city.flights.every((f) => !/air ?lines?|airways/i.test(JSON.stringify(f))));
+});
+
+test('departure statuses by game time (A68)', () => {
+  const f = city.flights.find((x) => x.home === 'syd')!; // 21:10
+  const at = (h: number, m: number) => h * 3600 + m * 60;
+  const st = (h: number, m: number) => departures(city.flights, at(h, m), 'clear', 20).find((r) => r.flight === f)?.status;
+  assert.equal(st(19, 0), 'on_time');
+  assert.equal(st(20, 45), 'boarding');
+  assert.equal(st(21, 5), 'gate_closed');
+  assert.equal(st(21, 10), 'departed');
+  assert.equal(st(21, 29), 'departed');
+  assert.equal(st(21, 31), undefined); // gone 20 minutes later
+  assert.equal(statusOf(at(21, 10), 0, at(21, 0)), 'gate_closed');
+});
+
+test('a storm or dust holds departures in 45 minute steps and rain does not; the board has at most six rows', () => {
+  assert.equal(weatherDelayMin('monsoon'), 45);
+  assert.equal(weatherDelayMin('dust'), 45);
+  assert.equal(weatherDelayMin('light_rain'), 0);
+  const at = (h: number, m: number) => h * 3600 + m * 60;
+  const held = departures(city.flights, at(15, 20), 'monsoon');
+  const hanoi = held.find((r) => r.flight.dest.en.startsWith('Hanoi'))!;
+  assert.equal(hanoi.status, 'delayed');
+  assert.equal(hanoi.delayMin, 45);
+  assert.equal(hanoi.shownSec, at(16, 15));
+  const later = departures(city.flights, at(16, 10), 'monsoon').find((r) => r.flight.dest.en.startsWith('Hanoi'))!;
+  assert.equal(later.delayMin, 90); // the hold lasted, so it slides again
+  assert.ok(later.shownSec > at(16, 10));
+  const dry = departures(city.flights, at(15, 5), 'clear');
+  assert.equal(dry.find((r) => r.flight.dest.en.startsWith('Hanoi'))!.status, 'boarding');
+  assert.ok(departures(city.flights, at(12, 0), 'clear').length <= 6);
+  assert.equal(STATUS_TEXT.delayed.vi, 'Hoãn · thời tiết');
+});

@@ -35,6 +35,9 @@ import { ClockBar } from './Hud/ClockBar.tsx';
 import { WeatherChip } from './Hud/WeatherChip.tsx';
 import { WeatherPanel } from './Hud/WeatherPanel.tsx';
 import { StorePanel } from './Hud/StorePanel.tsx';
+import { DeparturesBoard } from './Hud/DeparturesBoard.tsx';
+import { FlyCard } from './Hud/FlyCard.tsx';
+import { city as cityContent } from '../../story/city.ts';
 import { liveKey, observationFrom, LIVE_REFRESH_MS } from './Hud/weatherModel.ts';
 import { weatherContent } from '../../content/index.ts';
 import type { WeatherState } from '../../types/index.ts';
@@ -133,6 +136,8 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff,
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [weatherOpen, setWeatherOpen] = useState(false);
   const [streetOpen, setStreetOpen] = useState(false);
+  const [boardOpen, setBoardOpen] = useState(false);
+  const [flyHome, setFlyHome] = useState<'vn' | 'syd' | null>(null);
   const [placesFor_, setPlacesFor] = useState<string | null>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [inside, setInside] = useState(false);
@@ -825,6 +830,12 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff,
       announce(key);
       return;
     }
+    if (key === 'airport') {
+      setBoardOpen(true);
+      h.focusAirport();
+      announce(key);
+      return;
+    }
     if (key === 'menu') {
       setMenuOpen(true);
       announce(key);
@@ -1356,6 +1367,19 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff,
   );
   const settingsRegion = (
     <>
+      <DeparturesBoard
+        open={boardOpen}
+        lang={lang}
+        localSec={clockSec(snapshot?.localTime)}
+        weather={snapshot?.weather.id ?? 'clear'}
+        onFly={(home) => {
+          setFlyHome(home);
+          handleRef.current?.bonusTakeoff();
+          pushLog(cityContent.flyMoments[home].log[langRef.current]);
+        }}
+        onClose={() => setBoardOpen(false)}
+      />
+      <FlyCard home={flyHome} lang={lang} onClose={() => setFlyHome(null)} />
       <StorePanel
         open={streetOpen}
         lang={lang}
@@ -1399,7 +1423,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff,
   const journalPanel = <JournalPanel open={journalOpen} entries={journalEntries} persisted={story.journal.persisted} lang={lang} t={t} onClose={() => setJournalOpen(false)} />;
 
   const rehearsalSheetOpen = unlocked && (rehearsalOpen || report !== null);
-  const panelSheetOpen = streetOpen || weatherOpen || settingsOpen || creditsOpen || menuOpen || journalOpen;
+  const panelSheetOpen = boardOpen || flyHome !== null || streetOpen || weatherOpen || settingsOpen || creditsOpen || menuOpen || journalOpen;
 
   return (
     <section

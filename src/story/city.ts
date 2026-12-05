@@ -21,7 +21,35 @@ export interface Store {
   patio?: { x: number; z: number; w: number; d: number };
 }
 
+export interface Flight {
+  /** Local clock of the scheduled departure, seconds of the day. */
+  depSec: number;
+  dest: Record<Lang, string>;
+  via: string | null;
+  gate: string;
+  home: 'vn' | 'syd' | null;
+}
+
+export interface FlyMoment {
+  button: Record<Lang, string>;
+  card: Record<Lang, string>;
+  log: Record<Lang, string>;
+}
+
+export interface Airport {
+  x0: number;
+  x1: number;
+  z0: number;
+  z1: number;
+  runwayZ: number;
+  label: string;
+  name: Record<Lang, string>;
+}
+
 export interface City {
+  airport: Airport;
+  flights: Flight[];
+  flyMoments: Record<'vn' | 'syd', FlyMoment>;
   ground: { east: { x0: number; x1: number }; west: { x0: number; x1: number }; z0: number; z1: number; roadZ0: number; roadZ1: number };
   stores: Store[];
 }
@@ -101,7 +129,20 @@ export function parseCity(raw: unknown): City {
   });
   if (new Set(stores.map((s) => s.id)).size !== stores.length) fail('stores', 'duplicate store');
   for (const k of KINDS) if (!stores.some((s) => s.id === k)) fail('stores', `${k} is missing`);
-  return { ground, stores };
+  const a = (o as { airport?: Record<string, any> }).airport ?? {};
+  const airport: Airport = { x0: num(a.x0, 'airport.x0'), x1: num(a.x1, 'airport.x1'), z0: num(a.z0, 'airport.z0'), z1: num(a.z1, 'airport.z1'), runwayZ: num(a.runwayZ, 'airport.runwayZ'), label: str(a.label, 'airport.label'), name: pair(a.name, 'airport.name') };
+  const rawFlights = (o as { flights?: unknown[] }).flights;
+  if (!Array.isArray(rawFlights) || rawFlights.length === 0) fail('flights', 'a list is needed');
+  const flights = rawFlights.map((f, i): Flight => {
+    const p = `flights[${i}]`;
+    const r = f as Record<string, any>;
+    if (r.home !== null && r.home !== 'vn' && r.home !== 'syd') fail(`${p}.home`, 'vn, syd or null');
+    return { depSec: clock(r.time, `${p}.time`), dest: pair(r.dest, `${p}.dest`), via: r.via === null ? null : str(r.via, `${p}.via`), gate: str(r.gate, `${p}.gate`), home: r.home };
+  });
+  for (let i = 1; i < flights.length; i++) if (flights[i].depSec <= flights[i - 1].depSec) fail(`flights[${i}].time`, 'flights must be in time order');
+  const fm = (o as { flyMoments?: Record<string, any> }).flyMoments ?? {};
+  const moment = (k: 'vn' | 'syd'): FlyMoment => ({ button: pair(fm[k]?.button, `flyMoments.${k}.button`), card: pair(fm[k]?.card, `flyMoments.${k}.card`), log: pair(fm[k]?.log, `flyMoments.${k}.log`) });
+  return { ground, stores, airport, flights, flyMoments: { vn: moment('vn'), syd: moment('syd') } };
 }
 
 export const city: City = parseCity(cityJson);
@@ -145,7 +186,61 @@ export function walkerWeights(localSec: number, weather: 'clear' | 'hot' | 'clou
   return total === 0 ? [] : open.map((s) => ({ id: s.id, weight: (base[s.id] * k[s.id]) / total }));
 }
 
-/** M26 fills this in: the flights of the day. Empty until then. */
-export function departures(): never[] {
-  return [];
+export type DepartureStatus = 'on_time' | 'boarding' | 'gate_closed' | 'departed' | 'delayed';
+
+export interface DepartureRow {
+  flight: Flight;
+  /** Scheduled time and the time shown (scheduled plus the weather delay), seconds of the day. */
+  depSec: number;
+  shownSec: number;
+  delayMin: number;
+  status: DepartureStatus;
 }
+
+/** Delay in minutes the weather adds to departures: a ground stop in a storm or dust, a short one in rain (v6.1 9.3). */
+export function weatherDelayMin(weather: 'clear' | 'hot' | 'cloudy' | 'light_rain' | 'monsoon' | 'dust' | 'cool'): number {
+  return weather === 'monsoon' || weather === 'dust' ? 45 : 0;
+}
+
+export function statusOf(shownSec: number, delayMin: number, localSec: number): DepartureStatus {
+  const toGo = (shownSec - localSec) / 60;
+  if (toGo <= 0) return 'departed';
+  if (delayMin > 0) return 'delayed';
+  if (toGo <= 10) return 'gate_closed';
+  if (toGo <= 30) return 'boarding';
+  return 'on_time';
+}
+
+/**
+ * The next departures from now (v6.1 9.3): rows leave the board 20 minutes after they depart. During a ground stop every
+ * flight that has not left is pushed back by 45 minutes, and again while the hold lasts (the shown time stays ahead of the clock).
+ */
+export function departures(flights: Flight[], localSec: number, weather: Parameters<typeof weatherDelayMin>[0], limit = 6): DepartureRow[] {
+  const hold = weatherDelayMin(weather);
+  const rows: DepartureRow[] = [];
+  for (const f of flights) {
+    let shown = f.depSec;
+    let delay = 0;
+    if (hold > 0 && f.depSec >= localSec - hold * 60 && f.depSec - 600 <= localSec) {
+      // a held flight slides in 45 minute steps until it is ahead of the clock again
+      while (shown <= localSec + 600) {
+        shown += hold * 60;
+        delay += hold;
+      }
+    }
+    const status = statusOf(shown, delay, localSec);
+    if (status === 'departed' && localSec - shown > 20 * 60) continue;
+    rows.push({ flight: f, depSec: f.depSec, shownSec: shown, delayMin: delay, status });
+  }
+  rows.sort((a, b) => a.shownSec - b.shownSec);
+  return rows.slice(0, limit);
+}
+
+/** Plain words of the statuses. */
+export const STATUS_TEXT: Record<DepartureStatus, Record<Lang, string>> = {
+  on_time: { vi: 'Đúng giờ', en: 'On time' },
+  boarding: { vi: 'Đang lên máy bay', en: 'Boarding' },
+  gate_closed: { vi: 'Đóng cửa', en: 'Gate closed' },
+  departed: { vi: 'Đã cất cánh', en: 'Departed' },
+  delayed: { vi: 'Hoãn · thời tiết', en: 'Delayed · weather' },
+};
