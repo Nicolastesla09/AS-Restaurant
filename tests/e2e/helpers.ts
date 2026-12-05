@@ -34,3 +34,13 @@ export async function fastForward(page: Page, gameSec: number): Promise<void> {
 
 /** Game seconds are advanced by the main thread, so let a few frames pass for the actors to catch up. */
 export const settle = (page: Page, ms = 1500) => page.waitForTimeout(ms);
+
+/**
+ * Playwright scrolls the page to reach the role buttons below the scene, which can leave the canvas out of view. The scene pauses
+ * drawing and actor updates while it is off screen (by design), so a test that needs the follow camera or a tap on the floor first
+ * brings the canvas back, as a person would.
+ */
+export async function canvasIntoView(page: Page): Promise<void> {
+  await page.evaluate(() => document.querySelector('[data-testid="mini-phoenix-canvas"]')?.scrollIntoView({ block: 'start' }));
+  await page.waitForTimeout(300);
+}

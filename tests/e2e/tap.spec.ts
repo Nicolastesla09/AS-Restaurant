@@ -2,7 +2,7 @@
 // and the cook is back at work after the hold (at most 20 game seconds).
 import { mkdirSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { fastForward, hook, openScene, settle } from './helpers.ts';
+import { canvasIntoView, fastForward, hook, openScene, settle } from './helpers.ts';
 
 const SHOTS = process.env.SHOTS_DIR;
 const shot = async (page: Page, name: string) => {
@@ -28,6 +28,7 @@ test('M20 A46: a tap on the floor walks there (marker), and the sim records the 
   await settle(page, 600);
   await startCook(page);
   await settle(page, 1500);
+  await canvasIntoView(page);
   const box = (await page.getByTestId('mini-phoenix-canvas').boundingBox())!;
   let ok = false;
   for (const [fx, fy] of [[0.5, 0.75], [0.35, 0.7], [0.65, 0.7], [0.5, 0.6], [0.3, 0.8], [0.7, 0.8]]) {

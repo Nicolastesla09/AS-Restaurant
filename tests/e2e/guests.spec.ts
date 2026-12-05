@@ -1,7 +1,7 @@
 // M15: role play of the owner and the two guests (v5 16 rows A12, A13, A14 and the guest part of A15).
 // Reduced motion keeps the software renderer cheap; behaviour is driven through the HUD exactly as a player would.
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { fastForward, hook, openScene, settle } from './helpers.ts';
+import { canvasIntoView, fastForward, hook, openScene, settle } from './helpers.ts';
 
 async function calmPage(browser: Browser) {
   const ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 390, height: 844 } });
@@ -111,7 +111,8 @@ test('A13: a walk-in guest from the street to the table, a compliment, Ra về a
   await expect(page.getByTestId('role-chip')).toContainText('Bạn · Khách · đi bộ');
   await expect(page.getByTestId('guest-checklist').locator('li')).toHaveCount(6);
   await expect(page.getByTestId('guest-checklist').locator('[data-state="current"]')).toHaveAttribute('data-step', 'order');
-  expect(await hook<string>(page, 'm.following')).toMatch(/^P\d+$/);
+  await canvasIntoView(page); // the scene only updates its actors while the canvas is on screen
+  await expect.poll(() => hook<string>(page, 'm.following'), { timeout: 30_000 }).toMatch(/^P\d+$/);
   // the menu: one dish, eat in, cash
   await page.locator('[data-dish="ref-ca-phe-sua-da"]').first().click();
   await page.getByTestId('guest-eat-in').click();
