@@ -75,9 +75,12 @@ test('A20: strict CSP build (no wasm, no worker, no inline script): the owner ca
     await page.emulateMedia({ reducedMotion: 'reduce' });
     // the 390 px test viewport is also the screen, so the app would ask the phone-mode question first: answer it up front
     await page.addInitScript(() => localStorage.setItem('mini_phoenix_prefs_v1', JSON.stringify({ phoneMode: 'off' })));
+    // Live weather is the default; with the fetch blocked the chip falls back to clear and nothing breaks (A62, A65)
+    await page.route('**/api.open-meteo.com/**', (r) => r.abort());
     await page.goto(`http://127.0.0.1:${port}/index.html?opening=skip&date=2026-12-03`);
     await expect(page.getByTestId('mini-phoenix-canvas')).toBeVisible({ timeout: 120_000 });
     await expect(page.getByText(/Giờ trong quán/)).toBeVisible({ timeout: 120_000 });
+    await expect(page.getByTestId('weather-chip')).toHaveAttribute('data-badge', 'fallback');
     // Loan Anh cooks first: the owner's front role is the not-live entry; Đổi ca ngay swaps, then the dialog opens for the owner
     await page.getByTestId('open-role-panel').click();
     await expect(page.getByTestId('role-not-live')).toBeVisible();

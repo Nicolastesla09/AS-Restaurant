@@ -61,7 +61,7 @@ test('M20 A44: guidance Off shows no chip, no toast, no ring and no glow, and Re
   const page = await ctx.newPage();
   await page.addInitScript(() => {
     try {
-      if (!localStorage.getItem('mini_phoenix_prefs_v1')) localStorage.setItem('mini_phoenix_prefs_v1', JSON.stringify({ quality: 'low', phoneMode: 'off', guidance: 'off', storyDone: { cook: ['cook.walk'] } }));
+      if (!localStorage.getItem('mini_phoenix_prefs_v1')) localStorage.setItem('mini_phoenix_prefs_v1', JSON.stringify({ quality: 'low', phoneMode: 'off', weatherMode: 'clear', guidance: 'off', storyDone: { cook: ['cook.walk'] } }));
     } catch {
       // storage blocked
     }
@@ -89,7 +89,7 @@ test('M20 A43: the owner at the end of the chapter sees the patio target: a ring
     try {
       if (!localStorage.getItem('mini_phoenix_prefs_v1')) {
         const done = ['owner.greet', 'owner.seat', 'owner.run', 'owner.check', 'owner.bus'];
-        localStorage.setItem('mini_phoenix_prefs_v1', JSON.stringify({ quality: 'low', phoneMode: 'off', storyDone: { owner: done } }));
+        localStorage.setItem('mini_phoenix_prefs_v1', JSON.stringify({ quality: 'low', phoneMode: 'off', weatherMode: 'clear', storyDone: { owner: done } }));
       }
     } catch {
       // storage blocked

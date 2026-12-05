@@ -3,6 +3,8 @@
 ## Map data
 - OpenStreetMap — © OpenStreetMap contributors (ODbL). https://www.openstreetmap.org/copyright
   The corner's street layout comes from OpenStreetMap data (`tools/osm/`). The building layout inside the lot (restaurant, patio, lane) is hand-authored by the project; no Google Maps, Google 3D Tiles or Street View content is used anywhere.
+- Open-Meteo.com — weather observations (CC BY 4.0, non-commercial use). https://open-meteo.com/
+  The weather chip uses the same observation the app already fetches for the prep sheet; no key is stored in the repository.
 
 ## Art and sound made for this project
 All 3D models in `public/models/` (corner, restaurant, characters, animations, props, vehicles) and the face atlas are original work built by the scripts in `tools/blender/`. All sound is synthesised at run time with the Web Audio API (`src/services/soundService.ts`): street bed, sizzle, lid clink, phin drip, bell, car engine and door, and a short pentatonic music loop. There are no downloaded audio or art files.

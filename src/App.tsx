@@ -278,7 +278,7 @@ export function App() {
       <main className="flex-1 w-full max-w-6xl mx-auto px-4 pt-4 pb-24 sm:pb-6">
         {activeTab === 'sim' && (
           <SceneGuard>
-            <MiniPhoenixView onPrepHandoff={setRehearsalHandoff} />
+            <MiniPhoenixView onPrepHandoff={setRehearsalHandoff} liveWeather={liveWeather} onRefreshWeather={() => void refreshLiveWeather()} />
           </SceneGuard>
         )}
 

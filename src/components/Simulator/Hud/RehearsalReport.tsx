@@ -2,6 +2,8 @@ import React from 'react';
 import { ClipboardList, Heart, RefreshCw } from 'lucide-react';
 import { compareReports, formatReport, sameGuests, type CompareRow, type QueuePoint } from '../../../rehearsal/report.ts';
 import type { SimReport } from '../../../sim/types.ts';
+import type { WeatherId } from '../../../sim/weather.ts';
+import { weatherText } from './weatherModel.ts';
 import type { Lang } from '../activityLog.ts';
 
 interface RehearsalReportProps {
@@ -119,6 +121,24 @@ export const RehearsalReport: React.FC<RehearsalReportProps> = ({ lang, report, 
       </div>
       <p role="status" className={`mt-1 text-sm font-semibold ${v.perfect ? 'text-[#1F5F2A]' : 'text-[#241916]'}`}>{v.headline}</p>
       <p className="text-[11px] text-[#5E463E]">{tr(`Seed ${seed}. Cùng seed thì khách đến giống hệt nhau.`, `Seed ${seed}. The same seed brings exactly the same guests.`)}</p>
+
+      {report.weather.secondsBy && Object.keys(report.weather.secondsBy).some((k) => k !== 'clear') && (
+        <div className="mt-3" data-testid="report-weather">
+          <h4 className="text-sm font-bold text-[#241916]">{weatherText(lang).title}</h4>
+          <p className="text-sm">
+            {(Object.entries(report.weather.secondsBy) as [WeatherId, number][])
+              .filter(([, sec]) => sec > 0)
+              .map(([id, sec]) => `${weatherText(lang).states[id]} ${Math.round(sec / 60)} ${tr('phút', 'min')}`)
+              .join(' · ')}
+          </p>
+          <p className="text-[11px] text-[#5E463E]">
+            {tr(
+              `Hiên đóng ${Math.round(report.weather.patioClosedSec / 60)} phút · bổ sung đá và nước ${report.weather.restocks} lần · nước đá ${report.weather.drinksByTag.iced}, nước ép ${report.weather.drinksByTag.juice}, nóng ${report.weather.drinksByTag.hot_drink} · món nước ${report.weather.soups}`,
+              `Patio closed ${Math.round(report.weather.patioClosedSec / 60)} min · restocks ${report.weather.restocks} · iced ${report.weather.drinksByTag.iced}, juice ${report.weather.drinksByTag.juice}, hot ${report.weather.drinksByTag.hot_drink} · soups ${report.weather.soups}`
+            )}
+          </p>
+        </div>
+      )}
 
       <div className="mt-3" data-testid="report-menu">
         <h4 className="text-sm font-bold text-[#241916]">{v.menu.title}</h4>

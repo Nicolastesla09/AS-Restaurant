@@ -22,12 +22,12 @@ import {
   Vector3,
   WebGLRenderer,
 } from 'three';
-import { banhMiContent, coupleContent, dialogueContent, guestsContent, menuContent, recipesContent, rolesContent, sceneConfig, staffContent } from '../content/index.ts';
+import { banhMiContent, coupleContent, dialogueContent, guestsContent, menuContent, recipesContent, rolesContent, sceneConfig, staffContent, weatherContent } from '../content/index.ts';
 import { resolveGroundTap, type GroundTap, type SpotPoint } from './walkZones.ts';
 import { labelCandidates, type NameMode } from './labels.ts';
 import { DEFAULT_SIM_INPUTS } from '../sim/scenario.ts';
 import type { SimContent } from '../sim/engine.ts';
-import type { RoleId, SimCommand, SimEvent, SimInputs, SimReport, SimSnapshot } from '../sim/types.ts';
+import type { RoleId, SimCommand, SimEvent, SimInputs, SimReport, SimSnapshot, SnapshotWeather } from '../sim/types.ts';
 import { createActors, type ActorStats, type ActorSystem } from './actors/index.ts';
 import { createBridge, type SimBridge } from './bridge.ts';
 import type { CommandLogEntry } from '../sim/replay.ts';
@@ -49,6 +49,7 @@ import { createPicker, type Picker } from './pick.ts';
 import { createCollider, createFollowRig, zonePose, type Collider, type FollowRig, type ZoneName } from './followCam.ts';
 import { createShopFx, hitTest, type HotspotId, type ShopFx } from './shopFx.ts';
 import { createVisualRng } from './visualRng.ts';
+import { skyTintFor } from './weatherLook.ts';
 import { addDays, createSky, goldenHourStartSec, phoenixToday, type PhoenixDate, type Sky, type SunState } from './sky.ts';
 
 export { CAMERA_PITCH_DEG, CAMERA_YAW_DEG };
@@ -168,6 +169,8 @@ export interface MiniPhoenix {
   requestCommandLog(): Promise<CommandLogEntry[]>;
   /** Name and role labels above everyone, only the staff, or nobody (the played character always keeps one). */
   setNameMode(mode: NameMode): void;
+  /** The sim's weather as the scene should look now (v6.1 5): sky tint first; the sim snapshot is the only input. */
+  setWeatherLook(w: SnapshotWeather): void;
   /** Phone mode (v6 11.4): at most 6 full labels (Saver 4) and 3 bubbles (Saver 2). */
   setPhoneCaps(on: boolean): void;
   /** Progress rings over the burners (the cook role). Unit 0 or 1; an empty list removes them. */
@@ -438,6 +441,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
   // ---- sky and game clock
   const baseDate = options.date ?? phoenixToday(Date.now());
   let skyOverride: number | null = null;
+  let weatherKey = '';
   let lastSkySec = -1e9;
   let easedDay = -1;
   const goldenCache = new Map<number, number | null>();
@@ -774,7 +778,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       }
       options.onEvents?.(events, kind);
     });
-    const content: SimContent = { recipes: spec.recipes ?? recipesContent, dialogue: dialogueContent, guests: guestsContent, banhmi: banhMiContent, menu: menuContent, staff: staffContent, couple: coupleContent };
+    const content: SimContent = { recipes: spec.recipes ?? recipesContent, dialogue: dialogueContent, guests: guestsContent, banhmi: banhMiContent, menu: menuContent, staff: staffContent, couple: coupleContent, weather: weatherContent };
     b.start(content, spec.inputs, spec.seed ?? DEFAULT_SEED, spec.replayLog);
     b.setSpeed(spec.speed ?? 15);
     if (spec.open && !spec.replayLog) b.command({ type: 'open_shop' });
@@ -1162,6 +1166,15 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       phoneCaps = on;
       labelSig = '';
       applyNameTags();
+      requestRender();
+    },
+    setWeatherLook(w) {
+      const key = `${w.id}|${w.from}|${Math.round(w.t * 20)}|${Math.round(w.intensity * 20)}`;
+      if (key === weatherKey) return;
+      weatherKey = key;
+      sky?.setTint(skyTintFor(w));
+      noteSun();
+      hemiBase.copy(hemi.color);
       requestRender();
     },
     setNameMode(mode) {

@@ -57,6 +57,8 @@ function useLongPress(onTap: () => void, onLong: () => void) {
 }
 
 interface PhoneLayerProps {
+  /** The compact weather chip (v6.1 7.2): icon and temperature, beside the clock chip. */
+  weatherChip?: React.ReactNode;
   t: HudText;
   lang: Lang;
   layout: 'landscape' | 'portrait';
@@ -185,6 +187,7 @@ export const PhoneLayer: React.FC<PhoneLayerProps> = (p) => {
 
   const topRight = playing ? (
     <>
+      {p.weatherChip}
       {clock}
       <PhoneButton label={`${t.phone.speedChip}: ${p.speed === 0 ? t.pause : `×${p.speed}`}`} testId="phone-speed" tone="dark" wide {...speedChip}>
         {p.speed === 0 ? t.pause : `×${p.speed}`}
@@ -194,7 +197,10 @@ export const PhoneLayer: React.FC<PhoneLayerProps> = (p) => {
       </PhoneButton>
     </>
   ) : (
-    clock
+    <>
+      {p.weatherChip}
+      {clock}
+    </>
   );
 
   // bottom left: thumb dock

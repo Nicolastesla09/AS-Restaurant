@@ -4,6 +4,8 @@ import { recipesContent, staffName } from '../../../content/index.ts';
 import { LIMITS, SPEEDS, hasEdits, setRecipeValue, type RecipeEdits, type RehearsalForm } from '../../../rehearsal/form.ts';
 import { dishName, type Lang } from '../activityLog.ts';
 import type { Channel, StaffId } from '../../../sim/types.ts';
+import { WEATHER_IDS } from '../../../sim/weather.ts';
+import { weatherText } from './weatherModel.ts';
 
 interface RehearsalPanelProps {
   lang: Lang;
@@ -143,6 +145,16 @@ export const RehearsalPanel: React.FC<RehearsalPanelProps> = ({ lang, form, edit
             {tr('Khách gọi thêm nước', 'Guests who add a drink')}
             <input id="rh-drinks" type="range" min={LIMITS.drinkScale.min} max={LIMITS.drinkScale.max} step={0.1} value={form.drinkScale} disabled={running} onChange={(e) => set('drinkScale', Number(e.target.value))} className="block w-full min-h-[44px]" />
             <span className="text-[11px] font-normal text-[#5E463E]">{tr(`${Math.round(form.drinkScale * 100)}% so với mặc định`, `${Math.round(form.drinkScale * 100)}% of the default`)}</span>
+          </label>
+          <label className="block text-sm font-semibold text-[#241916]" htmlFor="rh-weather">
+            {weatherText(lang).title}
+            <select id="rh-weather" data-testid="rh-weather" value={form.weather} disabled={running} onChange={(e) => set('weather', e.target.value as RehearsalForm['weather'])} className="block w-full min-h-[44px] rounded-xl border border-[#5E463E]/30 bg-white px-2 font-normal">
+              {WEATHER_IDS.map((id) => (
+                <option key={id} value={id}>
+                  {weatherText(lang).states[id]}
+                </option>
+              ))}
+            </select>
           </label>
           <label className="inline-flex items-center gap-2 min-h-[44px] text-sm font-semibold text-[#241916]">
             <input type="checkbox" data-testid="rh-couple" className="w-5 h-5" checked={form.couple} disabled={running} onChange={(e) => set('couple', e.target.checked)} />

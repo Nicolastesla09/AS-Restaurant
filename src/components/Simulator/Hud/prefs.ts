@@ -3,6 +3,7 @@
 export type QualityPref = 'auto' | 'saver' | 'low' | 'medium' | 'high';
 import type { NameMode } from '../../../diorama/labels.ts';
 import type { RoleId } from '../../../sim/types.ts';
+import { SEASON_IDS, WEATHER_IDS, type SeasonId, type WeatherId } from '../../../sim/weather.ts';
 export type { NameMode };
 export const ASSIST_CHOICES = [30, 60, 90, 180] as const;
 
@@ -22,9 +23,16 @@ export interface Prefs {
   guidance: 'auto' | 'story' | 'stuck' | 'off';
   /** Finished story objective ids per role (v6 6.7); nothing else about a story is stored. Cleared by Chơi lại cốt truyện. */
   storyDone: Partial<Record<RoleId, string[]>>;
+  /** Weather of the story shop (v6.1 7.3): live Phoenix data, clear, a season day or a picked look. */
+  weatherMode: 'clear' | 'live' | 'seasonal' | 'pick';
+  weatherPick: WeatherId;
+  weatherSeason: SeasonId;
+  tempUnit: 'auto' | 'C' | 'F';
+  /** Lightning flashes: soft (default), full or off; reduced motion forces off. */
+  flashes: 'soft' | 'full' | 'off';
 }
 
-export const DEFAULT_PREFS: Prefs = { nameMode: 'all', assistSec: 90, soundOn: true, volume: 0.6, quality: 'auto', phoneMode: null, guidance: 'auto', storyDone: {} };
+export const DEFAULT_PREFS: Prefs = { nameMode: 'all', assistSec: 90, soundOn: true, volume: 0.6, quality: 'auto', phoneMode: null, guidance: 'auto', storyDone: {}, weatherMode: 'live', weatherPick: 'clear', weatherSeason: 'summer_monsoon', tempUnit: 'auto', flashes: 'soft' };
 export const PREFS_KEY = 'mini_phoenix_prefs_v1';
 
 const ROLES: readonly RoleId[] = ['cook', 'cashier', 'owner', 'guest_walk', 'guest_car'];
@@ -56,6 +64,11 @@ export function sanitizePrefs(raw: unknown): Prefs {
     phoneMode: o.phoneMode === 'on' || o.phoneMode === 'off' ? o.phoneMode : null,
     guidance: o.guidance === 'story' || o.guidance === 'stuck' || o.guidance === 'off' ? o.guidance : 'auto',
     storyDone: sanitizeStoryDone(o.storyDone),
+    weatherMode: o.weatherMode === 'clear' || o.weatherMode === 'seasonal' || o.weatherMode === 'pick' || o.weatherMode === 'live' ? o.weatherMode : DEFAULT_PREFS.weatherMode,
+    weatherPick: (WEATHER_IDS as readonly unknown[]).includes(o.weatherPick) ? (o.weatherPick as WeatherId) : DEFAULT_PREFS.weatherPick,
+    weatherSeason: (SEASON_IDS as readonly unknown[]).includes(o.weatherSeason) ? (o.weatherSeason as SeasonId) : DEFAULT_PREFS.weatherSeason,
+    tempUnit: o.tempUnit === 'C' || o.tempUnit === 'F' ? o.tempUnit : 'auto',
+    flashes: o.flashes === 'full' || o.flashes === 'off' ? o.flashes : 'soft',
   };
 }
 

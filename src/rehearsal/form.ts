@@ -1,6 +1,7 @@
 // Mini Phoenix rehearsal form (M7): plain numbers a person types, turned into SimInputs for a separate sim session.
 // Pure: no DOM, no storage. The story session never sees any of this.
-import { staffContent, staffProfilesFromContent } from '../content/index.ts';
+import { staffContent, staffProfilesFromContent, weatherContent } from '../content/index.ts';
+import { WEATHER_IDS, type WeatherId } from '../sim/weather.ts';
 import { gameMenuItems } from '../content/index.ts';
 import { menuDishMix } from '../sim/menu.ts';
 import { DEFAULT_SIM_INPUTS } from '../sim/scenario.ts';
@@ -44,6 +45,8 @@ export interface RehearsalForm {
   drinkScale: number;
   /** The moments of Loan Anh and Sơn (v6 8); on by default in the rehearsal, off in DEFAULT_SIM_INPUTS. */
   couple: boolean;
+  /** Weather of the run (v6.1 7.4): a state that holds all day. Clear is the default and changes nothing. */
+  weather: WeatherId;
   seed: number;
   /** Game-seconds per real second while watching. */
   speed: number;
@@ -97,6 +100,7 @@ export function defaultForm(): RehearsalForm {
     skill: { sonKitchen: staffContent.staff.son.skill.kitchen },
     drinkScale: DEFAULT_SIM_INPUTS.drinks.addOnScale,
     couple: true,
+    weather: 'clear',
     seed: DEFAULT_SEED,
     speed: 60,
   };
@@ -135,6 +139,7 @@ export function sanitizeForm(f: RehearsalForm): RehearsalForm {
     },
     skill: { sonKitchen: Math.round(clamp(f.skill?.sonKitchen, LIMITS.sonKitchen.min, LIMITS.sonKitchen.max, d.skill.sonKitchen) * 20) / 20 },
     couple: f.couple !== false,
+    weather: (WEATHER_IDS as readonly string[]).includes(f.weather) ? f.weather : 'clear',
     drinkScale: Math.round(clamp(f.drinkScale, LIMITS.drinkScale.min, LIMITS.drinkScale.max, d.drinkScale) * 10) / 10,
     seed: Math.abs(Math.trunc(Number.isFinite(f.seed) ? f.seed : d.seed)) % 2147483647,
     speed: SPEEDS.includes(f.speed as (typeof SPEEDS)[number]) ? f.speed : d.speed,
@@ -178,6 +183,7 @@ export function formToInputs(form: RehearsalForm): SimInputs {
     drinks: { ...DEFAULT_SIM_INPUTS.drinks, addOnScale: f.drinkScale },
     couple: { ...DEFAULT_SIM_INPUTS.couple, enabled: f.couple },
     quotedWindowSec: f.quotedWindowMin * 60,
+    weather: f.weather === 'clear' ? DEFAULT_SIM_INPUTS.weather : { ...DEFAULT_SIM_INPUTS.weather, start: { id: f.weather, intensity: weatherContent.states[f.weather].defaultIntensity, tempF: weatherContent.states[f.weather].defaultTempF } },
     inventory: {
       baguettes: Math.max(1, Math.round(base.baguettes * scale)),
       claypotPortions: f.portions,

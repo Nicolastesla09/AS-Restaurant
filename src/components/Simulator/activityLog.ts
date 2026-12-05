@@ -1,3 +1,4 @@
+import { weatherText } from './Hud/weatherModel.ts';
 // Plain-language lines for the aria-live activity log and the ticket rail (Vietnamese first, English toggle).
 // Every bubble and event in the scene is mirrored here (plan 10, AGENTS.md accessibility rule).
 import { banhMiContent, coupleContent, gameMenuItems, rolesContent, staffAddress, staffContent, staffName } from '../../content/index.ts';
@@ -81,6 +82,16 @@ export function describeEvent(
 ): string | null {
   const who = (id: string) => archetypeName(archetypeOf(id) ?? '', lang) || (lang === 'vi' ? 'Khách' : 'A guest');
   switch (e.type) {
+    case 'weather_changed':
+      return weatherText(lang).log.changed.replace('{to}', weatherText(lang).states[e.to].toLowerCase());
+    case 'patio_closed':
+      return weatherText(lang).log.patioClosed;
+    case 'patio_opened':
+      return weatherText(lang).log.patioOpened;
+    case 'restock_started':
+      return weatherText(lang).log.restockStarted.replace('{who}', staffName(e.staff));
+    case 'restock_done':
+      return weatherText(lang).log.restockDone;
     case 'shop_opened':
       return lang === 'vi' ? 'Quán mở cửa.' : 'The shop is open.';
     case 'shop_closed':

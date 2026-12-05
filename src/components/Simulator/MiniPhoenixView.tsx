@@ -32,6 +32,11 @@ import { ActivityLog } from './Hud/ActivityLog.tsx';
 import { CameraBar } from './Hud/CameraBar.tsx';
 import { CAMERA_ORDER, type CameraButtonKey } from './Hud/cameraKeys.ts';
 import { ClockBar } from './Hud/ClockBar.tsx';
+import { WeatherChip } from './Hud/WeatherChip.tsx';
+import { WeatherPanel } from './Hud/WeatherPanel.tsx';
+import { liveKey, observationFrom, LIVE_REFRESH_MS } from './Hud/weatherModel.ts';
+import { weatherContent } from '../../content/index.ts';
+import type { WeatherState } from '../../types/index.ts';
 import { addSecondsToClock } from './Hud/clockText.ts';
 import { CreditsPanel } from './Hud/CreditsPanel.tsx';
 import { MenuPanel } from './Hud/MenuPanel.tsx';
@@ -102,9 +107,12 @@ const HUD_SNAPSHOT_MS = 250;
 interface MiniPhoenixViewProps {
   /** Read-only hand-off of a rehearsal's dish counts to the Prep Advisor. */
   onPrepHandoff?: (handoff: PrepHandoff) => void;
+  /** The app's own live weather (open-meteo, already fetched); the story shop maps it to a sim weather. Never required. */
+  liveWeather?: WeatherState;
+  onRefreshWeather?: () => void;
 }
 
-export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff }) => {
+export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff, liveWeather, onRefreshWeather }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const rootRef = useRef<HTMLElement | null>(null);
   const fsBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -116,6 +124,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
   const [landscapeNow, setLandscapeNow] = useState(() => (typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia('(orientation: landscape)').matches : false));
   const [phoneMenuOpen, setPhoneMenuOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [weatherOpen, setWeatherOpen] = useState(false);
   const [placesFor_, setPlacesFor] = useState<string | null>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [inside, setInside] = useState(false);
@@ -497,6 +506,52 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
     handleRef.current?.setNameMode(prefs.nameMode);
     handleRef.current?.setQuality(prefs.quality);
   }, [ready, prefs.nameMode, prefs.quality]);
+  // v6.1 3.3 / 7.3: the story shop's weather follows the player's mode. One `set_weather` per change, nothing while the data is
+  // missing (the sim stays on clear), never a request of its own: the app's weather fetch is the only source.
+  const weatherSent = useRef('');
+  useEffect(() => {
+    const h = handleRef.current;
+    const obs = liveWeather ? observationFrom(liveWeather) : null;
+    const obsKey = obs ? liveKey(obs, 'clear', weatherContent) : '';
+    if (!ready || !h || session !== 'story') return;
+    const mode = prefs.weatherMode;
+    let key = '';
+    let cmd: Parameters<MiniPhoenix['command']>[0] | null = null;
+    if (mode === 'clear') {
+      key = 'clear';
+      cmd = { type: 'set_weather', weather: { kind: 'fixed', id: 'clear', intensity: 0, tempF: 85 } };
+    } else if (mode === 'pick') {
+      key = `pick:${prefs.weatherPick}`;
+      cmd = { type: 'set_weather', weather: { kind: 'fixed', id: prefs.weatherPick } };
+    } else if (mode === 'seasonal') {
+      key = `season:${prefs.weatherSeason}`;
+      cmd = { type: 'set_weather', weather: { kind: 'seasonal', season: prefs.weatherSeason } };
+    } else if (obs) {
+      key = `live:${obsKey}`;
+      cmd = { type: 'set_weather', weather: { kind: 'live', obs } };
+    }
+    if (!cmd || key === weatherSent.current) return;
+    if (weatherSent.current === '' && key === 'clear') {
+      weatherSent.current = key; // the sim already starts on clear
+      return;
+    }
+    weatherSent.current = key;
+    h.command(cmd);
+  }, [ready, session, prefs.weatherMode, prefs.weatherPick, prefs.weatherSeason, liveWeather]);
+  const snapWeather = snapshot?.weather ?? null;
+  useEffect(() => {
+    if (ready && snapWeather) handleRef.current?.setWeatherLook(snapWeather);
+  }, [ready, snapWeather]);
+  // Live mode asks the app for a fresh observation every 15 minutes while the tab is visible and online; the app's fetch degrades by itself.
+  useEffect(() => {
+    if (prefs.weatherMode !== 'live' || !onRefreshWeather) return;
+    const id = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      onRefreshWeather();
+    }, LIVE_REFRESH_MS);
+    return () => window.clearInterval(id);
+  }, [prefs.weatherMode, onRefreshWeather]);
   // sound is silent until the first tap or key press anywhere on the page (browser autoplay rules), then follows the preference
   useEffect(() => {
     const arm = () => {
@@ -630,7 +685,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
   });
 
   /** The earlier report only stays as the side-by-side baseline while the seed is the same (same guests). */
-  const baselineFor = (seed: number): SimReport | null => (report && reportSeed === seed ? report : null);
+  const baselineFor = useCallback((seed: number): SimReport | null => (report && reportSeed === seed ? report : null), [report, reportSeed]);
 
   const startRehearsal = useCallback(() => {
     const h = handleRef.current;
@@ -656,8 +711,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
     setSpeed(f.speed);
     setReportSeed(f.seed);
     pushLog(HUD_TEXT[langRef.current].log_actions.rehearsalStart);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [form, edits, report, reportSeed, story, pushLog, role]);
+  }, [form, edits, baselineFor, setSnapshot, story, pushLog, role]);
 
   const quickRehearsal = useCallback(() => {
     if (!story.state.unlocked) return;
@@ -668,8 +722,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
     setReportSeed(f.seed);
     setHandedOff(false);
     pushLog(HUD_TEXT[langRef.current].log_actions.rehearsalQuick);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [form, edits, report, reportSeed, story, pushLog]);
+  }, [form, edits, baselineFor, story, pushLog]);
 
   /** Chạy lại y hệt: the same seed, inputs, recipes and every recorded command, so the report numbers come out identical. */
   const replayExactly = useCallback(() => {
@@ -1264,8 +1317,32 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
     </>
   );
 
+  const weatherChipNode = (compact: boolean) => (
+    <WeatherChip
+      weather={snapshot?.weather ?? null}
+      mode={prefs.weatherMode}
+      source={liveWeather ? { source: liveWeather.source, weatherAvailable: liveWeather.weatherAvailable } : null}
+      unit={prefs.tempUnit}
+      lang={lang}
+      compact={compact}
+      onOpen={() => setWeatherOpen((o) => !o)}
+    />
+  );
   const settingsRegion = (
     <>
+      <WeatherPanel
+        open={weatherOpen}
+        lang={lang}
+        prefs={prefs}
+        weather={snapshot?.weather ?? null}
+        localTime={snapshot?.localTime}
+        nowSec={snapshot?.now ?? 0}
+        source={liveWeather ? { source: liveWeather.source, weatherAvailable: liveWeather.weatherAvailable } : null}
+        reducedMotion={reducedMotion}
+        onPrefs={updatePrefs}
+        onRetry={() => onRefreshWeather?.()}
+        onClose={() => setWeatherOpen(false)}
+      />
       <SettingsPanel
         open={settingsOpen}
         prefs={prefs}
@@ -1286,7 +1363,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
   const journalPanel = <JournalPanel open={journalOpen} entries={journalEntries} persisted={story.journal.persisted} lang={lang} t={t} onClose={() => setJournalOpen(false)} />;
 
   const rehearsalSheetOpen = unlocked && (rehearsalOpen || report !== null);
-  const panelSheetOpen = settingsOpen || creditsOpen || menuOpen || journalOpen;
+  const panelSheetOpen = weatherOpen || settingsOpen || creditsOpen || menuOpen || journalOpen;
 
   return (
     <section
@@ -1465,6 +1542,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
                 unlocked={unlocked}
                 inside={inside}
                 localTime={snapshot?.localTime}
+                weatherChip={weatherChipNode(true)}
                 shopOpen={shopOpen}
                 speed={speed}
                 snapshot={snapshot}
@@ -1542,7 +1620,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
             ))}
           </ul>
 
-          <ClockBar t={t} localTime={snapshot?.localTime} served={snapshot?.counts.served ?? 0} unlocked={unlocked} speed={speed} swap={swapText} onSpeed={changeSpeed} />
+          <ClockBar chip={weatherChipNode(false)} t={t} localTime={snapshot?.localTime} served={snapshot?.counts.served ?? 0} unlocked={unlocked} speed={speed} swap={swapText} onSpeed={changeSpeed} />
 
           {unlocked && <TicketRail t={t} lang={lang} tickets={tickets} focused={focused} archetypeOf={archetypeOf} tableOf={tableOf} onFocus={focusTicket} />}
 

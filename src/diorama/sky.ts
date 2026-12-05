@@ -88,8 +88,17 @@ export interface SkyLook {
 
 const lerpHex = (a: string, b: string, t: number) => new Color(a).lerp(new Color(b), clamp01(t));
 
+/** The weather's pull on the sky (v6.1 5.2): a colour the sky and fill light move toward, and how much of the sun is left. */
+export interface SkyTint {
+  color: string;
+  /** 0..1 how far the sky and fill light move toward `color`. */
+  amount: number;
+  /** Multiplier of the sun's intensity (shadows soften as it drops). */
+  sun: number;
+}
+
 /** Sky gradient, sun and ambient light for a sun altitude: warm day, orange and violet dusk, Night ink night. */
-export function skyLookFor(sun: Pick<SunState, 'altitudeDeg'>): SkyLook {
+export function skyLookFor(sun: Pick<SunState, 'altitudeDeg'>, tint?: SkyTint | null): SkyLook {
   const alt = sun.altitudeDeg;
   const day = smooth(6, 26, alt);
   const dusk = smooth(-9, 0, alt) * (1 - smooth(6, 26, alt)); // peaks near the horizon
@@ -103,11 +112,23 @@ export function skyLookFor(sun: Pick<SunState, 'altitudeDeg'>): SkyLook {
   const sunIntensity = night > 0.5 ? 0.75 : 0.75 + (2.4 - 0.75) * smooth(-4, 22, alt);
   const hemiSky = lerpHex('#8C92D6', PALETTE.skyDusk1, 1 - night).lerp(new Color(PALETTE.cream), day);
   const hemiGround = lerpHex('#4B4670', PALETTE.skyDusk2, 1 - night).lerp(new Color(PALETTE.adobe), day);
+  let sunK = 1;
+  if (tint && tint.amount > 0) {
+    // a night stays a night: the tint acts in the day and the dusk only
+    const k = clamp01(tint.amount) * (1 - night * 0.85);
+    const c = new Color(tint.color);
+    top.lerp(c, k);
+    horizon.lerp(c, k);
+    hemiSky.lerp(c, k * 0.6);
+    hemiGround.lerp(c, k * 0.3);
+    sunColor.lerp(c, k * 0.5);
+    sunK = 1 + (clamp01(tint.sun) - 1) * (1 - night);
+  }
   return {
     top: `#${top.getHexString()}`,
     horizon: `#${horizon.getHexString()}`,
     sunColor: `#${sunColor.getHexString()}`,
-    sunIntensity,
+    sunIntensity: sunIntensity * sunK,
     hemiSky: `#${hemiSky.getHexString()}`,
     hemiGround: `#${hemiGround.getHexString()}`,
     hemiIntensity: 0.95 + 0.2 * smooth(-4, 22, alt),
@@ -147,6 +168,8 @@ export interface Sky {
   /** Sets the game time as Phoenix local seconds since the start of `date` (may exceed 86400). Returns the new sun state. */
   setLocalSec(sec: number): SunState;
   readonly state: SunState;
+  /** The weather's tint (null = none, the look is then exactly the clear one). Re-lights at the current time. */
+  setTint(tint: SkyTint | null): void;
   dispose(): void;
 }
 
@@ -185,13 +208,16 @@ export function createSky(opts: SkyOptions): Sky {
     gradient.needsUpdate = true;
   };
   let state = sunStateAt(opts.lat, opts.lon, opts.date, 12 * 3600, opts.rotationDeg);
+  let tint: SkyTint | null = null;
+  let lastSec = 12 * 3600;
   const sky: Sky = {
     get state() {
       return state;
     },
     setLocalSec(sec) {
+      lastSec = sec;
       state = sunStateAt(opts.lat, opts.lon, opts.date, sec, opts.rotationDeg);
-      const look = skyLookFor(state);
+      const look = skyLookFor(state, tint);
       writeGradient(look);
       // keep the light from dropping under 12 degrees so the shadow frustum stays tight; a moon light takes over at night
       const dir = state.altitudeDeg > 2 ? state.direction : [-0.45, 0.72, 0.52];
@@ -209,6 +235,10 @@ export function createSky(opts: SkyOptions): Sky {
       for (const lamp of opts.lamps ?? []) lamp.intensity = 14 * state.lights;
       opts.onLights?.(state.lights);
       return state;
+    },
+    setTint(next) {
+      tint = next;
+      this.setLocalSec(lastSec);
     },
     dispose() {
       if (opts.scene.background === gradient) opts.scene.background = null;
