@@ -100,7 +100,8 @@ test('M19 A36: a perfect build by mouse on the desktop; the card sits over the s
   test.setTimeout(480_000);
   const ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 1280, height: 800 } });
   const page = await ctx.newPage();
-  await openScene(page);
+  // Battery saver: the canvas is partly on screen here and software GL would draw it at under 1 fps (the loop below then needs 15+ min)
+  await openScene(page, 'opening=skip', { quality: 'saver' });
   await settle(page, 600);
   await startCook(page, false);
   const want = await toastAndBuild(page, false);
@@ -116,7 +117,8 @@ test('M19: the bench is fully usable by keyboard on the desktop (digits, arrows,
   test.setTimeout(480_000);
   const ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 1280, height: 800 } });
   const page = await ctx.newPage();
-  await openScene(page);
+  // Battery saver: the canvas is partly on screen here and software GL would draw it at under 1 fps (the loop below then needs 15+ min)
+  await openScene(page, 'opening=skip', { quality: 'saver' });
   await settle(page, 600);
   await startCook(page, false);
   const want = await toastAndBuild(page, false);
