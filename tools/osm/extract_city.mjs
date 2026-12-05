@@ -12,14 +12,16 @@
 // bands and the home path; roads and rail inside those areas are clipped away, and the two streets of the junction taper from the layout's
 // widths to their real widths just beyond the slab so they blend.
 // Kept: buildings (real height; the runtime draws 60 %), roads with widths, light rail, street trees, a few street-name labels, attribution.
-// Business names found in the data are never copied (AGENTS.md "Maps"); only street names are kept. Points are integer decimetres.
+// Business names found in the data are never copied (AGENTS.md "Maps"); only street names and the names tools/osm/place_names.mjs allows (civic,
+// arts, historic, faith, school, park and tower names as OpenStreetMap writes them, no brand) are kept. Points are integer decimetres.
 // Output is deterministic: no timestamps, ids, user names or changesets.
 //
 // Data (c) OpenStreetMap contributors, ODbL 1.0 (https://www.openstreetmap.org/copyright). No other map source is used.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ATTRIBUTION, LICENSE, LICENSE_URL, buildingHeight, makeProjection, parseOsm, signedArea, simplifyLine, simplifyRing } from './extract.mjs';
+import { displayName, placeKind, selectPlaces } from './place_names.mjs';
+import { ATTRIBUTION, LICENSE, LICENSE_URL, buildingHeight, makeProjection, parseOsm, signedArea, simplifyLine, simplifyRing } from './osm_lib.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const SKIP_BUILDING = new Set(['no', 'roof', 'carport', 'shed', 'hut', 'kiosk', 'canopy', 'ruins', 'construction', 'static_caravan', 'container', 'cabin']);
@@ -219,6 +221,7 @@ export function extractCity(osm, cfg, layout) {
 
   // ---- buildings
   const buildings = [];
+  const placeCands = []; // named civic, arts, historic, faith, school, park and tower features (tools/osm/place_names.mjs decides what may be shown)
   let dropped = 0;
   const addBuilding = (rawRing, tags) => {
     if (rawRing.length < 4) return;
@@ -238,6 +241,8 @@ export function extractCity(osm, cfg, layout) {
       return;
     }
     buildings.push({ h: Math.max(3, Math.round(h * 2) / 2), cx, cz, ring });
+    const kind = placeKind(tags, h);
+    if (kind) placeCands.push({ name: displayName(tags.name), kind, x: cx, z: cz, h, area });
   };
   const usedAsMember = new Set();
   for (const rel of osm.relations) {
@@ -262,6 +267,14 @@ export function extractCity(osm, cfg, layout) {
     if (t.building && !SKIP_BUILDING.has(t.building) && !usedAsMember.has(id) && w.refs.length >= 4 && w.refs[0] === w.refs[w.refs.length - 1]) {
       const r = ringOf(w);
       if (r) addBuilding(r, t);
+    } else if (!t.building && !t.highway && t.name && w.refs.length >= 4 && w.refs[0] === w.refs[w.refs.length - 1] && placeKind(t, 0) === 'park') {
+      const r = ringOf(w);
+      if (r) {
+        const ring = r.slice(0, -1);
+        const cx = ring.reduce((a, p) => a + p[0], 0) / ring.length;
+        const cz = ring.reduce((a, p) => a + p[1], 0) / ring.length;
+        if (cx >= bounds.minX && cx <= bounds.maxX && cz >= bounds.minZ && cz <= bounds.maxZ && !clearRects.some((q) => cx >= q.x0 && cx <= q.x1 && cz >= q.z0 && cz <= q.z1)) placeCands.push({ name: displayName(t.name), kind: 'park', x: cx, z: cz, h: 0, area: Math.abs(signedArea(ring)) });
+      }
     } else if (ROAD_CLASS[t.highway] && !t.tunnel && !(t.highway === 'service' && /parking_aisle|driveway|drive-through/.test(t.service ?? ''))) {
       const r = ringOf(w);
       if (r && r.length >= 2) for (const pc of clipToRect(r, edge)) roadsRaw.push({ c: ROAD_CLASS[t.highway], name: t.name, w: roadWidth(t), pts: pc });
@@ -378,6 +391,9 @@ export function extractCity(osm, cfg, layout) {
     if (best && best.d < 120) labels.push({ n: best.n, x: dm(best.x), z: dm(best.z), a: Math.round(best.a) });
   }
 
+  // ---- building and place names: only what the policy allows (no business, no brand)
+  const places = selectPlaces(placeCands);
+
   // ---- trees
   const seen = new Set();
   const treePts = [];
@@ -398,7 +414,7 @@ export function extractCity(osm, cfg, layout) {
     license: LICENSE,
     licenseUrl: LICENSE_URL,
     source: 'OpenStreetMap export of downtown Phoenix, AZ (7th Ave to 7th St, Buckeye Rd to Fillmore St)',
-    note: 'World frame of the diorama: metres east (x) and south (z), the corner at the origin side of the real Washington St x 1st Ave junction. Stored as integer decimetres, delta-coded from the first point. Buildings: [real height m, x0, z0, dx1, dz1, ...]. Roads: c = p/s/t/r/v class, n = index in names or -1, w = width m. Business names are never kept.',
+    note: 'World frame of the diorama: metres east (x) and south (z), the corner at the origin side of the real Washington St x 1st Ave junction. Stored as integer decimetres, delta-coded from the first point. Buildings: [real height m, x0, z0, dx1, dz1, ...]. Roads: c = p/s/t/r/v class, n = index in names or -1, w = width m. Places: named civic, arts, historic, faith, school, park and tower features, name as in OSM, tier 1 = big landmark, tier 2 = smaller. Business and brand names are never kept.',
     unit: UNIT / 1,
     frame: { junctionExport: J, layoutSide: sideX, layoutMainZ: mainZ, origin: o, rotationDeg: 0 },
     bounds,
@@ -410,6 +426,7 @@ export function extractCity(osm, cfg, layout) {
     rail: rail.map((r) => deltaFlat(r)),
     trees: deltaFlat(treePts),
     labels,
+    places: places.map((p) => ({ n: p.name, k: p.kind, t: p.tier, x: dm(p.x), z: dm(p.z), h: Math.round(p.h) })),
     stats: { buildingsDroppedByCorner: dropped },
   };
 }

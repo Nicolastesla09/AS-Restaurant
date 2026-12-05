@@ -1,9 +1,12 @@
-// The city around the corner (v6.1 8), built once at load from src/content/city.json as three merged meshes:
-// the body (ground, road, shells, props; vertex colours, receives shadows only), the glow (windows, marquee bulbs; one mesh whose
+// The street shops and the airport of the city around the corner (v6.1 8, v7), built once at load from src/content/city.json as three
+// merged meshes: the body (shop fronts, props; vertex colours, receives shadows only), the glow (windows, marquee bulbs; one mesh whose
 // colours are rewritten when an opening hour passes) and the signs (one canvas atlas). Nothing is added or removed afterwards.
-// Everything is original and generic: no real brand, no logo.
+// v7: the shops are drawn on walls of real OpenStreetMap buildings (storeSites.ts) and the airport stands on the eastern horizon in its
+// real direction; the hand-built ground and street blocks are gone, the real city is the ground. Everything here is original and generic:
+// no real brand, no logo.
 import { BufferAttribute, BufferGeometry, CanvasTexture, Color, Group, InstancedMesh, LinearFilter, Mesh, MeshBasicMaterial, MeshToonMaterial, Object3D, SRGBColorSpace, type DataTexture } from 'three';
 import { city as defaultCity, storeOpen, weatherDelayMin, type City, type StoreKind } from '../../story/city.ts';
+import type { StoreSite } from './storeSites.ts';
 
 class Soup {
   pos: number[] = [];
@@ -55,6 +58,25 @@ class Soup {
     }
     this.uv.push(u0, v0, u1, v0, u1, v1, u0, v1);
     this.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+  /** Turns everything added since vertex `from` about the y axis by `rotY` (so local +z points along (sin, cos)), scales it by `k` and moves it. */
+  place(from: number, rotY: number, tx: number, tz: number, k = 1): void {
+    const c = Math.cos(rotY);
+    const sn = Math.sin(rotY);
+    for (let i = from; i < this.pos.length / 3; i++) {
+      const x = this.pos[i * 3] * k;
+      const z = this.pos[i * 3 + 2] * k;
+      this.pos[i * 3] = x * c + z * sn + tx;
+      this.pos[i * 3 + 1] *= k;
+      this.pos[i * 3 + 2] = -x * sn + z * c + tz;
+      const nx = this.nor[i * 3];
+      const nz = this.nor[i * 3 + 2];
+      this.nor[i * 3] = nx * c + nz * sn;
+      this.nor[i * 3 + 2] = -nx * sn + nz * c;
+    }
+  }
+  get count(): number {
+    return this.pos.length / 3;
   }
   geometry(withUv: boolean): BufferGeometry {
     const g = new BufferGeometry();
@@ -129,7 +151,7 @@ export interface CityFx {
   setVisible(on: boolean): void;
   /** Ground-plane box of everything built (for the pan limits). */
   extent(): { minX: number; maxX: number; minZ: number; maxZ: number };
-  /** The point and half height a camera shot of a store looks at. */
+  /** The point a camera shot of a store (in the street in front of it) or of the airport looks at. */
   shotOf(id: StoreKind | 'airport'): { x: number; z: number };
   /** Feeds the flight schedule: the local clock, the weather and the game speed. Planes take off at each flight's time. */
   setClock(localSec: number, weather: Parameters<typeof weatherDelayMin>[0], speed: number, reduced: boolean): void;
@@ -140,7 +162,24 @@ export interface CityFx {
   dispose(): void;
 }
 
-export function createCity(gradientMap: DataTexture | null, c: City = defaultCity, lang: 'vi' | 'en' = 'vi'): CityFx {
+/** Where the airport is drawn: its place on the eastern horizon and the scale of its hand-built parts. */
+export interface AirportPlace {
+  /** World position of the middle of the runway. */
+  x: number;
+  z: number;
+  scale: number;
+}
+
+/** World position of the airport: `distanceM` from the shop along the compass bearing (north is -z, east is +x). */
+export function airportPlace(shop: { x: number; z: number }, bearingDeg: number, distanceM: number, scale: number): AirportPlace {
+  const b = (bearingDeg * Math.PI) / 180;
+  return { x: shop.x + Math.sin(b) * distanceM, z: shop.z - Math.cos(b) * distanceM, scale };
+}
+
+/** Half the runway length (metres, before the scale): the runway is drawn from 0 to 2 x RW along x, its middle is put on the spot. */
+const RW = 37;
+
+export function createCity(gradientMap: DataTexture | null, c: City = defaultCity, lang: 'vi' | 'en' = 'vi', sites: StoreSite[] = [], port: AirportPlace = { x: 2200, z: 600, scale: 5 }): CityFx {
   const body = new Soup();
   const glow = new Soup();
   const signs = new Soup();
@@ -150,92 +189,89 @@ export function createCity(gradientMap: DataTexture | null, c: City = defaultCit
     return { v0: 1 - (r + 1) / ROWS, v1: 1 - r / ROWS };
   };
 
-  // ---- ground and Main Street
-  const gr = c.ground;
-  for (const side of [gr.east, gr.west]) {
-    body.box(side.x0, -0.6, gr.z0, side.x1, 0, gr.z1, '#E4C393');
-    body.box(side.x0, 0, gr.roadZ0 - 4, side.x1, 0.06, gr.roadZ0, '#D9C3A0'); // the sidewalk
-    body.box(side.x0, 0, gr.roadZ0, side.x1, 0.03, gr.roadZ1, '#5D5463'); // the road
-    for (let x = side.x0 + 2; x < side.x1 - 2; x += 6) body.box(x, 0.03, (gr.roadZ0 + gr.roadZ1) / 2 - 0.15, x + 3, 0.05, (gr.roadZ0 + gr.roadZ1) / 2 + 0.15, '#F2D98A');
-  }
-
-  // ---- each store
+  // ---- each shop front, in its own frame (the wall at z = 0, the street on +z, x along the wall), then put on its real wall
   const glowParts: { id: StoreKind; start: number; count: number; kind: 'window' | 'bulb'; index: number }[] = [];
   const bulbs: { start: number }[] = [];
-  const signW = (w: number) => Math.min(w - 2, 9);
-  for (const s of c.stores) {
-    const { x, z, w, d, h } = s.box;
-    const front = z + d;
-    body.box(x, 0, z, x + w, h, front, s.tone);
-    body.box(x, h, z, x + w, h + 0.05, front, '#B9A58C'); // the flat roof
-    for (const [ax, az, bx, bz] of [[x - 0.2, z - 0.2, x + w + 0.2, z + 0.1], [x - 0.2, front - 0.1, x + w + 0.2, front + 0.2], [x - 0.2, z, x + 0.1, front], [x + w - 0.1, z, x + w + 0.2, front]]) body.box(ax, h, az, bx, h + 0.5, bz, s.accent); // parapet
-    body.box(x + w / 2 - 1, 0, front, x + w / 2 + 1, 2.6, front + 0.08, '#3A2C26'); // door
-    // two windows with their glow
+  const shots = new Map<StoreKind, { x: number; z: number }>();
+  for (const site of sites) {
+    const s = c.stores.find((x) => x.id === site.kind);
+    if (!s) continue;
+    const b0 = body.count;
+    const g0 = glow.count;
+    const s0 = signs.count;
+    const w = site.w;
+    const x = -w / 2;
+    const F = 0.14; // the shop front stands this far off the wall
+    const top = Math.min(site.roofY - 0.4, 5.2);
+    body.box(x, 0, 0, x + w, top, F, s.tone); // the front panel, over whatever the real wall looks like
+    body.box(x - 0.2, top, 0, x + w + 0.2, top + 0.25, F + 0.25, s.accent); // cornice
+    body.box(x + w / 2 - 1, 0, F, x + w / 2 + 1, 2.6, F + 0.08, '#3A2C26'); // door
     for (const wx of [x + 1.2, x + w - 4.2]) {
-      body.box(wx, 0.7, front, wx + 3, 2.6, front + 0.06, '#9FC7D6');
-      const g = glow.box(wx + 0.15, 0.85, front + 0.07, wx + 2.85, 2.45, front + 0.09, s.glow);
+      body.box(wx, 0.7, F, wx + 3, 2.6, F + 0.06, '#9FC7D6');
+      const g = glow.box(wx + 0.15, 0.85, F + 0.07, wx + 2.85, 2.45, F + 0.09, s.glow);
       glowParts.push({ id: s.id, ...g, kind: 'window', index: glowParts.length });
     }
-    // awning: alternating stripes
-    for (let i = 0; i < Math.floor(w / 1.4); i++) body.box(x + i * 1.4, 2.9, front, x + (i + 1) * 1.4 - 0.05, 3.1, front + 0.7, i % 2 ? '#FFF4DE' : s.accent);
-    // the sign band
+    for (let i = 0; i < Math.floor(w / 1.4); i++) body.box(x + i * 1.4, 2.9, F, x + (i + 1) * 1.4 - 0.05, 3.1, F + 0.7, i % 2 ? '#FFF4DE' : s.accent); // awning stripes
     const uv = uvOf(s.id);
-    const sw = signW(w);
-    signs.quadZ(x + w / 2 - sw / 2, h - 1.1, x + w / 2 + sw / 2, h - 0.1, front + 0.12, 0, uv.v0, 1, uv.v1);
+    const sw = Math.min(w - 2, 9);
+    signs.quadZ(x + w / 2 - sw / 2, 3.25, x + w / 2 + sw / 2, Math.min(top - 0.1, 4.6), F + 0.12, 0, uv.v0, 1, uv.v1);
 
     if (s.kind === 'jewelry') {
-      for (let i = 0; i < 3; i++) body.box(x + 2 + i * 3.6, 0, front + 0.15, x + 3.8 + i * 3.6, 0.9, front + 0.85, '#F4EAD5'); // glass cases on the pavement side
-      body.box(x + w / 2 - 0.8, h + 0.5, front - 2, x + w / 2 + 0.8, h + 1.6, front - 0.4, '#E3B83F'); // a gold crown block on the roof
+      for (let i = 0; i < 3; i++) body.box(x + 2 + i * 3.6, 0, F + 0.15, x + 3.8 + i * 3.6, 0.9, F + 0.85, '#F4EAD5'); // glass cases on the pavement side
+      body.box(x + w / 2 - 0.8, top + 0.25, 0.3, x + w / 2 + 0.8, top + 1.4, 1.6, '#E3B83F'); // a gold crown block on the cornice
     } else if (s.kind === 'phones') {
-      body.box(x, 2.9, front, x + w, 3.0, front + 0.02, '#FFFFFF');
-      for (let i = 0; i < 4; i++) body.box(x + 1.5 + i * 2.8, 0, front + 0.2, x + 3.3 + i * 2.8, 0.8, front + 0.9, '#F5F5F5'); // white display tables
-      for (let i = 0; i < 4; i++) body.box(x + 2 + i * 2.8, 0.8, front + 0.35, x + 2.8 + i * 2.8, 1.3, front + 0.45, '#2B2F3A'); // little dark screens
+      body.box(x, 2.9, F, x + w, 3.0, F + 0.02, '#FFFFFF');
+      for (let i = 0; i < 4; i++) body.box(x + 1.5 + i * 2.8, 0, F + 0.2, x + 3.3 + i * 2.8, 0.8, F + 0.9, '#F5F5F5'); // white display tables
+      for (let i = 0; i < 4; i++) body.box(x + 2 + i * 2.8, 0.8, F + 0.35, x + 2.8 + i * 2.8, 1.3, F + 0.45, '#2B2F3A'); // little dark screens
     } else if (s.kind === 'cinema') {
-      body.box(x + 2, h, front - 3, x + w - 2, h + 2.4, front, s.tone); // the tall front
-      for (let i = 0; i < 3; i++) {
-        const key = `film${i}`;
-        const u = uvOf(key);
-        body.box(x + 1.2 + i * 6.4, 3.4, front, x + 6.6 + i * 6.4 - 1, 5.6, front + 0.1, '#241A3B');
-        signs.quadZ(x + 1.4 + i * 6.4, 3.6, x + 6.4 + i * 6.4 - 1, 5.4, front + 0.13, 0, u.v0, 1, u.v1);
+      const nf = Math.max(1, Math.min(3, Math.floor((w - 4) / 5.4)));
+      for (let i = 0; i < nf; i++) {
+        const u = uvOf(`film${i}`);
+        const fx = x + 1.2 + i * 5.4;
+        body.box(fx, 3.3, F, fx + 4.4, 5.3, F + 0.1, '#241A3B');
+        signs.quadZ(fx + 0.2, 3.5, fx + 4.2, 5.1, F + 0.13, 0, u.v0, 1, u.v1);
       }
-      // the marquee: a box over the entrance with a ring of bulbs
-      body.box(x + w / 2 - 4, 2.6, front, x + w / 2 + 4, 3.2, front + 1.6, '#2B2440');
+      body.box(x + w / 2 - 4, 2.6, F, x + w / 2 + 4, 3.2, F + 1.6, '#2B2440'); // the marquee over the entrance, with a ring of bulbs
       for (let i = 0; i < 9; i++) {
-        const g = glow.box(x + w / 2 - 3.8 + i * 0.95, 3.2, front + 1.5, x + w / 2 - 3.5 + i * 0.95, 3.5, front + 1.62, '#FFD27A');
+        const g = glow.box(x + w / 2 - 3.8 + i * 0.95, 3.2, F + 1.5, x + w / 2 - 3.5 + i * 0.95, 3.5, F + 1.62, '#FFD27A');
         glowParts.push({ id: s.id, ...g, kind: 'bulb', index: i });
         bulbs.push({ start: g.start });
       }
     } else if (s.kind === 'pub') {
-      const p = s.patio;
-      if (p) {
-        body.box(p.x, 0, p.z, p.x + p.w, 0.04, p.z + p.d, '#C7A27A'); // the wooden patio floor
-        for (const fz of [p.z + p.d - 0.1]) body.box(p.x, 0.04, fz, p.x + p.w, 1.0, fz + 0.1, '#3F2F25'); // the low fence
-        for (let i = 0; i < 4; i++) {
-          const tx = p.x + 3 + i * 5.5;
-          body.box(tx, 0.04, p.z + 2, tx + 1.2, 0.9, p.z + 3.2, '#8B5E3C'); // table
-          body.box(tx - 0.6, 0.04, p.z + 2.3, tx - 0.1, 0.55, p.z + 2.9, '#5C3F2B'); // chairs
-          body.box(tx + 1.3, 0.04, p.z + 2.3, tx + 1.8, 0.55, p.z + 2.9, '#5C3F2B');
-        }
-        for (let i = 0; i < 5; i++) {
-          const g = glow.box(p.x + 1 + i * 5.2, 2.2, p.z + p.d - 0.2, p.x + 1.3 + i * 5.2, 2.5, p.z + p.d + 0.1, '#FFC46B'); // string lights
-          glowParts.push({ id: s.id, ...g, kind: 'bulb', index: 100 + i });
-        }
+      for (let i = 0; i < 3; i++) {
+        const tx = x + 2.5 + i * 5.5;
+        body.box(tx, 0, F + 0.6, tx + 1.1, 0.85, F + 1.7, '#8B5E3C'); // tables on the sidewalk
+        body.box(tx - 0.5, 0, F + 0.8, tx - 0.1, 0.5, F + 1.3, '#5C3F2B');
+        body.box(tx + 1.2, 0, F + 0.8, tx + 1.6, 0.5, F + 1.3, '#5C3F2B');
       }
-      body.box(x + 1, 0, front + 0.1, x + 2.2, 1.1, front + 1.0, '#6B4A2E'); // kegs by the door (generic, unmarked)
+      for (let i = 0; i < 5; i++) {
+        const g = glow.box(x + 1 + i * (w - 2) / 5, 2.3, F + 0.5, x + 1.3 + i * (w - 2) / 5, 2.6, F + 0.8, '#FFC46B'); // string lights
+        glowParts.push({ id: s.id, ...g, kind: 'bulb', index: 100 + i });
+      }
+      body.box(x + 1, 0, F + 0.1, x + 2.2, 1.1, F + 1.0, '#6B4A2E'); // kegs by the door (generic, unmarked)
     }
+    const rotY = Math.atan2(site.nx, site.nz);
+    body.place(b0, rotY, site.x, site.z);
+    glow.place(g0, rotY, site.x, site.z);
+    signs.place(s0, rotY, site.x, site.z);
+    shots.set(s.id, { x: site.x + site.nx * 6, z: site.z + site.nz * 6 });
   }
 
-  // ---- the airport (v6.1 9): backdrop to the north-east, all in the body, glow and sign meshes
-  const ap = c.airport;
-  body.box(ap.x0, -0.6, ap.z0, ap.x1, 0, ap.z1, '#E0BE8E');
-  body.box(ap.x0 + 2, 0, ap.runwayZ - 2.5, ap.x1 - 2, 0.04, ap.runwayZ + 2.5, '#4D4756'); // the runway
-  for (let x = ap.x0 + 6; x < ap.x1 - 8; x += 7) body.box(x, 0.04, ap.runwayZ - 0.12, x + 3.5, 0.06, ap.runwayZ + 0.12, '#F4EAD5');
-  body.box(ap.x0 + 14, 0, ap.runwayZ - 9, ap.x0 + 18, 0.04, ap.runwayZ - 2.5, '#5D5463'); // taxiway
-  body.box(ap.x0 + 8, 0, ap.runwayZ - 12, ap.x1 - 24, 0.04, ap.runwayZ - 7, '#6A6272'); // apron
-  const ox = ap.x0 - 34;
-  const oz = ap.runwayZ + 61.5;
-  body.dx = glow.dx = signs.dx = ox;
-  body.dz = glow.dz = signs.dz = oz;
+  // ---- the airport (v6.1 9): backdrop on the eastern horizon, all in the body, glow and sign meshes. Built around the middle of the runway
+  // (x along it, east is +x), with the terminal north of the runway, then scaled up and put at its real bearing from the shop.
+  const k = port.scale;
+  const ob0 = body.count;
+  const og0 = glow.count;
+  const os0 = signs.count;
+  body.box(-2, -0.6, -24, 76, 0, 12, '#E0BE8E');
+  body.box(0, 0, -2.5, 74, 0.04, 2.5, '#4D4756'); // the runway
+  for (let x = 4; x < 66; x += 7) body.box(x, 0.04, -0.12, x + 3.5, 0.06, 0.12, '#F4EAD5');
+  body.box(12, 0, -9, 16, 0.04, -2.5, '#5D5463'); // taxiway
+  body.box(6, 0, -12, 52, 0.04, -7, '#6A6272'); // apron
+  const tdx = -34;
+  const tdz = 61.5;
+  body.dx = glow.dx = signs.dx = tdx;
+  body.dz = glow.dz = signs.dz = tdz;
   body.box(44, 0, -78, 60, 5, -71, '#E8E0D0'); // terminal
   body.box(43, 5, -78.5, 61, 5.6, -70.5, '#9AA6B2');
   body.box(44.5, 5.6, -77.5, 59.5, 6.2, -71.5, '#B7C1CB'); // the stepped, curved roof
@@ -246,19 +282,22 @@ export function createCity(gradientMap: DataTexture | null, c: City = defaultCit
   glowParts.push({ id: 'airport' as StoreKind, ...tg, kind: 'window', index: 900 });
   for (const hx of [76, 88]) body.box(hx, 0, -78, hx + 9, 4.2, -71, '#B8A58C'); // hangars
   for (let i = 0; i < 3; i++) planeBoxes(body, 47.5 + i * 5, 0.05, -67, 1); // parked planes at the gates
+  const au = uvOf('airport');
+  signs.quadZ(46, 5.7, 58, 8.1, -70.45, 0, au.v0, 1, au.v1); // the place name along the terminal roof edge
   body.dx = glow.dx = signs.dx = 0;
   body.dz = glow.dz = signs.dz = 0;
-  for (let x = ap.x0 + 4; x < ap.x1 - 4; x += 8) {
+  for (let x = 4; x < 70; x += 8) {
     for (const dz of [-2.9, 2.9]) {
-      const g = glow.box(x, 0.04, ap.runwayZ + dz - 0.15, x + 0.4, 0.3, ap.runwayZ + dz + 0.15, '#FFF1B8'); // runway edge lights
+      const g = glow.box(x, 0.04, dz - 0.15, x + 0.4, 0.3, dz + 0.15, '#FFF1B8'); // runway edge lights
       glowParts.push({ id: 'airport' as StoreKind, ...g, kind: 'bulb', index: 800 });
     }
   }
-  const au = uvOf('airport');
-  signs.dx = ox;
-  signs.dz = oz;
-  signs.quadZ(46, 5.7, 58, 8.1, -70.45, 0, au.v0, 1, au.v1); // the place name along the terminal roof edge
-  signs.dx = signs.dz = 0;
+  body.dx = glow.dx = signs.dx = 0;
+  body.dz = glow.dz = signs.dz = 0;
+  // the runway runs 0..74 along x: put its middle on the horizon spot, scaled up
+  body.place(ob0, 0, port.x - RW * k, port.z, k);
+  glow.place(og0, 0, port.x - RW * k, port.z, k);
+  signs.place(os0, 0, port.x - RW * k, port.z, k);
 
   // ---- the moving planes: one InstancedMesh (Medium 2, High 3 at once)
   const planeSoup = new Soup();
@@ -324,8 +363,8 @@ export function createCity(gradientMap: DataTexture | null, c: City = defaultCit
   // ---- marquee chase
   let lastChase = -1;
   const cinemaPart = glowParts.filter((p) => p.id === 'cinema' && p.kind === 'bulb');
-  const runway = { x0: ap.x0 + 6, x1: ap.x0 + 52, z: ap.runwayZ };
-  /** Pose of a taking-off plane at progress u (0..1): a roll along the runway, then a climb to the north-east. */
+  const runway = { x0: 6, x1: 52, z: 0 }; // in the airport's own frame, metres before the scale
+  /** Pose of a taking-off plane at progress u (0..1): a roll along the runway, then a climb to the east-north-east (the real departure side). */
   const pose = (u: number) => {
     if (u < 0.45) {
       const k = u / 0.45;
@@ -335,8 +374,9 @@ export function createCity(gradientMap: DataTexture | null, c: City = defaultCit
     return { x: runway.x1 + 60 * k, y: 0.05 + 34 * k * k, z: runway.z - 48 * k, pitch: Math.min(0.45, k * 0.9) };
   };
   const place = (i: number, x: number, y: number, z: number, pitch: number) => {
-    dummy.position.set(x, y, z);
-    dummy.rotation.set(0, pitch > 0 ? 0.65 : 0, pitch); // the climb bears north-east
+    dummy.position.set(port.x - RW * k + x * k, y * k, port.z + z * k);
+    dummy.rotation.set(0, pitch > 0 ? 0.3 : 0, pitch); // the climb bears a little north of east
+    dummy.scale.setScalar(k);
     dummy.updateMatrix();
     planes.setMatrixAt(i, dummy.matrix);
   };
@@ -393,8 +433,8 @@ export function createCity(gradientMap: DataTexture | null, c: City = defaultCit
     setLights(localSec, night);
   };
 
-  // padded so the camera can centre on the outermost store (the slab edge shows as it does elsewhere)
-  const ext = { minX: gr.west.x0 - 45, maxX: gr.east.x1 + 45, minZ: ap.z0 - 30, maxZ: gr.z1 };
+  // the airport's ground box (runway, terminal and the climb-out), for the pan limits
+  const ext = { minX: port.x - RW * k - 40, maxX: port.x + RW * k + 120 * k * 0.5, minZ: port.z - 90 * k, maxZ: port.z + 20 * k };
   return {
     object,
     setLights: wrapped,
@@ -421,9 +461,8 @@ export function createCity(gradientMap: DataTexture | null, c: City = defaultCit
       if (cap === 0) planes.count = 0;
     },
     shotOf(id) {
-      if (id === 'airport') return { x: ap.x0 + 38, z: ap.runwayZ - 8 };
-      const s = c.stores.find((x) => x.id === id)!;
-      return { x: s.box.x + s.box.w / 2, z: s.box.z + s.box.d / 2 };
+      if (id === 'airport') return { x: port.x, z: port.z - 8 * k };
+      return shots.get(id) ?? { x: 0, z: 0 };
     },
     dispose() {
       bodyGeo.dispose();

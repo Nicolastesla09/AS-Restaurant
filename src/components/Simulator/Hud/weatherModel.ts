@@ -11,7 +11,7 @@ export type FlashMode = 'soft' | 'full' | 'off';
 export type Lang = 'vi' | 'en';
 
 /** lucide icon names of each state (the chip imports the icons itself). */
-export const WEATHER_ICON: Record<WeatherId, 'Sun' | 'ThermometerSun' | 'Cloud' | 'CloudDrizzle' | 'CloudLightning' | 'Wind' | 'ThermometerSnowflake'> = {
+export const WEATHER_ICON: Record<WeatherId, 'Sun' | 'ThermometerSun' | 'Cloud' | 'CloudDrizzle' | 'CloudLightning' | 'Wind' | 'ThermometerSnowflake' | 'Snowflake'> = {
   clear: 'Sun',
   hot: 'ThermometerSun',
   cloudy: 'Cloud',
@@ -19,6 +19,7 @@ export const WEATHER_ICON: Record<WeatherId, 'Sun' | 'ThermometerSun' | 'Cloud' 
   monsoon: 'CloudLightning',
   dust: 'Wind',
   cool: 'ThermometerSnowflake',
+  snow: 'Snowflake',
 };
 
 /** The observation the sim maps, or null when the app has no usable weather (v6.1 3.3). */
@@ -133,7 +134,7 @@ const VI: WeatherText = {
   badge: { live: 'Thật', saved: 'Đã lưu', fallback: 'Không có dữ liệu', pick: 'Chọn', season: 'Theo mùa', clear: 'Quang' },
   fallback: 'Không lấy được thời tiết · đang dùng Trời quang',
   night: 'đêm',
-  states: { clear: 'Trời quang', hot: 'Nắng gắt', cloudy: 'Nhiều mây', light_rain: 'Mưa nhẹ', monsoon: 'Giông mùa mưa', dust: 'Bão bụi', cool: 'Se lạnh' },
+  states: { clear: 'Trời quang', hot: 'Nắng gắt', cloudy: 'Nhiều mây', light_rain: 'Mưa nhẹ', monsoon: 'Giông mùa mưa', dust: 'Bão bụi', cool: 'Se lạnh', snow: 'Tuyết rơi' },
   none: 'Chưa có thay đổi nào.',
   units: 'Đơn vị nhiệt độ',
   unitModes: { auto: 'Tự động', C: '°C', F: '°F' },
@@ -180,7 +181,7 @@ const EN: WeatherText = {
   badge: { live: 'Live', saved: 'Saved', fallback: 'No data', pick: 'Picked', season: 'Season', clear: 'Clear' },
   fallback: 'No weather data · using Clear',
   night: 'night',
-  states: { clear: 'Clear', hot: 'Scorching', cloudy: 'Cloudy', light_rain: 'Light rain', monsoon: 'Monsoon storm', dust: 'Dust storm', cool: 'Cool morning' },
+  states: { clear: 'Clear', hot: 'Scorching', cloudy: 'Cloudy', light_rain: 'Light rain', monsoon: 'Monsoon storm', dust: 'Dust storm', cool: 'Cool morning', snow: 'Snow' },
   none: 'Nothing is changing.',
   units: 'Temperature unit',
   unitModes: { auto: 'Auto', C: '°C', F: '°F' },

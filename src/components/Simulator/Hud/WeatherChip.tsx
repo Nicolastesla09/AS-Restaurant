@@ -1,9 +1,9 @@
 import React from 'react';
-import { Moon, Cloud, CloudDrizzle, CloudLightning, Sun, ThermometerSnowflake, ThermometerSun, Wind } from 'lucide-react';
+import { Moon, Cloud, CloudDrizzle, CloudLightning, Snowflake, Sun, ThermometerSnowflake, ThermometerSun, Wind } from 'lucide-react';
 import type { SnapshotWeather } from '../../../sim/types.ts';
 import { badgeFor, chipAria, chipText, tempBoth, WEATHER_ICON, type Lang, type SourceBadge, type TempUnit, type WeatherMode, tempText } from './weatherModel.ts';
 
-const ICONS = { Sun, ThermometerSun, Cloud, CloudDrizzle, CloudLightning, Wind, ThermometerSnowflake } as const;
+const ICONS = { Sun, ThermometerSun, Cloud, CloudDrizzle, CloudLightning, Wind, ThermometerSnowflake, Snowflake } as const;
 
 interface ChipProps {
   weather: SnapshotWeather | null;

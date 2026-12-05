@@ -34,6 +34,8 @@ import {
 } from 'three';
 import type { Camera } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { createPlaceLabels, type PlaceLabels } from './placeLabels.ts';
+import type { PlaceTier, PlaceView } from './places.ts';
 import { buildCity, buildOuterGround, concatMeshes, HEIGHT_SCALE, type CityDoc, type CityGeo, type MeshData, type Rect, type TileData } from './osmCityGeo.ts';
 
 export type { CityDoc };
@@ -115,6 +117,8 @@ void main() {
   float lam = clamp(dot(n, normalize(uSunDir)), 0.0, 1.0);
   float step3 = lam < 0.25 ? 0.0 : (lam < 0.6 ? 0.5 : 1.0);
   float shade = mix(0.36, 0.62 + 0.42 * step3 * (1.0 - up * 0.2) + up * 0.12, uDay);
+  // flat surfaces sit a shade lower than the walls: the hand-built lot is lit by the toon rig, and this makes the two grounds one tone
+  shade *= mix(1.0, 0.86, up);
   vec3 col = base * shade;
   col = mix(col, col * vec3(0.62, 0.72, 0.82), glass * 0.6);
   // night: everything sinks toward the sky, the lit windows glow
@@ -246,6 +250,10 @@ export interface OsmCityFx {
   setNight(amount: number): void;
   /** The sky's look now: horizon colour (weather tint included), how bright the day is, the sun direction. */
   setSky(horizon: string, daylight: number, sunDir: readonly [number, number, number]): void;
+  /** Names of real places over the buildings (city hall, symphony hall, ...): the ones that fit this view; none up close. */
+  setView(view: PlaceView): void;
+  /** Place names showing now. */
+  placeNames(): string[];
   /** Street names (Washington St, Central Ave, ...): only at the city view. */
   setLabels(on: boolean): void;
   /**
@@ -392,6 +400,12 @@ export function createOsmCity(doc: CityDoc, opt: OsmCityOptions): OsmCityFx {
     group.add(labelMesh);
   }
 
+  // ---- names of real places over their buildings: one mesh, the ones that fit the zoom
+  const U = doc.unit;
+  const placeList = (doc.places ?? []).map((p) => ({ ...p, x: p.x / U, z: p.z / U }));
+  const placeLabels: PlaceLabels | null = placeList.length > 0 ? createPlaceLabels(placeList) : null;
+  if (placeLabels) group.add(placeLabels.mesh);
+
   // ---- the shop marker: a ring on the ground and a pin standing on it, one mesh, shown with the street names (the city view)
   const ringG = new RingGeometry(30, 38, 40).rotateX(-Math.PI / 2).translate(0, 0.4, 0);
   const coneG = new ConeGeometry(8, 34, 14).rotateX(Math.PI).translate(0, 17, 0);
@@ -455,6 +469,7 @@ export function createOsmCity(doc: CityDoc, opt: OsmCityOptions): OsmCityFx {
 
   let tier: CityTier = 'high';
   let labelsOn = false;
+  let lastPlaceView: PlaceView | null = null;
   const apply = () => {
     const cfg = CITY_TIERS[tier];
     if (cfg.merge > 1 && !tileGroups[cfg.merge]) tileGroups[cfg.merge] = buildSet(cfg.merge);
@@ -477,6 +492,7 @@ export function createOsmCity(doc: CityDoc, opt: OsmCityOptions): OsmCityFx {
     uniforms.uWindows.value = cfg.windows ? 1 : 0;
     if (labelMesh) labelMesh.visible = labelsOn && tier !== 'saver';
     marker.visible = labelsOn;
+    if (lastPlaceView) placeLabels?.update(lastPlaceView, tier as PlaceTier);
     cullNow();
   };
   apply();
@@ -491,6 +507,11 @@ export function createOsmCity(doc: CityDoc, opt: OsmCityOptions): OsmCityFx {
       tier = t;
       apply();
     },
+    setView(view) {
+      lastPlaceView = view;
+      placeLabels?.update(view, tier);
+    },
+    placeNames: () => placeLabels?.shown() ?? [],
     setNight(amount) {
       uniforms.uNight.value = Math.max(0, Math.min(1, amount));
     },
@@ -531,6 +552,7 @@ export function createOsmCity(doc: CityDoc, opt: OsmCityOptions): OsmCityFx {
       labelMat?.dispose();
       markerGeo.dispose();
       markerMat.dispose();
+      placeLabels?.dispose();
       trees.dispose();
       for (const t of textures) t.dispose();
     },

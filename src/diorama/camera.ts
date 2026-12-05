@@ -1,5 +1,5 @@
 // Orthographic dollhouse camera (plan 2.6; spec/tasks/M1.md step 6).
-// Pitch 50 degrees, yaw 0, zoom 0.7x-2.5x, pan clamped to the scene bounds, presets framed from marker bounds.
+// Pitch 50 degrees, yaw 0, zoom 0.12x-4x, pan clamped to the scene bounds, presets framed from marker bounds.
 // No scene coordinates live here: presets are computed from spots.json / paths.json (exported from Blender markers).
 // Three space: +Y up, north is -Z, east is +X. Screen up (v) = y*cos(pitch) + (-z)*sin(pitch), screen right (u) = x.
 import { rotationOf, toLocalDelta, type Rotation } from '../components/Simulator/phone/rotate.ts';
@@ -8,7 +8,8 @@ import type { PathData, PathsFile, SpotsFile } from './loaders.ts';
 
 export const CAMERA_PITCH_DEG = 50;
 export const CAMERA_YAW_DEG = 0;
-export const ZOOM_MIN = 0.7;
+/** v7: the player can pull back to the city view (about 330 m of Downtown tall); the pan limits follow the city's extent. */
+export const ZOOM_MIN = 0.12;
 /** Zoom is relative to the whole-lot ("wide") framing; the default framing sits at about 2x so people read on a phone. */
 export const ZOOM_MAX = 4;
 export const CAMERA_DISTANCE = 400;

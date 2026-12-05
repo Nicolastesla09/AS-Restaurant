@@ -21,6 +21,8 @@ export interface CityDoc {
   rail: number[][];
   trees: number[];
   labels: Array<{ n: string; x: number; z: number; a: number }>;
+  /** Real places with the name OpenStreetMap writes (never a business): n, kind, tier (1 big landmark, 2 smaller), x, z in decimetres, real height in metres. */
+  places?: Array<{ n: string; k: string; t: 1 | 2; x: number; z: number; h: number }>;
 }
 
 export interface Rect {

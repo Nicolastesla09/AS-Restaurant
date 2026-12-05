@@ -16,7 +16,7 @@
 // Data (c) OpenStreetMap contributors, ODbL 1.0.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { buildingHeight, makeProjection, parseOsm, signedArea } from './extract.mjs';
+import { buildingHeight, makeProjection, parseOsm, signedArea } from './osm_lib.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const args = process.argv.slice(2);
