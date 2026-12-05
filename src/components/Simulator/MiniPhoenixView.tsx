@@ -935,8 +935,10 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
   const playing = role.playing;
   const playedRole = snapshot && playing ? roleOf(snapshot, playing.target) : null;
   const playedLabel = snapshot && playing ? labelOfTarget(snapshot, playing.target, lang, true) : '';
-  // the story target: a ring at the objective's marker (an edge arrow when it is off screen) once the glow step of the hint ladder is reached
-  const targetMarker = playing && guidance.view.glow === 'spot' && guidance.view.objective?.target?.kind === 'spot' ? guidance.view.objective.target.marker : null;
+  // the story target: a ring at the objective's marker (an edge arrow when it is off screen)
+  // (a place has nothing the AI could do for the player, so its ring is shown from the start of the objective in the story modes)
+  const objTarget = guidance.view.objective?.target;
+  const targetMarker = playing && objTarget?.kind === 'spot' && (prefs.guidance === 'auto' || prefs.guidance === 'story' || guidance.view.glow === 'spot') ? objTarget.marker : null;
   useEffect(() => {
     const h = handleRef.current;
     h?.setTarget(targetMarker);
