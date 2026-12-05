@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, IdCard } from 'lucide-react';
 import { banhMiContent, rolesContent } from '../../../content/index.ts';
 import type { Lang as SimLang, Payment, PlayerAction, RoleId, SimSnapshot } from '../../../sim/types.ts';
 import { ASSIST_CHOICES } from '../Hud/prefs.ts';
@@ -7,7 +7,6 @@ import { BTN_PLAIN, BTN_PRIMARY } from '../Hud/styles.ts';
 import type { Lang } from '../Hud/text.ts';
 import { MenuPicker } from './MenuPicker.tsx';
 import { gameMenuItems } from '../../../content/index.ts';
-import { BanhMiBench } from './BanhMiBench.tsx';
 import { defaultOptions, guestSaysText, type TrayOptions } from './orderTrayModel.ts';
 import { dishName as dishNameOf } from '../activityLog.ts';
 import { realSeconds, ROLE_SPEEDS, type RoleCard } from './roleModel.ts';
@@ -172,15 +171,6 @@ export const RoleSheet: React.FC<SheetProps> = ({ lang, fs, layout, snapshot, ro
         </div>
       )}
 
-      {role === 'cook' &&
-        snapshot.tickets
-          .filter((tk) => tk.build?.open)
-          .slice(0, 1)
-          .map((tk) => (
-            <div key={tk.id} className="px-3 pt-2">
-              <BanhMiBench lang={lang} ticketId={tk.id} parts={tk.build!.parts} onAct={onAct} layout={layout === 'phone' ? 'phone' : 'desktop'} />
-            </div>
-          ))}
       <ul aria-label={t.tasks} className="px-3 py-2 flex flex-col gap-2" data-testid="role-cards">
         {shown.length === 0 && <li className="text-sm text-[#5E463E] py-2">{t.noTasks}</li>}
         {shown.map((c) => (
@@ -287,21 +277,25 @@ const CardView: React.FC<CardProps> = ({ card, n, lang, speed, reducedMotion, re
       {card.needs === 'menu' && card.guestId && (
         <div className="mt-2">
           {card.guestDishId ? (
-            <p className="text-xs font-semibold text-[#241916]" data-testid="role-guest-says">
-              {t.guestSays}: “{guest?.order ? guestSaysText(guest.order, lang, { name: (id) => dishNameOf(id, lang), banhmi: banhMiContent }) : dishNameOf(card.guestDishId, lang)}”
+            <p className="sticky top-0 z-10 rounded-xl px-2 py-1 text-xs font-semibold border border-[#B8860B]/60" style={{ background: '#FFE9B0', color: '#2A1C00' }} data-testid="role-guest-says">
+              <span className="font-extrabold">{t.guestSaysChip}:</span> “{guest?.order ? guestSaysText(guest.order, lang, { name: (id) => dishNameOf(id, lang), banhmi: banhMiContent }) : dishNameOf(card.guestDishId, lang)}”
             </p>
           ) : (
             <p className="text-xs text-[#5E463E]">{t.guestChoosing}</p>
+          )}
+          {guest?.idCheck === 'needed' && (
+            <div className="mt-1 rounded-xl border-2 border-[#C24522] bg-[#FFF1E6] p-2 flex flex-wrap items-center gap-2" data-testid="role-id-card">
+              <IdCard className="w-5 h-5 text-[#8E2A12]" aria-hidden="true" />
+              <span className="text-xs font-bold text-[#241916] flex-1 min-w-[8rem]">{t.idFirst}</span>
+              <button type="button" onClick={() => onAct({ kind: 'check_id', guestId: card.guestId! })} className={BTN_PRIMARY} data-testid="role-check-id">
+                {t.checkIdBtn}
+              </button>
+            </div>
           )}
           <div className="mt-1">
             <MenuPicker lang={lang} selected={dish} onPick={pickDish} options={options} onOptions={setOptions} drinkId={drink} onDrink={setDrink} allowAlcohol={guest?.channel === 'dine_in'} layout={layout} />
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-2">
-            {guest?.idCheck === 'needed' && (
-              <button type="button" onClick={() => onAct({ kind: 'check_id', guestId: card.guestId! })} className={BTN_PLAIN} data-testid="role-check-id">
-                {t.checkIdBtn}
-              </button>
-            )}
             <span className="text-xs font-semibold">{t.pay}</span>
             <button type="button" disabled={!dish} onClick={() => pay('cash')} className={BTN_PRIMARY} data-testid="role-pay-cash">
               {rolesContent.ui.cash[lang]}

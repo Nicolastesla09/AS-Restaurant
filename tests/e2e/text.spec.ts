@@ -188,5 +188,64 @@ test('A21: Vietnamese diacritics in the role dialog, the role HUD, the labels an
   const board = page.getByTestId('car-board');
   await expect(board).toContainText('Cơm Niêu Thịt Kho Trứng');
   expect(await glyphs(await board.innerText())).toEqual({ tofu: false, zero: [] });
+  // M19: a bánh mì on the board shows the options row (the car guest sets its own options); no beer for a car
+  await board.locator('[data-dish="bm-bbq-pork"]').click();
+  const options = board.getByTestId('order-options');
+  await expect(options).toBeVisible();
+  await expect(options).toContainText('Bánh thường');
+  await options.locator('[data-opt="bread"]').click();
+  await expect(options).toContainText('Ổ lớn');
+  expect(await glyphs(await options.innerText())).toEqual({ tofu: false, zero: [] });
+  expect(await board.innerText()).not.toMatch(/bánh lớn|big bread/i);
+  await ctx.close();
+});
+
+test('M19: diacritics on the bench chips and the bench labels (Ổ lớn, Thịt nướng than, Gói bánh mì)', async ({ browser }) => {
+  const ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 1280, height: 800 } });
+  const page = await ctx.newPage();
+  await openScene(page);
+  await page.evaluate(() => (window as unknown as { __miniPhoenix: { setQuality(t: string): void } }).__miniPhoenix.setQuality('low'));
+  await page.getByTestId('open-role-panel').click();
+  await page.getByTestId('role-pick-anh').click();
+  await page.getByTestId('try-role-fullscreen').uncheck();
+  await page.getByTestId('try-role-yes').click();
+  await page.evaluate(() => {
+    const m = (window as unknown as { __miniPhoenix: { command(c: unknown): void; debug: { snapshot: { now: number } } } }).__miniPhoenix;
+    m.command({ type: 'set_inputs', inputs: { scheduledArrivals: [{ atSec: m.debug.snapshot.now + 3, dishId: 'bm-bbq-pork', channel: 'walk_up' }] } });
+  });
+  await page.getByTestId('role-assist').selectOption('180');
+  for (let i = 0; i < 80 && (await page.getByTestId('banhmi-bench').count()) === 0; i++) {
+    await page.evaluate(() => (window as unknown as { __miniPhoenix: { fastForward(n: number): void } }).__miniPhoenix.fastForward(3));
+    await page.waitForTimeout(300);
+    const bread = page.locator('[data-testid="role-do"][data-bread="big"]').first();
+    if (await bread.count()) await bread.click();
+    else if (await page.getByTestId('role-do').count()) await page.getByTestId('role-do').first().click();
+  }
+  const bench = page.getByTestId('banhmi-bench');
+  await expect(bench).toBeVisible();
+  const text = await bench.innerText();
+  expect(text).toContain('Thịt nướng than');
+  expect(text).toContain('Gói bánh mì');
+  expect(text).not.toMatch(/bánh lớn|big bread/i);
+  const bad = await page.evaluate(async (t) => {
+    await document.fonts.ready;
+    const c = document.createElement('canvas').getContext('2d')!;
+    c.font = '16px "Plus Jakarta Sans", sans-serif';
+    return { tofu: t.includes('\uFFFD'), zero: [...t.replace(/\s/g, '')].filter((ch) => c.measureText(ch).width === 0) };
+  }, text);
+  expect(bad).toEqual({ tofu: false, zero: [] });
+  // the chips of the phiếu are lit text on a pale amber: contrast of every chip and tray is computed from the real colours
+  const rows = await bench.locator('button, [data-testid="bench-chip"]').evaluateAll((els) =>
+    els.map((el) => {
+      const cs = getComputedStyle(el);
+      return { text: (el.textContent ?? '').trim().slice(0, 24), fg: cs.color, bg: cs.backgroundColor };
+    })
+  );
+  const parse = (c: string) => (c.match(/[\d.]+/g) ?? []).map(Number).slice(0, 3);
+  for (const r of rows) {
+    if (!r.text) continue;
+    const ratio = (Math.max(lum(parse(r.fg)), lum(parse(r.bg))) + 0.05) / (Math.min(lum(parse(r.fg)), lum(parse(r.bg))) + 0.05);
+    expect(ratio, `${r.text} ${r.fg} on ${r.bg}`).toBeGreaterThanOrEqual(4.5);
+  }
   await ctx.close();
 });

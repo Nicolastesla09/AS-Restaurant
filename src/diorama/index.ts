@@ -560,6 +560,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     lodHeight = Math.max(1, container.clientHeight);
     actors.lod.frustum = viewFrustum;
     actors.lod.pxPerMetre = lodPxPerMetre;
+    actors.lod.viewer = { x: cam.position.x, y: cam.position.y, z: cam.position.z };
   };
   const draw = (ts?: number) => {
     frame = 0;

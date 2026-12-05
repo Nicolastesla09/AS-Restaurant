@@ -1,5 +1,5 @@
 import React from 'react';
-import { BellRing, Brush, ChefHat, ClipboardList, Flame, Hand, MessageCircle, MoreHorizontal, Truck, Users } from 'lucide-react';
+import { BellRing, Brush, ChefHat, ClipboardList, Coffee, Flame, Hand, IdCard, MessageCircle, MoreHorizontal, Truck, Users } from 'lucide-react';
 import type { DockAction, DockIcon } from '../Roles/roleModel.ts';
 import { DOCK_MAX } from '../Roles/roleModel.ts';
 import type { Lang } from './text.ts';
@@ -13,6 +13,8 @@ const ICONS: Record<DockIcon, React.ComponentType<{ className?: string; 'aria-hi
   ask: MessageCircle,
   clean: Brush,
   step: ChefHat,
+  id: IdCard,
+  cup: Coffee,
 };
 
 interface PhoneDockProps {

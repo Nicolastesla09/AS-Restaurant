@@ -69,6 +69,8 @@ export interface CharacterLod {
   frustum: Frustum | null;
   /** Pixels per metre at a world point, or null when unknown (everyone counts as near). */
   pxPerMetre: ((x: number, y: number, z: number) => number) | null;
+  /** Camera position, for things that are drawn only near the viewer (the bánh mì board). */
+  viewer: { x: number; y: number; z: number } | null;
 }
 
 /** Height of a character in metres (the chibi rig at ACTOR_SCALE), used to turn pixels per metre into pixels. */
@@ -148,7 +150,7 @@ export async function loadCharacterKit(baseUrl: string, factory: ToonFactory, si
     return names;
   };
 
-  const lod: CharacterLod = { frustum: null, pxPerMetre: null };
+  const lod: CharacterLod = { frustum: null, pxPerMetre: null, viewer: null };
   const kit: CharacterKit = {
     layout,
     lod,

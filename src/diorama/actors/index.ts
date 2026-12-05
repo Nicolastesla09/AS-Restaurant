@@ -22,6 +22,7 @@ import { createBlobShadows } from './blobShadows.ts';
 import { createPickProxies, type ActorPickable } from './pickProxies.ts';
 import { zoneForSlot, type FollowSubject, type ZoneName } from '../followCam.ts';
 import { loadFleet, type Fleet, type VehicleInstance } from './vehicle.ts';
+import { createBanhMiLayers } from './banhMiLayers.ts';
 import { Walker } from './walker.ts';
 
 interface Looks {
@@ -42,6 +43,17 @@ export const STEP_CLIP: Record<string, string> = {
   roll: 'roll_spring_roll',
   brew: 'pour_coffee',
   finish: 'pour_coffee',
+  // v6 stations: the bar and the drinks counter pour, the soup pot ladles, the fryer lifts its basket (clips and props from M17)
+  pour: 'pour_coffee',
+  tap: 'pour_coffee',
+  mix: 'pour_coffee',
+  blend: 'pour_coffee',
+  juice: 'pour_coffee',
+  blanch: 'ladle_soup',
+  fry: 'fry_basket',
+  sear: 'flip_grill',
+  toast: 'assemble_banh_mi',
+  bowl: 'assemble_banh_mi',
   pack: 'pack_bag',
   hand_off: 'hand_off',
   take_order: 'take_payment',
@@ -185,6 +197,16 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
   // staff always follow the waypoint graph (pass gate, door); guests do so indoors only when the navmesh is missing
   const guestNav: Nav & { setSpeedScale?: (k: number) => void } = navmeshNav.kind === 'straight' ? createWaypointNav(navmeshNav, graph, { indoorOnly: true }) : navmeshNav;
   const staffNav = createWaypointNav(createStraightNav(), graph);
+
+  // ---- the bánh mì on the board (one InstancedMesh, only while the player's build is open)
+  const boardSpot = spots.spots.SPOT_banhmi_board;
+  const layers = createBanhMiLayers({
+    parent: root,
+    board: { pos: boardSpot.pos, facing: boardSpot.facing ?? [0, -1] },
+    gradientMap: factory.gradientMap,
+    enabled: quality.tier !== 'saver',
+    reduced,
+  });
 
   // ---- paths
   const arc = (name: string): ArcPath => {
@@ -339,7 +361,12 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
   const clipFor = (e: Extract<SimEvent, { type: 'step_started' }>): string | null => STEP_CLIP[e.step] ?? null;
   const handleEvent = (e: SimEvent) => {
     dirty = true;
+    layers.onEvent(e);
     switch (e.type) {
+      case 'id_checked':
+        // the guest shows the card (the prop appears in the hand for the clip)
+        guests.get(e.guestId)?.walker.char.play('show_id');
+        break;
       case 'step_started':
         if (e.staff) {
           staffStep.set(e.staff, clipFor(e));
@@ -699,6 +726,7 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
       const latest = bridge.latest;
       snapshot = latest;
       for (const e of bridge.drainEvents()) handleEvent(e);
+      layers.update(dt, kit.lod.viewer);
       for (const id of ['anh', 'son'] as const) {
         const left = staffHold.get(id) ?? 0;
         if (left > 0) {
@@ -849,6 +877,7 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
         g.walker.dispose();
         g.walker.char.dispose();
       }
+      layers.reset();
       guests.clear();
       for (const c of cars.values()) {
         c.proxy.removeFromParent();
@@ -894,11 +923,13 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
     },
     setQuality(q) {
       quality = q;
+      layers.setEnabled(q.tier !== 'saver');
       traffic.setCap(q.ambientCars);
       dirty = true;
     },
     setReduced(r) {
       reduced = r;
+      layers.setReduced(r);
       dirty = true;
     },
     setNight(amount) {
@@ -928,6 +959,7 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
       guestNav.dispose();
       staffNav.dispose();
       fleet.dispose();
+      layers.dispose();
       kit.dispose();
       ring.geometry.dispose();
       (ring.material as MeshBasicMaterial).dispose();

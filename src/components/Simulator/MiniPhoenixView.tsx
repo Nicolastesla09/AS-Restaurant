@@ -54,6 +54,8 @@ import { TicketRail } from './Hud/TicketRail.tsx';
 import { HUD_TEXT, type Lang } from './Hud/text.ts';
 import { RolePanel } from './Roles/RolePanel.tsx';
 import { CarHud } from './Roles/CarHud.tsx';
+import { BenchOverlay } from './Roles/BenchOverlay.tsx';
+import { BreadChoice } from './Roles/BreadChoice.tsx';
 import { planTables, tableState } from './Roles/guestModel.ts';
 import { ResultCard } from './Roles/ResultCard.tsx';
 import { RoleSheet, RoleTopBar } from './Roles/RoleHud.tsx';
@@ -881,6 +883,8 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
     const onKey = (e: KeyboardEvent) => {
       if (!rolePlayingRef.current || pendingOpenRef.current) return;
       if (e.key === 'Escape') {
+        // an open bench takes the key first (it collapses); a second Escape leaves role play
+        if (document.querySelector('[data-testid="banhmi-bench"][data-collapsed="false"]')) return;
         e.preventDefault();
         roleExit();
         return;
@@ -1002,8 +1006,11 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
   const phoneAttr = !phoneLayout ? 'off' : phoneLayout === 'landscape' ? 'landscape' : phoneLayout === 'css_rotated' ? 'rotated' : 'portrait';
   const hudLayout = phoneAttr === 'portrait' ? ('portrait' as const) : ('landscape' as const);
   const dock = useMemo(() => (phoneActive ? dockActions(roleCards, playedRole) : []), [phoneActive, roleCards, playedRole]);
+  const [breadFor, setBreadFor] = useState<string | null>(null);
+  const breadStillOpen = breadFor !== null && roleCards.some((c) => c.ticketId === breadFor && c.breadChoice);
   const onDock = (a: DockAction) => {
-    if (a.action) role.act(a.action);
+    if (a.needs === 'bread' && a.ticketId) setBreadFor(a.ticketId);
+    else if (a.action) role.act(a.action);
     else setDrawerOpen(true);
   };
   const phoneToggle = () => {
@@ -1179,6 +1186,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
           {canvasChildren}
         </div>
 
+        <BenchOverlay lang={lang} snapshot={snapshot} role={snapshot && playing ? playedRole : null} phoneMode={phoneActive} portrait={phoneActive ? phoneAttr === 'portrait' : narrow} reducedMotion={reducedMotion} onAct={role.act} />
         {playing && playedRole && !phoneActive && <RoleTopBar lang={lang} label={playedLabel} fs={fs} toast={role.toast} onExit={() => role.exit()} />}
         {fs && (phoneActive ? role.result : playing || role.result) && roleBottom}
 
@@ -1326,6 +1334,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
                 onDock={onDock}
                 onCardsOverflow={() => setDrawerOpen(true)}
               >
+                {breadStillOpen && breadFor && <BreadChoice lang={lang} ticketId={breadFor} onAct={role.act} onClose={() => setBreadFor(null)} />}
                 {phoneMenuOpen && (
                   <PhoneMenu
                     t={t}

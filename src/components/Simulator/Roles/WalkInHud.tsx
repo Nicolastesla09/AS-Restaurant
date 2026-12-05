@@ -5,6 +5,7 @@ import { BTN_PLAIN, BTN_PRIMARY } from '../Hud/styles.ts';
 import type { Lang } from '../Hud/text.ts';
 import { assistLeft, complimentChoices, queuePosition, ticketProgress, walkChecklist, type WalkStep } from './guestModel.ts';
 import { MenuPicker } from './MenuPicker.tsx';
+import { useOrderDraft } from './useOrderDraft.ts';
 import { SheetShell, type HudLayout } from './RoleHud.tsx';
 import { fmt, ROLE_TEXT } from './roleText.ts';
 
@@ -34,8 +35,7 @@ const STEP_KEY: Record<WalkStep, 'stepEnter' | 'stepQueue' | 'stepOrder' | 'step
 /** The walk-in guest's bottom sheet: the 6-step strip, the menu at the counter, ticket progress, seat, eating, compliment and leave. */
 export const WalkInHud: React.FC<GuestHudProps> = ({ lang, fs, layout, snapshot, guest, speed, assistSec, onSpeed, onAssist, onAct }) => {
   const t = ROLE_TEXT[lang];
-  const [dish, setDish] = useState<string | null>(null);
-  const [drink, setDrink] = useState<string | null>(null);
+  const { dish, drink, options, setDrink, setOptions, pick: setDish } = useOrderDraft();
   const [dineIn, setDineIn] = useState(true);
   const [praiseOpen, setPraiseOpen] = useState(false);
   const check = walkChecklist(snapshot, guest);
@@ -47,7 +47,7 @@ export const WalkInHud: React.FC<GuestHudProps> = ({ lang, fs, layout, snapshot,
     if (!dish) return;
     // beer and wine only for guests who eat in; the check of the ID happens at the counter
     const safeDrink = drink && !dineIn && gameMenuItems.find((m) => m.id === drink)?.alcohol ? null : drink;
-    onAct({ kind: 'choose_order', dishId: dish, dineIn, payment, ...(safeDrink ? { drinkId: safeDrink } : {}) });
+    onAct({ kind: 'choose_order', dishId: dish, dineIn, payment, ...(options ? { options } : {}), ...(safeDrink ? { drinkId: safeDrink } : {}) });
   };
   const assistIn = assistLeft(snapshot, 'choose_order', speed);
   const eaten = guest.eaten ?? 0;
@@ -78,7 +78,7 @@ export const WalkInHud: React.FC<GuestHudProps> = ({ lang, fs, layout, snapshot,
           <div className="rounded-xl border-2 border-[#5E463E]/25 bg-white p-2" data-testid="guest-order">
             <p className="text-xs text-[#5E463E]">{t.chooseHint}</p>
             <div className="mt-1">
-              <MenuPicker lang={lang} selected={dish} onPick={setDish} drinkId={drink} onDrink={setDrink} allowAlcohol={dineIn} layout={layout} />
+              <MenuPicker lang={lang} selected={dish} onPick={setDish} options={options} onOptions={setOptions} drinkId={drink} onDrink={setDrink} allowAlcohol={dineIn} layout={layout} />
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-2" role="group" aria-label={t.how}>
               <span className="text-xs font-semibold">{t.how}</span>

@@ -96,7 +96,7 @@ test('A47: a held out-of-scope task waits at most holdSec, then the person is ca
 });
 
 test('A47: the way back costs returnSec by zone on the first task (same 0, near 4, far 10)', () => {
-  const run = (zone: WalkZone) => {
+  const run = (_zone: WalkZone) => {
     const sim = shop([{ atSec: 5, dishId: 'cn-thit-kho', channel: 'walk_up' }], 'anh', { crossCover: false });
     sim.command({ type: 'release_control' });
     sim.command({ type: 'take_control', target: { kind: 'staff', id: 'son' } });
@@ -114,7 +114,6 @@ test('A47: the way back costs returnSec by zone on the first task (same 0, near 
     const before = sim.snapshot().now;
     sim.command({ type: 'player', action: { kind: 'greet', guestId: g.id, lang: 'vi' } });
     sim.step(1);
-    const snap = sim.snapshot();
     void before;
     return { roamEnded: eventsOf(sim.eventLog(), 'roam_ended').map((e) => e.reason), busy: sim.snapshot().staff.son.busy, sim };
   };

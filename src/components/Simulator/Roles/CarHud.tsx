@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { rolesContent } from '../../../content/index.ts';
 import { BTN_PLAIN, BTN_PRIMARY } from '../Hud/styles.ts';
 import { assistLeft, CAR_STEPS, carStep, laneIsFull, lanePosition } from './guestModel.ts';
 import { MenuPicker } from './MenuPicker.tsx';
+import { useOrderDraft } from './useOrderDraft.ts';
 import { SheetShell } from './RoleHud.tsx';
 import { fmt, ROLE_TEXT } from './roleText.ts';
 import type { GuestHudProps } from './WalkInHud.tsx';
@@ -17,8 +18,7 @@ const STEP_LABEL = { in: 'in', speaker: 'speaker', window: 'window', out: 'out' 
 /** The drive-thru guest's bottom sheet: lane strip, Lái tới at each gate, the lane-full card, the menu board, payment and Lái đi. */
 export const CarHud: React.FC<CarProps> = ({ lang, fs, layout, snapshot, guest, speed, assistSec, onSpeed, onAssist, onAct, laneBlocked }) => {
   const t = ROLE_TEXT[lang];
-  const [dish, setDish] = useState<string | null>(null);
-  const [drink, setDrink] = useState<string | null>(null);
+  const { dish, drink, options, setDrink, setOptions, pick: setDish } = useOrderDraft();
   const step = carStep(guest.carState);
   const pos = lanePosition(snapshot, guest);
   const gate = guest.gate;
@@ -104,10 +104,10 @@ export const CarHud: React.FC<CarProps> = ({ lang, fs, layout, snapshot, guest, 
           <div className="rounded-xl border-2 border-[#241916] bg-[#2B2440] p-2 text-[#FFF4DE]" data-testid="car-board">
             <p className="text-xs font-bold uppercase tracking-wider">{t.menuBoard}</p>
             <div className="mt-1 rounded-lg bg-white text-[#241916] p-1">
-              <MenuPicker lang={lang} selected={dish} onPick={setDish} drinkId={drink} onDrink={setDrink} allowAlcohol={false} layout={layout} />
+              <MenuPicker lang={lang} selected={dish} onPick={setDish} options={options} onOptions={setOptions} drinkId={drink} onDrink={setDrink} allowAlcohol={false} layout={layout} />
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-2">
-              <button type="button" disabled={!dish} onClick={() => dish && onAct({ kind: 'choose_order', dishId: dish, dineIn: false, payment: null, ...(drink ? { drinkId: drink } : {}) })} className={BTN_PRIMARY} data-testid="car-order">
+              <button type="button" disabled={!dish} onClick={() => dish && onAct({ kind: 'choose_order', dishId: dish, dineIn: false, payment: null, ...(options ? { options } : {}), ...(drink ? { drinkId: drink } : {}) })} className={BTN_PRIMARY} data-testid="car-order">
                 {t.placeOrder}
               </button>
               {orderIn !== null && (

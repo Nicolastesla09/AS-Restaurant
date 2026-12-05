@@ -157,6 +157,8 @@ export interface RoleCard {
   guestDishId: string | null;
   /** A toast step of a bánh mì: the cook picks the loaf with the tap (v6 3.5). */
   breadChoice: boolean;
+  /** The guest ordered beer or wine and the cashier has not checked their ID yet (v6 4.3). */
+  idNeeded: boolean;
 }
 
 export interface CardContext {
@@ -197,7 +199,7 @@ export function cardsFor(snapshot: SimSnapshot, lang: L, ctx: CardContext): Role
     const guest = snapshot.guests.find((g) => g.id === (p.guestId ?? ticket?.guestId));
     const dishId = ticket?.dishId ?? null;
     const assistInSec = p.assistAt === null ? null : Math.max(0, p.assistAt - now);
-    const base = { id: p.id, kind: p.kind, ticketId: p.ticketId, guestId: p.guestId, tableId: p.tableId, urgentLeftSec: null as number | null, assistInSec, stationBusy: false, guestDishId: null as string | null, breadChoice: false };
+    const base = { id: p.id, kind: p.kind, ticketId: p.ticketId, guestId: p.guestId, tableId: p.tableId, urgentLeftSec: null as number | null, assistInSec, stationBusy: false, guestDishId: null as string | null, breadChoice: false, idNeeded: false };
     const where = guest ? channelWord(guest.channel, lang) : '';
     const ticketText = p.ticketId ? `${fmt(t.ticket, { id: p.ticketId })}${dishId ? ` · ${dishName(dishId, lang)}` : ''}${where ? ` · ${where}` : ''}` : '';
     switch (p.kind) {
@@ -225,6 +227,7 @@ export function cardsFor(snapshot: SimSnapshot, lang: L, ctx: CardContext): Role
         cards.push({ ...base, title: stepLabel(p.step, dishId, lang) || t.drinkStepTitle, detail: ticketText, action: { kind: 'drink_step', ticketId: p.ticketId! }, needs: 'none', tab: 'drinks' });
         break;
       case 'build_start':
+        if (ticket?.build?.open) break; // the bench is open: it is the card now
         cards.push({ ...base, title: t.benchStart, detail: ticketText, action: { kind: 'build_start', ticketId: p.ticketId! }, needs: 'none', tab: 'main' });
         break;
       case 'greet': {
@@ -244,6 +247,7 @@ export function cardsFor(snapshot: SimSnapshot, lang: L, ctx: CardContext): Role
           needs: needsGreet ? 'greet' : 'menu',
           tab: 'order',
           guestDishId: needsGreet ? null : (ctx.dishOfGuest(p.guestId ?? '') ?? null),
+          idNeeded: !needsGreet && guest?.idCheck === 'needed',
         });
         break;
       }
@@ -328,7 +332,7 @@ export const ROLE_SPEEDS = [4, 8, 15, 0] as const;
 
 // ---------- phone dock (v6 11.5) ----------
 
-export type DockIcon = 'flame' | 'hand' | 'order' | 'seat' | 'serve' | 'ask' | 'clean' | 'step';
+export type DockIcon = 'flame' | 'hand' | 'order' | 'seat' | 'serve' | 'ask' | 'clean' | 'step' | 'id' | 'cup';
 
 export interface DockAction {
   id: string;
@@ -338,6 +342,10 @@ export interface DockAction {
   /** Sent as it is; null when the card needs input (greeting language, the order, a table) and the dock opens the drawer. */
   action: PlayerAction | null;
   urgent: boolean;
+  /** `bread`: the toast button opens the two-loaf choice first (v6 3.5); null: a plain action or the drawer. */
+  needs: 'bread' | null;
+  /** The ticket of a bread choice. */
+  ticketId?: string;
 }
 
 export const DOCK_MAX = 3;
@@ -360,6 +368,18 @@ export function dockActions(cards: readonly RoleCard[], role: RoleId | null): Do
       case 'cook_step':
         icon = isUrgent ? 'flame' : 'step';
         if (isUrgent) short = { vi: 'Nhấc nắp!', en: 'Lift lid!' };
+        else if (c.breadChoice) {
+          icon = 'flame';
+          short = { vi: 'Nướng', en: 'Toast' };
+        }
+        break;
+      case 'build_start':
+        icon = 'step';
+        short = { vi: 'Kẹp', en: 'Build' };
+        break;
+      case 'drink_step':
+        icon = 'cup';
+        short = { vi: 'Nước', en: 'Drinks' };
         break;
       case 'service_step':
         icon = 'serve';
@@ -370,6 +390,7 @@ export function dockActions(cards: readonly RoleCard[], role: RoleId | null): Do
         short = { vi: 'Chào', en: 'Greet' };
         break;
       case 'take_order':
+        if (c.idNeeded && c.guestId && out.length < DOCK_MAX) out.push({ id: `${c.id}:id`, icon: 'id', short: { vi: 'Xem ID', en: 'Check ID' }, action: { kind: 'check_id', guestId: c.guestId }, urgent: false, needs: null });
         icon = 'order';
         short = { vi: c.needs === 'greet' ? 'Chào' : 'Gọi món', en: c.needs === 'greet' ? 'Greet' : 'Order' };
         break;
@@ -389,8 +410,9 @@ export function dockActions(cards: readonly RoleCard[], role: RoleId | null): Do
         break;
     }
     // a cook never gets floor or cashier prompts on the dock
-    if (role === 'cook' && c.kind !== 'cook_step' && c.kind !== 'service_step') continue;
-    out.push({ id: c.id, icon, short, action: c.action, urgent: isUrgent });
+    if (role === 'cook' && c.kind !== 'cook_step' && c.kind !== 'service_step' && c.kind !== 'build_start') continue;
+    const bread = c.kind === 'cook_step' && c.breadChoice && !isUrgent;
+    out.push({ id: c.id, icon, short, action: bread ? null : c.action, urgent: isUrgent, needs: bread ? 'bread' : null, ...(bread && c.ticketId ? { ticketId: c.ticketId } : {}) });
   }
   return out;
 }
