@@ -96,6 +96,8 @@ async function wrapAndCheck(page: Page, keys: boolean) {
 }
 
 test('M19 A36: a perfect build by mouse on the desktop; the card sits over the scene and the log says 100%', async ({ browser }) => {
+  // software GL renders a 1280x800 scene at ~1 fps, and every click waits for two frames: ~4 min in all, so the default 180 s is too short
+  test.setTimeout(480_000);
   const ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 1280, height: 800 } });
   const page = await ctx.newPage();
   await openScene(page);
@@ -110,6 +112,8 @@ test('M19 A36: a perfect build by mouse on the desktop; the card sits over the s
 });
 
 test('M19: the bench is fully usable by keyboard on the desktop (digits, arrows, Enter, Escape)', async ({ browser }) => {
+  // software GL renders a 1280x800 scene at ~1 fps, and every click waits for two frames: ~4 min in all, so the default 180 s is too short
+  test.setTimeout(480_000);
   const ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 1280, height: 800 } });
   const page = await ctx.newPage();
   await openScene(page);
