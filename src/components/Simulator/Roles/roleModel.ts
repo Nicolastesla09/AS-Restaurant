@@ -133,7 +133,7 @@ export function panelEntries(snapshot: SimSnapshot | null, lang: L, maxGuests = 
 // ---------- cards ----------
 
 export type CardNeeds = 'none' | 'greet' | 'menu' | 'seat' | 'waiting';
-export type CardTab = 'order' | 'handoff' | 'main';
+export type CardTab = 'order' | 'handoff' | 'main' | 'drinks';
 
 export interface RoleCard {
   id: string;
@@ -155,6 +155,8 @@ export interface RoleCard {
   stationBusy: boolean;
   /** The dish the guest says they want (cashier, after the greeting). */
   guestDishId: string | null;
+  /** A toast step of a bánh mì: the cook picks the loaf with the tap (v6 3.5). */
+  breadChoice: boolean;
 }
 
 export interface CardContext {
@@ -195,7 +197,7 @@ export function cardsFor(snapshot: SimSnapshot, lang: L, ctx: CardContext): Role
     const guest = snapshot.guests.find((g) => g.id === (p.guestId ?? ticket?.guestId));
     const dishId = ticket?.dishId ?? null;
     const assistInSec = p.assistAt === null ? null : Math.max(0, p.assistAt - now);
-    const base = { id: p.id, kind: p.kind, ticketId: p.ticketId, guestId: p.guestId, tableId: p.tableId, urgentLeftSec: null as number | null, assistInSec, stationBusy: false, guestDishId: null as string | null };
+    const base = { id: p.id, kind: p.kind, ticketId: p.ticketId, guestId: p.guestId, tableId: p.tableId, urgentLeftSec: null as number | null, assistInSec, stationBusy: false, guestDishId: null as string | null, breadChoice: false };
     const where = guest ? channelWord(guest.channel, lang) : '';
     const ticketText = p.ticketId ? `${fmt(t.ticket, { id: p.ticketId })}${dishId ? ` · ${dishName(dishId, lang)}` : ''}${where ? ` · ${where}` : ''}` : '';
     switch (p.kind) {
@@ -210,6 +212,7 @@ export function cardsFor(snapshot: SimSnapshot, lang: L, ctx: CardContext): Role
           tab: 'main',
           urgentLeftSec: p.urgentUntil !== null ? Math.max(0, p.urgentUntil - now) : null,
           stationBusy: p.station === 'burner' && !cont && !free,
+          breadChoice: p.step === 'toast' && !!ticket?.spec,
         });
         break;
       }
@@ -218,6 +221,12 @@ export function cardsFor(snapshot: SimSnapshot, lang: L, ctx: CardContext): Role
         cards.push({ ...base, title: label, detail: ticketText, action: { kind: 'service_step', ticketId: p.ticketId! }, needs: 'none', tab: p.step === 'pack' || p.step === 'hand_off' ? 'handoff' : 'main' });
         break;
       }
+      case 'drink_step':
+        cards.push({ ...base, title: stepLabel(p.step, dishId, lang) || t.drinkStepTitle, detail: ticketText, action: { kind: 'drink_step', ticketId: p.ticketId! }, needs: 'none', tab: 'drinks' });
+        break;
+      case 'build_start':
+        cards.push({ ...base, title: t.benchStart, detail: ticketText, action: { kind: 'build_start', ticketId: p.ticketId! }, needs: 'none', tab: 'main' });
+        break;
       case 'greet': {
         // a greeting and the order of the same guest are one card: greet first, then the menu
         const hasOrder = player.prompts.some((q) => q.kind === 'take_order' && q.guestId === p.guestId);

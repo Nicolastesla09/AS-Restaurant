@@ -6,7 +6,9 @@ import { ASSIST_CHOICES } from '../Hud/prefs.ts';
 import { BTN_PLAIN, BTN_PRIMARY } from '../Hud/styles.ts';
 import type { Lang } from '../Hud/text.ts';
 import { MenuPicker } from './MenuPicker.tsx';
-import { guestSaysText } from './orderTrayModel.ts';
+import { gameMenuItems } from '../../../content/index.ts';
+import { BanhMiBench } from './BanhMiBench.tsx';
+import { defaultOptions, guestSaysText, type TrayOptions } from './orderTrayModel.ts';
 import { dishName as dishNameOf } from '../activityLog.ts';
 import { realSeconds, ROLE_SPEEDS, type RoleCard } from './roleModel.ts';
 import { fmt, ROLE_TEXT } from './roleText.ts';
@@ -143,12 +145,12 @@ export const SheetShell: React.FC<ShellProps> = ({ lang, fs, layout = 'desktop',
 /** Bottom sheet of the staff role HUDs: the cards (cook, cashier and owner share it). */
 export const RoleSheet: React.FC<SheetProps> = ({ lang, fs, layout, snapshot, role, label, cards, speed, assistSec, reducedMotion, rejected, onSpeed, onAssist, onAct, onSwap, belowHeader, seatFor, onSeatFor }) => {
   const t = ROLE_TEXT[lang];
-  const [chosenTab, setTab] = useState<'order' | 'handoff'>('order');
+  const [chosenTab, setTab] = useState<'order' | 'handoff' | 'drinks'>('order');
   const isCashier = role === 'cashier';
   const title = role === 'cook' ? t.cookSheet : role === 'cashier' ? t.cashierSheet : t.ownerSheet;
-  const counts = { order: cards.filter((c) => c.tab === 'order').length, handoff: cards.filter((c) => c.tab === 'handoff').length };
+  const counts = { order: cards.filter((c) => c.tab === 'order').length, handoff: cards.filter((c) => c.tab === 'handoff').length, drinks: cards.filter((c) => c.tab === 'drinks').length };
   // a cashier with nothing to order but bags to hand over sees the hand-off tab, and the other way round
-  const tab: 'order' | 'handoff' = chosenTab === 'order' && counts.order === 0 && counts.handoff > 0 ? 'handoff' : chosenTab === 'handoff' && counts.handoff === 0 && counts.order > 0 ? 'order' : chosenTab;
+  const tab: 'order' | 'handoff' | 'drinks' = chosenTab !== 'order' && counts[chosenTab] === 0 && counts.order > 0 ? 'order' : chosenTab === 'order' && counts.order === 0 ? (counts.drinks > 0 ? 'drinks' : counts.handoff > 0 ? 'handoff' : 'order') : chosenTab;
   const shown = isCashier ? cards.filter((c) => c.tab === tab) : cards;
   const index = (c: RoleCard) => cards.indexOf(c);
   const swap = onSwap && snapshot.rotation.mode !== 'off' ? (
@@ -161,15 +163,24 @@ export const RoleSheet: React.FC<SheetProps> = ({ lang, fs, layout, snapshot, ro
       {belowHeader}
       {isCashier && (
         <div role="tablist" aria-label={title} className="px-3 pt-2 flex gap-2">
-          {(['order', 'handoff'] as const).map((k) => (
+          {(['order', 'handoff', 'drinks'] as const).filter((k) => k !== 'drinks' || counts.drinks > 0 || tab === 'drinks').map((k) => (
             <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} data-testid={`role-tab-${k}`} className={`${BTN_PLAIN} ${tab === k ? '!bg-[#2B2440] !text-[#FFF4DE]' : ''}`}>
-              {k === 'order' ? t.tabOrder : t.tabHandoff}
+              {k === 'order' ? t.tabOrder : k === 'handoff' ? t.tabHandoff : t.tabDrinks}
               <span className="rounded-full bg-[#C24522] text-white text-[11px] px-1.5 min-w-[1.25rem] text-center">{counts[k]}</span>
             </button>
           ))}
         </div>
       )}
 
+      {role === 'cook' &&
+        snapshot.tickets
+          .filter((tk) => tk.build?.open)
+          .slice(0, 1)
+          .map((tk) => (
+            <div key={tk.id} className="px-3 pt-2">
+              <BanhMiBench lang={lang} ticketId={tk.id} parts={tk.build!.parts} onAct={onAct} layout={layout === 'phone' ? 'phone' : 'desktop'} />
+            </div>
+          ))}
       <ul aria-label={t.tasks} className="px-3 py-2 flex flex-col gap-2" data-testid="role-cards">
         {shown.length === 0 && <li className="text-sm text-[#5E463E] py-2">{t.noTasks}</li>}
         {shown.map((c) => (
@@ -201,14 +212,20 @@ const CardView: React.FC<CardProps> = ({ card, n, lang, speed, reducedMotion, re
   const t = ROLE_TEXT[lang];
   const [dish, setDish] = useState<string | null>(null);
   const [drink, setDrink] = useState<string | null>(null);
+  const [options, setOptions] = useState<TrayOptions | null>(null);
+  const pickDish = (id: string) => {
+    setDish(id);
+    setOptions(gameMenuItems.find((m) => m.id === id)?.builder === 'banh_mi' ? defaultOptions(banhMiContent, id) : null);
+  };
   const urgent = card.urgentLeftSec !== null;
   const guest = snapshot.guests.find((g) => g.id === card.guestId);
   const key = cardKey(n);
   const pay = (payment: Payment) => {
     if (!dish || !card.guestId) return;
     // a drink is sent only when the cashier picked one; otherwise the guest's own order stands (v6 3.4, lenient)
-    onAct({ kind: 'take_order', guestId: card.guestId, dishId: dish, payment, ...(drink ? { drinkId: drink } : {}) });
+    onAct({ kind: 'take_order', guestId: card.guestId, dishId: dish, payment, ...(options ? { options } : {}), ...(drink ? { drinkId: drink } : {}) });
     setDish(null);
+    setOptions(null);
     setDrink(null);
   };
   return (
@@ -238,7 +255,16 @@ const CardView: React.FC<CardProps> = ({ card, n, lang, speed, reducedMotion, re
             {card.assistInSec !== null && <span data-testid="role-assist-in">{fmt(t.assistIn, { n: realLeft(card.assistInSec, speed) })}</span>}
           </p>
         </div>
-        {card.action && (
+        {card.action && card.breadChoice && (
+          <div className="shrink-0 flex flex-col gap-1" role="group" aria-label={t.breadPick}>
+            {(['regular', 'big'] as const).map((b) => (
+              <button key={b} type="button" onClick={() => onAct({ kind: 'cook_step', ticketId: card.ticketId!, bread: b })} className={`${BTN_PRIMARY} min-w-[72px] justify-center`} data-testid="role-do" data-bread={b}>
+                {b === 'regular' ? t.optBreadRegular : t.optBreadLarge}
+              </button>
+            ))}
+          </div>
+        )}
+        {card.action && !card.breadChoice && (
           <button type="button" onClick={() => onAct(card.action!)} className={`${BTN_PRIMARY} shrink-0 min-w-[72px] justify-center`} data-testid="role-do" aria-keyshortcuts={key ? String(key) : undefined}>
             {card.kind === 'cook_step' ? t.doIt : card.title}
           </button>
@@ -268,9 +294,14 @@ const CardView: React.FC<CardProps> = ({ card, n, lang, speed, reducedMotion, re
             <p className="text-xs text-[#5E463E]">{t.guestChoosing}</p>
           )}
           <div className="mt-1">
-            <MenuPicker lang={lang} selected={dish} onPick={setDish} drinkId={drink} onDrink={setDrink} allowAlcohol={guest?.channel === 'dine_in'} layout={layout} />
+            <MenuPicker lang={lang} selected={dish} onPick={pickDish} options={options} onOptions={setOptions} drinkId={drink} onDrink={setDrink} allowAlcohol={guest?.channel === 'dine_in'} layout={layout} />
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-2">
+            {guest?.idCheck === 'needed' && (
+              <button type="button" onClick={() => onAct({ kind: 'check_id', guestId: card.guestId! })} className={BTN_PLAIN} data-testid="role-check-id">
+                {t.checkIdBtn}
+              </button>
+            )}
             <span className="text-xs font-semibold">{t.pay}</span>
             <button type="button" disabled={!dish} onClick={() => pay('cash')} className={BTN_PRIMARY} data-testid="role-pay-cash">
               {rolesContent.ui.cash[lang]}

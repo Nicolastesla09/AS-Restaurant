@@ -5,7 +5,8 @@ import { formatPrice } from '../../../diorama/feedback/bubbles.ts';
 import { dishIconSvg } from '../../../diorama/feedback/icons.ts';
 import type { GameMenuItem } from '../../../sim/menu.ts';
 import type { Lang } from '../Hud/text.ts';
-import { hasOptionsRow, trayClasses, trayDrinks, trayItems } from './orderTrayModel.ts';
+import { banhMiContent } from '../../../content/index.ts';
+import { hasOptionsRow, toggleOption, trayClasses, trayDrinks, trayItems, type BoolOption, type TrayOptions } from './orderTrayModel.ts';
 import { ROLE_TEXT } from './roleText.ts';
 
 export interface OrderTrayProps {
@@ -19,6 +20,9 @@ export interface OrderTrayProps {
   allowAlcohol?: boolean;
   /** Phone mode: the tray is a bottom tray that takes at most 55 % of the height. */
   layout?: 'desktop' | 'phone';
+  /** The bánh mì options the cashier sets (v6 3.4); shown for bánh mì dishes when `onOptions` is given. */
+  options?: TrayOptions | null;
+  onOptions?: (o: TrayOptions) => void;
   disabled?: boolean;
 }
 
@@ -29,7 +33,7 @@ const other = (m: GameMenuItem, lang: Lang) => (lang === 'vi' ? m.nameEn : m.nam
  * The order tray (v6 2.5): class tabs, the item grid (2 columns at 390 px, 4 on desktop), the read-only bánh mì options row
  * ("Theo ý khách" until the bench arrives), and a "+ Nước / + Drink" row. Display names come from the game menu.
  */
-export const OrderTray: React.FC<OrderTrayProps> = ({ lang, selected, onPick, drinkId = null, onDrink, allowAlcohol = false, layout = 'desktop', disabled }) => {
+export const OrderTray: React.FC<OrderTrayProps> = ({ lang, selected, onPick, drinkId = null, onDrink, allowAlcohol = false, layout = 'desktop', disabled, options = null, onOptions }) => {
   const t = ROLE_TEXT[lang];
   const [tab, setTab] = useState<string>('all');
   const classes = trayClasses(menuContent);
@@ -80,12 +84,34 @@ export const OrderTray: React.FC<OrderTrayProps> = ({ lang, selected, onPick, dr
           </li>
         ))}
       </ul>
-      {hasOptionsRow(picked) && (
+      {hasOptionsRow(picked) && !(onOptions && options) && (
         <div className="mt-2 rounded-xl border border-[#5E463E]/25 bg-[#FFF8EC] px-2 py-1" data-testid="order-options">
           <p className="text-xs font-bold text-[#241916]">
             {t.trayOptions}: <span data-testid="order-options-read">{t.trayOptionsRead}</span>
           </p>
-          <p className="text-[11px] text-[#5E463E]">{t.trayOptionsNote}</p>
+        </div>
+      )}
+      {hasOptionsRow(picked) && onOptions && options && (
+        <div className="mt-2 rounded-xl border border-[#5E463E]/25 bg-[#FFF8EC] px-2 py-1" data-testid="order-options" role="group" aria-label={t.trayOptions}>
+          <p className="text-xs font-bold text-[#241916]">
+            {t.trayOptions} <span className="font-normal text-[#5E463E]">· {t.optHint}</span>
+          </p>
+          <div className="mt-1 flex flex-wrap gap-1.5">
+            <button type="button" disabled={disabled} data-opt="bread" aria-pressed={options.bread === 'big'} onClick={() => onOptions(toggleOption(options, 'bread'))} className={chip(options.bread === 'big')}>
+              {options.bread === 'big' ? t.optBreadLarge : t.optBreadRegular}
+            </button>
+            {(['pate', 'mayo', 'egg', 'cucumber', 'pickles', 'herbs', 'soy'] as BoolOption[]).map((k) => {
+              const def = banhMiContent.parts.find((p) => p.id === k) as unknown as { vi: string; en: string };
+              return (
+                <button key={k} type="button" disabled={disabled} data-opt={k} aria-pressed={options[k]} onClick={() => onOptions(toggleOption(options, k))} className={chip(options[k])}>
+                  {lang === 'vi' ? def.vi : def.en}
+                </button>
+              );
+            })}
+            <button type="button" disabled={disabled} data-opt="chili" aria-pressed={options.chili > 0} onClick={() => onOptions(toggleOption(options, 'chili'))} className={chip(options.chili > 0)}>
+              {t.optChili[options.chili]}
+            </button>
+          </div>
         </div>
       )}
       {onDrink && (
