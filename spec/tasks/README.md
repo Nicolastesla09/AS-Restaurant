@@ -58,3 +58,9 @@ Finish with the report described at the end of the task file.
 - v6 §17.2: menu items and placeholder prices (game only), beer/wine names (placeholder: real names as text, dine-in only), what goes into bánh mì đặc biệt and the word "big bread", review of the Loan Anh & Sơn lines and the closing side hug, how curly Sơn's hair is (placeholder: short, dense, black), the phone chooser and the CSS rotation fallback, whether story chapters stay generic (placeholder: yes).
 
 Tasks that need one of these say so and use the listed placeholder until Son decides. v5 §15 and v6 §17.1 also list the decisions already taken in the plans (Son may override them in review; they do not block work).
+
+## v6.1 status
+
+M23 (weather sim and HUD), M24 (looks and sound), M25 (the city), M26 (the airport) are built; M27 closes with the measured draw calls and one full Playwright run. Deviations from the task files (procedural city and airport instead of Blender, no umbrellas or kitchen/road variants, no city walkers) are listed in the final report and in M27's notes below.
+
+Open answers from v6.1 section 14.2 (Son): the shipped texts of the fly moments, the flight schedule, the store names and the film titles are placeholders in `src/content/city.json` and can be edited freely.

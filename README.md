@@ -35,6 +35,22 @@ Customize personal details, coordinates, Square link, and letter text in `src/co
 
 The next version of the simulator is a stylized 3D diorama of a Phoenix street corner, with Anh cooking and Sơn at the drive-thru window. Coding agents start with `AGENTS.md`, then `spec/as_restaurant_v4_full_plan.md` and the milestone tasks in `spec/tasks/`.
 
+## Thời tiết / Weather (v6.1)
+
+Seven weather states (`clear`, `hot`, `cloudy`, `light_rain`, `monsoon`, `dust`, `cool`) are a **sim input**: they change who arrives and how, where guests sit (the patio closes in rain, storm and dust), what they order (iced drinks in the heat, phở and hot coffee in the rain) and give the cooler a restock beat. The chip in the clock bar (and the icon and temperature in the phone clock) opens the weather panel: **Live Phoenix weather** (default), Clear, **a day of a season**, or **a picked look**; units auto / °C / °F; lightning flashes soft / full / off (reduced motion forces off); a night preview.
+
+- Live weather uses only the open-meteo observation the app already fetches for the prep sheet (no key, nothing new in the CSP). If it is blocked, offline or fails, the sim stays on Clear, the chip says so and the retry button asks the app to fetch again. It never blocks loading. Weather data: Open-Meteo.com (see `CREDITS.md`).
+- The render is tiered: Battery saver gets the sky tint and haze only; Low 500, Medium 1 000 and High 1 800 rain streaks on one line mesh made at load; reduced motion draws no rain and no flashes.
+- Tests: `tests/sim/weather*.test.ts`, `tests/sim/fixtures/weather-log.sha256` (the third golden), `tests/diorama/weatherFx.test.ts`, `tests/ui/weatherModel.test.ts`, `tests/e2e/weather.spec.ts`.
+
+## Phố và sân bay / The city and the airport (v6.1)
+
+East of the lot: **Sunbeam Jewelers**, **Bright Box** (a generic phone store) and **Night Star Cinema** (invented films); west: **Windgate Pub** with a patio that closes in the rain. The **Thành phố / City** camera button opens the store cards (hours, open or closed, a line about each). On the north-east horizon the **Phoenix airport** has a runway, terminal, tower, hangars and planes; the **Sân bay / Airport** button opens the departures board (fictional connections to Ho Chi Minh City, Hanoi and Sydney, held in a storm or dust) and the small **Về Việt Nam / Bay đi Sydney** card, which is UI and render only (no sim command, the event log does not change). No brand names or logos anywhere (`tests/story/noBrands.test.ts`); the city is built once from `src/content/city.json` as three merged meshes and is drawn on Medium and High only.
+
+## Buổi đóng cửa / The closing beat (v6.1)
+
+After the last guest the camera eases in to a close, warm framing for the hug and the cheek kiss, follows the walk home and hands the view back at the day-end card (reduced motion: cuts instead of eases).
+
 ## Chế độ điện thoại / Phone mode
 
 **Tiếng Việt.** Trên điện thoại, lần đầu mở sẽ hỏi bạn có muốn **chế độ điện thoại** không (đổi sau ở Cài đặt). Chế độ này giữ màn hình thoáng: cảnh 3D chiếm gần hết, bên trên chỉ có nút ≡, nút quay lại, đồng hồ và tốc độ; bên dưới là một nút việc lớn. Giữ điện thoại nằm ngang (hoặc để trình duyệt tự xoay khi khóa xoay đang bật). Máy luôn chạy ở mức đồ họa Thấp với tối đa 30 khung hình mỗi giây. Chạm lên sàn để đi tới đó; **Đi tới…** trong ngăn kéo làm điều tương tự bằng nút bấm.
