@@ -3,6 +3,8 @@
 ## Map data
 - OpenStreetMap — © OpenStreetMap contributors (ODbL). https://www.openstreetmap.org/copyright
   The corner's street layout comes from OpenStreetMap data (`tools/osm/`). The building layout inside the lot (restaurant, patio, lane) is hand-authored by the project; no Google Maps, Google 3D Tiles or Street View content is used anywhere.
+- OpenStreetMap, downtown Phoenix backdrop — © OpenStreetMap contributors, Open Database License (ODbL) 1.0. https://www.openstreetmap.org/copyright
+  `public/models/osm_downtown.json` is derived from an OpenStreetMap export of downtown Phoenix, AZ (buildings, streets, light rail; `tools/osm/extract.mjs`) and is shared under the same ODbL 1.0. The credit is shown in the scene while the backdrop is in view.
 - Open-Meteo.com — weather observations (CC BY 4.0, non-commercial use). https://open-meteo.com/
   The weather chip uses the same observation the app already fetches for the prep sheet; no key is stored in the repository.
 

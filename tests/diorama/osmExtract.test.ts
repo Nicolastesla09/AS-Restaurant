@@ -96,3 +96,11 @@ test('the committed osm_downtown.json: attribution, license, bounds, integer met
   assert.ok(!/NaN|Infinity/.test(JSON.stringify(d)));
   assert.ok(!/\b(apple|iphone|chase|freeport|sheraton|bank)\b/i.test(JSON.stringify(d)), 'no business or brand names');
 });
+
+test('CREDITS.md and README.md credit OpenStreetMap contributors under ODbL 1.0 for the downtown backdrop', () => {
+  const credits = readFileSync('CREDITS.md', 'utf8');
+  assert.match(credits, /downtown Phoenix backdrop[^\n]*© OpenStreetMap contributors[^\n]*ODbL\)? 1\.0/);
+  assert.ok(credits.includes('https://www.openstreetmap.org/copyright'));
+  const readme = readFileSync('README.md', 'utf8');
+  assert.ok(readme.includes('© OpenStreetMap contributors') && readme.includes('tools/osm/extract.mjs'));
+});
