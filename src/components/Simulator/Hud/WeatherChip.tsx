@@ -34,7 +34,7 @@ export const WeatherChip: React.FC<ChipProps> = ({ weather, mode, source, unit, 
       data-testid={compact ? 'phone-weather' : 'weather-chip'}
       data-weather={weather.id}
       data-badge={badge}
-      className={`pointer-events-auto inline-flex items-center gap-1 rounded-full border border-[#5E463E]/25 bg-white/90 text-[#241916] font-semibold ${compact ? 'h-8 px-2 text-xs' : 'min-h-[36px] px-3 text-xs'}`}
+      className={`pointer-events-auto inline-flex items-center gap-1 rounded-full border border-[#5E463E]/25 bg-white/90 text-[#241916] font-semibold ${compact ? 'h-11 min-w-[44px] px-3 text-sm' : 'min-h-[36px] px-3 text-xs'}`}
     >
       <Icon className="w-4 h-4" aria-hidden="true" />
       {night && <Moon className="w-3.5 h-3.5" aria-hidden="true" data-testid="weather-moon" />}
