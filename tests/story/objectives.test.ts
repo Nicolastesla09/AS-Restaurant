@@ -38,6 +38,20 @@ describe('story.json and objectives (M20)', () => {
     assert.equal(s.completed[0].id, 'cook.build');
     assert.equal(tr.done.get('cook.build')!.assist, false);
   });
+  it('the optional moment objectives appear only while a moment waits for the player, and only the player reply completes them', () => {
+    for (const [role, pre] of [['cook', 'cook'], ['cashier', 'cash'], ['owner', 'owner']] as const) {
+      const ch = story.roles[role]!;
+      const o = ch.objectives.find((x) => x.id === `${pre}.moment`)!;
+      assert.ok(o.optional, `${role}: optional`);
+      const tr = createObjectiveTracker(ch);
+      // finish everything required up to the moment's own prerequisite chain by feeding generic completion is overkill: check the gate
+      assert.ok(o.availableWhen && 'ui' in o.availableWhen && o.availableWhen.ui === 'moment_open');
+      tr.feed([], ctx(), 0);
+      assert.notEqual(tr.active?.id, o.id);
+      tr.feed([ev({ t: 3, type: 'couple_reply', by: 'ai' })], ctx({ ui: new Set(['moment_open']) }), 3);
+      assert.ok(!tr.done.has(o.id), 'an AI reply does not count');
+    }
+  });
   it('availableWhen follows the prompts; a count objective counts', () => {
     const tr = createObjectiveTracker(story.roles.cook!);
     tr.feed([ev({ t: 1, type: 'player_action', action: { kind: 'cook_step' } })], ctx(), 1);

@@ -18,6 +18,8 @@ export interface GuidanceView {
   note: L2 | null;
   assisted: boolean;
 }
+const MOMENT_UI: ReadonlySet<string> = new Set(['moment_open']);
+const NO_UI: ReadonlySet<string> = new Set();
 const EMPTY: GuidanceView = { objective: null, chapterDone: false, toast: null, glow: null, note: null, assisted: false };
 
 export interface GuidanceArgs {
@@ -85,7 +87,7 @@ export function useGuidance(a: GuidanceArgs) {
       const snap = c.snapshot;
       if (!snap || !snap.player) return;
       const guest = c.guestId ? snap.guests.find((g) => g.id === c.guestId) : null;
-      const step = tracker.feed(pending.current.splice(0), { prompts: snap.player.prompts, guestPhase: guest?.phase ?? null, zone: null, ui: new Set() }, snap.now);
+      const step = tracker.feed(pending.current.splice(0), { prompts: snap.player.prompts, guestPhase: guest?.phase ?? null, zone: null, ui: snap.couple?.open?.awaitPlayer ? MOMENT_UI : NO_UI }, snap.now);
       if (step.completed.length > 0 && c.role) c.onProgress?.(c.role, [...tracker.done.keys()]);
       const now = performance.now();
       const cfg = STORY.hints;

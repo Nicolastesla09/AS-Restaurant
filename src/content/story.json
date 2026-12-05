@@ -102,6 +102,13 @@
           "done": { "count": 5, "of": { "event": "guest_finished", "where": { "satisfaction": { "gte": 70 } } } }
         },
         {
+          "id": "cook.moment", "optional": true, "after": ["cook.first"], "availableWhen": { "ui": "moment_open" },
+          "text": { "vi": "Người kia vừa nói với bạn: chọn một câu trả lời", "en": "Your partner just spoke to you: pick a reply" },
+          "hints": [{ "vi": "Nhấn M để tới thẻ trả lời, hoặc nhấn một câu trên thẻ.", "en": "Press M to reach the reply card, or tap a line on it." }],
+          "target": { "kind": "hud", "id": "moment" },
+          "done": { "event": "couple_reply", "where": { "by": "player" } }
+        },
+        {
           "id": "cook.free", "after": ["cook.rush"],
           "text": { "vi": "Xong ca! Giờ tự do: nhấn chỗ khác để đi dạo, hoặc thử vai khác", "en": "Shift done! Free time: tap anywhere to walk around, or try another role" },
           "hints": [],
@@ -159,6 +166,13 @@
           "done": { "event": "handed_off", "by": "player" }
         },
         {
+          "id": "cash.moment", "optional": true, "after": ["cash.greet"], "availableWhen": { "ui": "moment_open" },
+          "text": { "vi": "Người kia vừa nói với bạn: chọn một câu trả lời", "en": "Your partner just spoke to you: pick a reply" },
+          "hints": [{ "vi": "Nhấn M để tới thẻ trả lời, hoặc nhấn một câu trên thẻ.", "en": "Press M to reach the reply card, or tap a line on it." }],
+          "target": { "kind": "hud", "id": "moment" },
+          "done": { "event": "couple_reply", "where": { "by": "player" } }
+        },
+        {
           "id": "cash.free", "after": ["cash.handoff"],
           "text": { "vi": "Xong ca! Giờ tự do: đi dạo hoặc thử vai khác", "en": "Done! Free time: walk around or try another role" },
           "hints": [],
@@ -205,6 +219,13 @@
           "hints": [{ "vi": "Nhấn Dọn, hoặc nhấn bàn bẩn trên sơ đồ.", "en": "Tap Clear, or tap a dirty table on the plan." }],
           "target": { "kind": "prompt", "prompt": "bus" },
           "done": { "event": "table_bussed", "by": "player" }
+        },
+        {
+          "id": "owner.moment", "optional": true, "after": ["owner.seat"], "availableWhen": { "ui": "moment_open" },
+          "text": { "vi": "Người kia vừa nói với bạn: chọn một câu trả lời", "en": "Your partner just spoke to you: pick a reply" },
+          "hints": [{ "vi": "Nhấn M để tới thẻ trả lời, hoặc nhấn một câu trên thẻ.", "en": "Press M to reach the reply card, or tap a line on it." }],
+          "target": { "kind": "hud", "id": "moment" },
+          "done": { "event": "couple_reply", "where": { "by": "player" } }
         },
         {
           "id": "owner.free", "after": ["owner.bus"],
