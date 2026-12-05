@@ -467,7 +467,8 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
       const st = snap.staff[id];
       const slot = st.at;
       const swapping = slot === HANDOFF_SLOT;
-      const place = swapping ? handoffPlacement(st.post) : staffPlacement(spots, slot);
+      // tap to move: a roaming player walks to the tapped point (the sim only models the cost of being away)
+      const place = st.roam && !swapping ? { x: st.roam.x, y: w.y, z: st.roam.z, yaw: w.yaw } : swapping ? handoffPlacement(st.post) : staffPlacement(spots, slot);
       // the hat changes hands at the middle of the swap (when they meet; at once with reduced motion), otherwise follows the post
       if (!swapping) w.char.setHat(hatFor(id, st.post));
       else if (reduced) w.char.setHat(hatFor(id, otherPost(st.post)));
@@ -532,7 +533,9 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
     for (const g of snap.guests) {
       if (g.vehicleId) continue;
       const t = guestTarget(g, spots, index, paths);
-      ensure(g.id, g, 0, t.placement, t.mode, false);
+      const wk = guests.get(g.id)?.walker;
+      const placement = g.roam ? { x: g.roam.x, y: t.placement?.y ?? wk?.y ?? 0, z: g.roam.z, yaw: wk?.yaw ?? 0 } : t.placement;
+      ensure(g.id, g, 0, placement, g.roam ? 'wait_inside' : t.mode, false);
       if (t.mode === 'seat' && g.seatId && g.partySize > 1) {
         const m = /^(SEAT_T\d+_)(\d+)$/.exec(g.seatId);
         if (m) {

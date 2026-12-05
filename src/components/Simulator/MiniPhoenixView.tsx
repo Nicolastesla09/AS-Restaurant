@@ -43,6 +43,11 @@ import { PhoneMenu } from './Hud/PhoneMenu.tsx';
 import { RotatePrompt } from './Hud/RotatePrompt.tsx';
 import { enterPhoneMode, exitPhoneMode, watchOrientation, type PhoneLayout, type PhoneModeResult } from './phone/phoneMode.ts';
 import { JournalPanel } from './Hud/JournalPanel.tsx';
+import type { GroundTap } from '../../diorama/walkZones.ts';
+import { STORY } from './Story/useGuidance.ts';
+import { StoryOverlay } from './Story/StoryOverlay.tsx';
+import { useGuidance } from './Story/useGuidance.ts';
+import { openBuild } from './Roles/benchHooks.ts';
 import { loadPrefs, savePrefs, type Prefs, type QualityPref } from './Hud/prefs.ts';
 import { RehearsalPanel } from './Hud/RehearsalPanel.tsx';
 import { RehearsalReport } from './Hud/RehearsalReport.tsx';
@@ -68,6 +73,8 @@ import { useRolePlay } from './Roles/useRolePlay.ts';
 
 type ButtonKey = CameraButtonKey;
 const PRESETS: Record<'center' | 'kitchen' | 'lane', PresetName> = { center: 'center', kitchen: 'kitchen', lane: 'lane' };
+type GroundTapInfo = GroundTap & { px: number; py: number };
+const STORY_CANT_GO = STORY.texts.cantGo;
 const MAX_LOG = 14;
 const SHEET_FS = 'inset-x-0 top-12 bottom-14';
 const SHEET_PHONE = 'left-[5%] right-[5%] top-[5%] bottom-[5%] rounded-2xl border-2 border-[#2B2440]/30 shadow-xl';
@@ -159,6 +166,13 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
   const dishes = useRef(new Map<string, string>());
   const roleEventsRef = useRef<(events: SimEvent[], kind: SessionKind) => void>(() => undefined);
   const actorTapRef = useRef<(id: string) => void>(() => undefined);
+  const groundTapRef = useRef<(tap: GroundTapInfo) => void>(() => undefined);
+  const [tapRing, setTapRing] = useState<{ key: number; px: number; py: number; ok: boolean } | null>(null);
+  useEffect(() => {
+    if (!tapRing) return;
+    const id = window.setTimeout(() => setTapRing(null), 900);
+    return () => window.clearTimeout(id);
+  }, [tapRing]);
   const followEndRef = useRef<(info: { id: string; reason: 'exit' | 'gone' }) => void>(() => undefined);
   const channels = useRef(new Map<string, string>());
   const [archetypeNames, setArchetypeNames] = useState<Record<string, string>>({});
@@ -293,10 +307,32 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
     assistSec: prefs.assistSec,
   }, snapshot, lang);
   const roleCards = role.cards;
+  const rp = role.playing;
+  const playedWho = rp ? `${rp.target.kind}:${rp.target.id}` : null;
+  const guidance = useGuidance({
+    snapshot,
+    role: snapshot && role.playing ? roleOf(snapshot, role.playing.target) : null,
+    who: playedWho,
+    mode: prefs.guidance,
+    speed,
+    quiet: drawerOpen || !!role.pending || !!(snapshot && role.playing && openBuild(snapshot, roleOf(snapshot, role.playing.target))),
+    guestId: role.playing && role.playing.target.kind === 'guest' ? role.playing.target.id : null,
+  });
+  const guidanceEventsRef = useRef(guidance.onEvents);
+  const guidanceRepeatRef = useRef(guidance.repeat);
+  useEffect(() => {
+    guidanceEventsRef.current = guidance.onEvents;
+    guidanceRepeatRef.current = guidance.repeat;
+  });
   const unlockedRef = useRef(false);
   useEffect(() => {
     roleEventsRef.current = role.onEvents;
     followEndRef.current = role.onFollowEnd;
+    groundTapRef.current = (tap) => {
+      setTapRing((r) => ({ key: (r?.key ?? 0) + 1, px: tap.px, py: tap.py, ok: tap.ok }));
+      if (tap.ok) role.act({ kind: 'move_to', target: tap.target });
+      else pushLog(STORY_CANT_GO[langRef.current]);
+    };
     actorTapRef.current = (id) => {
       if (unlockedRef.current) role.ask(id, null);
     };
@@ -351,6 +387,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
             }
           }
           roleEventsRef.current(events, kind);
+          if (kind === sessionRef.current) guidanceEventsRef.current(events);
           const effects = story.events(kind, events);
           if (story.lastJournalEntries.length > 0) setJournalEntries([...story.journal.entries]);
           if (lines.length > 0) pushLog(...lines);
@@ -363,6 +400,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
         },
         onHotspot: (id) => handleHotspotRef.current(id),
         onActorTap: (id) => actorTapRef.current(id),
+        onGroundTap: (tap) => groundTapRef.current(tap),
         onFollowEnd: (info) => followEndRef.current(info),
         onView: (view) => {
           setInside(view === 'interior');
@@ -891,6 +929,10 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
       }
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA')) return;
+      if ((e.key === 'h' || e.key === 'H') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        guidanceRepeatRef.current();
+        return;
+      }
       if (e.ctrlKey || e.metaKey || e.altKey || !/^[1-9]$/.test(e.key)) return;
       const card = cardsLive.current[Number(e.key) - 1];
       if (card?.action) {
@@ -1023,6 +1065,16 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
 
   const canvasChildren = (
     <>
+      {tapRing && (
+        <span
+          key={tapRing.key}
+          aria-hidden="true"
+          data-testid="tap-marker"
+          data-ok={tapRing.ok ? 'true' : 'false'}
+          className={`tap-marker pointer-events-none absolute z-10 h-9 w-9 -ml-[18px] -mt-[18px] rounded-full border-[3px] ${tapRing.ok ? 'border-[#FFD27A] bg-[#FFD27A]/25' : 'border-[#D6453D] bg-[#D6453D]/20'}`}
+          style={{ left: tapRing.px, top: tapRing.py }}
+        />
+      )}
       {status.phase === 'loading' && !errorText && (
         <p role="status" className="absolute inset-0 flex items-center justify-center p-4 text-sm text-[#5E463E] pointer-events-none">
           {t.loading}
@@ -1152,6 +1204,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
     <section
       ref={rootRef}
       data-testid="mini-phoenix-root"
+      data-story-glow={guidance.view.glow ?? undefined}
       data-fullscreen={fsMode}
       data-phone={phoneAttr}
       tabIndex={-1}
@@ -1186,6 +1239,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
           {canvasChildren}
         </div>
 
+        {playing && playedRole && <StoryOverlay lang={lang} view={guidance.view} phone={phoneActive} onDismiss={guidance.dismiss} />}
         <BenchOverlay lang={lang} snapshot={snapshot} role={snapshot && playing ? playedRole : null} phoneMode={phoneActive} portrait={phoneActive ? phoneAttr === 'portrait' : narrow} reducedMotion={reducedMotion} onAct={role.act} />
         {playing && playedRole && !phoneActive && <RoleTopBar lang={lang} label={playedLabel} fs={fs} toast={role.toast} onExit={() => role.exit()} />}
         {fs && (phoneActive ? role.result : playing || role.result) && roleBottom}

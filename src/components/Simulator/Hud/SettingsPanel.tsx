@@ -75,6 +75,20 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ open, prefs, t, re
             ))}
           </select>
         </label>
+        <label className="flex items-center gap-3 min-h-[44px] text-sm font-semibold">
+          <span className="w-32">{t.guidanceLabel}</span>
+          <select
+            value={prefs.guidance}
+            onChange={(e) => onPrefs({ ...prefs, guidance: e.target.value as Prefs['guidance'] })}
+            className="flex-1 min-h-[44px] rounded-xl border border-[#5E463E]/30 bg-white px-2"
+            data-testid="pref-guidance"
+          >
+            <option value="auto">{t.guidanceAuto}</option>
+            <option value="story">{t.guidanceStory}</option>
+            <option value="stuck">{t.guidanceStuck}</option>
+            <option value="off">{t.guidanceOff}</option>
+          </select>
+        </label>
 
         <div>
           <label className="flex items-center gap-3 min-h-[44px] text-sm font-semibold">

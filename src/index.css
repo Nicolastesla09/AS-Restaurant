@@ -358,3 +358,15 @@ html.mp-fill-lock body {
   .mp-rotate-icon,
   .mp-urgent-pulse { animation: none; }
 }
+
+/* M20: tap-to-move marker and the story glow on the card/dock button the hint points at */
+.tap-marker { animation: mp-tap-ring 0.9s ease-out forwards; }
+@keyframes mp-tap-ring { from { transform: scale(0.4); opacity: 1; } to { transform: scale(1.5); opacity: 0.2; } }
+[data-story-glow] [data-testid="role-do"],
+[data-story-glow] [data-testid="phone-dock-action"] { outline: 3px solid #FFD27A; outline-offset: 2px; animation: mp-story-glow 1s ease-in-out infinite alternate; }
+@keyframes mp-story-glow { from { box-shadow: 0 0 0 0 rgba(255, 210, 122, 0.7); } to { box-shadow: 0 0 10px 4px rgba(255, 210, 122, 0.9); } }
+@media (prefers-reduced-motion: reduce) {
+  .tap-marker { animation: none; }
+  [data-story-glow] [data-testid="role-do"],
+  [data-story-glow] [data-testid="phone-dock-action"] { animation: none; }
+}

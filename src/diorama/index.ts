@@ -16,11 +16,14 @@ import {
   PCFSoftShadowMap,
   PointLight,
   Plane,
+  Raycaster,
   Scene,
+  Vector2,
   Vector3,
   WebGLRenderer,
 } from 'three';
 import { banhMiContent, dialogueContent, guestsContent, menuContent, recipesContent, rolesContent, sceneConfig, staffContent } from '../content/index.ts';
+import { resolveGroundTap, type GroundTap, type SpotPoint } from './walkZones.ts';
 import { labelCandidates, type NameMode } from './labels.ts';
 import { DEFAULT_SIM_INPUTS } from '../sim/scenario.ts';
 import type { SimContent } from '../sim/engine.ts';
@@ -64,6 +67,7 @@ const TAP_RADIUS_PX = 30;
 /** A tap this close to a character's head or chest picks that character when no proxy was hit (CSS px). */
 const ACTOR_TAP_RADIUS_PX = 28;
 /** Pointer movement beyond this is a drag, not a tap. */
+const FLOOR_PLANE = new Plane(new Vector3(0, 1, 0), 0);
 const TAP_SLOP_PX = 8;
 /** Seconds of real time the golden-hour camera ease takes. */
 const GOLDEN_EASE_MS = 7000;
@@ -99,6 +103,8 @@ export interface MiniPhoenixOptions {
   onHotspot?: (id: HotspotId) => void;
   /** A tap on a person or a car in the scene (v5 8.5): the id is a staff id or a guest id. Every one is also in the Thử vai list. */
   onActorTap?: (id: string) => void;
+  /** A tap on the floor while a character is played (tap to move): the resolved target or why not, and the tap's place on the canvas in CSS px. */
+  onGroundTap?: (tap: GroundTap & { px: number; py: number }) => void;
   /** The follow camera ended: the user left (`exit`) or the character is gone (`gone`). */
   onFollowEnd?: (info: { id: string; reason: 'exit' | 'gone' }) => void;
   /** Sun and light state after the sky updates (about twice a second). */
@@ -660,7 +666,22 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     picker ??= createPicker(fx.pickTargets());
     const cam = activeCam();
     // inside, only the ticket and the pot answer a tap (the sign, mailbox and door are outside; the indoor menu board answers too)
-    if (followId) return; // while playing, the HUD is the way to act; a tap on the scene does nothing
+    if (followId) {
+      // while playing, the HUD is the way to act; a tap on the floor walks there (the HUD turns it into a `move_to`)
+      const cam0 = activeCam();
+      if (options.onGroundTap && cam0 && rw.width > 0) {
+        const ray = new Raycaster();
+        ray.setFromCamera(new Vector2((px / rw.width) * 2 - 1, -(py / rw.height) * 2 + 1), cam0);
+        const hit = ray.ray.intersectPlane(FLOOR_PLANE, new Vector3());
+        const spotsList: SpotPoint[] = [];
+        for (const [name, m] of Object.entries(loaded?.spots.spots ?? {})) spotsList.push({ name, x: m.pos[0], z: m.pos[2] });
+        const areaOf = (n: number) => (lastSnapshot?.tables.find((t) => t.id.replace(/\D/g, '') === String(n))?.area === 'patio' ? ('patio' as const) : ('indoor' as const));
+        const followRole = lastSnapshot?.player?.role ?? null;
+        const res = hit && followRole ? resolveGroundTap(followRole, hit.x, hit.z, spotsList, areaOf) : ({ ok: false, reason: 'not_walkable' } as const);
+        options.onGroundTap({ ...res, px, py });
+      }
+      return;
+    }
     const insideNow = views?.mode === 'interior' || effAmount() >= 0.5;
     const allowed = (id: HotspotId | null): HotspotId | null => (id && insideNow && id !== 'ticket' && id !== 'pot' && id !== 'menu' ? null : id);
     // characters: a person or car that is clipped away indoors cannot be hit

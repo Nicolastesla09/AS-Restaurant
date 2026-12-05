@@ -17,9 +17,11 @@ export interface Prefs {
   quality: QualityPref;
   /** Phone mode (v6 11.2): null = not asked yet on this device. */
   phoneMode: 'on' | 'off' | null;
+  /** Story guidance (v6 6.4): auto = story hints plus help when stuck, story = objective hints only, stuck = only when idle or confused, off = none. */
+  guidance: 'auto' | 'story' | 'stuck' | 'off';
 }
 
-export const DEFAULT_PREFS: Prefs = { nameMode: 'all', assistSec: 90, soundOn: true, volume: 0.6, quality: 'auto', phoneMode: null };
+export const DEFAULT_PREFS: Prefs = { nameMode: 'all', assistSec: 90, soundOn: true, volume: 0.6, quality: 'auto', phoneMode: null, guidance: 'auto' };
 export const PREFS_KEY = 'mini_phoenix_prefs_v1';
 
 export function sanitizePrefs(raw: unknown): Prefs {
@@ -38,6 +40,7 @@ export function sanitizePrefs(raw: unknown): Prefs {
     volume,
     quality,
     phoneMode: o.phoneMode === 'on' || o.phoneMode === 'off' ? o.phoneMode : null,
+    guidance: o.guidance === 'story' || o.guidance === 'stuck' || o.guidance === 'off' ? o.guidance : 'auto',
   };
 }
 
