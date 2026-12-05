@@ -334,7 +334,9 @@ export function extractDowntown(osm, opts = {}) {
 
   // ---- street labels: the road point of each named street nearest to the core centre, with the local direction
   const ccx = (core.x0 + core.x1) / 2;
-  const ccy = (core.y0 + core.y1) / 2;
+  // spread the names: Central Avenue near the middle of the core (a little north), the east-west streets east of it
+  const ty = core.y0 + (core.y1 - core.y0) * 0.62;
+  const tx = ccx + (core.x1 - core.x0) * 0.17;
   const labels = [];
   for (const def of STREET_LABELS) {
     let best = null;
@@ -348,7 +350,7 @@ export function extractDowntown(osm, opts = {}) {
         const len = Math.hypot(bx - ax, by - ay);
         if (mx < core.x0 || mx > core.x1 || my < core.y0 || my > core.y1 || len < 40) continue;
         if ((Math.abs(by - ay) > Math.abs(bx - ax)) !== (def.ns === true)) continue; // Central Avenue runs north-south, the others east-west
-        const d = Math.hypot(mx - ccx, my - ccy) - len * 0.5;
+        const d = (def.ns === true ? Math.abs(my - ty) : Math.abs(mx - tx)) - len * 0.5;
         if (!best || d < best.d) {
           let a = (Math.atan2(by - ay, bx - ax) * 180) / Math.PI;
           if (a > 90) a -= 180;

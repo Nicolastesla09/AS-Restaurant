@@ -271,7 +271,8 @@ export function buildDowntown(doc: DowntownDoc, pl: DowntownPlacement): Downtown
   const ribbon = (pts: Array<[number, number]>, width: number, y: number, col: [number, number, number]) => {
     let n = 0;
     for (let i = 0; i + 1 < pts.length; i++) {
-      const c = clipSegment(pts[i], pts[i + 1], wx0, wy0, wx1, wy1);
+      const ins = (width * 0.6) / s; // keep the overlapping end caps inside the slab
+      const c = clipSegment(pts[i], pts[i + 1], wx0 + ins, wy0 + ins, wx1 - ins, wy1 - ins);
       if (!c) continue;
       const [a, b] = c;
       const ax = X(a[0]);
@@ -305,7 +306,8 @@ export function buildDowntown(doc: DowntownDoc, pl: DowntownPlacement): Downtown
     const t1 = hex(TREE);
     const t2 = hex(TREE_B);
     for (const [x, y] of decode(doc.trees)) {
-      if (x < wx0 || x > wx1 || y < wy0 || y > wy1) continue;
+      const tin = 0.4 / s; // a cone is 0.38 m wide: keep it on the slab
+      if (x < wx0 + tin || x > wx1 - tin || y < wy0 + tin || y > wy1 - tin) continue;
       const px = X(x);
       const pz = Z(y);
       const hgt = 0.9 + hash01(x, y) * 0.6;
@@ -338,6 +340,7 @@ export function buildDowntown(doc: DowntownDoc, pl: DowntownPlacement): Downtown
     // towers are drawn a little fatter than they are, so a 120 m tower does not turn into a needle at toy height scale
     const k = b[0] >= pl.stepTowerAboveM ? pl.towerWiden : 1;
     const wide = k === 1 ? ring : ring.map(([x, y]): [number, number] => [cx + (x - cx) * k, cy + (y - cy) * k]);
+    if (wide.some(([x, y]) => x < wx0 || x > wx1 || y < wy0 || y > wy1)) continue;
     list.push({ h: b[0], ring: area2(wide) < 0 ? [...wide].reverse() : wide, cx, cy });
   }
   // deterministic order: the tallest last (so the saver subset is the tail of a stable sort)

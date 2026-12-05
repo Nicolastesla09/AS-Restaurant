@@ -1248,7 +1248,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff,
   const canvasChildren = (
     <>
       {downtownInView && (
-        <p data-testid="osm-credit" className="pointer-events-none absolute bottom-0.5 right-1 z-[5] select-none rounded bg-[#FFFDF9]/75 px-1 text-[9px] leading-4 text-[#5E463E] sm:text-[10px]">
+        <p data-testid="osm-credit" className="pointer-events-none absolute bottom-0.5 left-1/2 -translate-x-1/2 z-[5] select-none whitespace-nowrap rounded bg-[#FFFDF9]/75 px-1 text-[9px] leading-4 text-[#5E463E] sm:text-[10px]">
           © OpenStreetMap contributors
         </p>
       )}
