@@ -96,7 +96,7 @@ test('English labels and the camera popover in full screen', async ({ page }) =>
   await page.getByRole('button', { name: 'Full screen' }).click();
   await expect(page.getByRole('button', { name: 'Exit full screen' })).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: 'Camera' }).click();
-  await expect(page.getByTestId('fs-camera-menu').getByRole('button')).toHaveCount(9); // zoom in/out, recenter, kitchen, lane, go inside, menu, city (M25), airport (M26)
+  await expect(page.getByTestId('fs-camera-menu').getByRole('button')).toHaveCount(10); // zoom in/out, recenter, kitchen, lane, go inside, menu, city (M25), airport (M26), downtown (OSM)
 });
 
 test('sandboxed iframe without allow=fullscreen falls back to fill', async ({ page }) => {
