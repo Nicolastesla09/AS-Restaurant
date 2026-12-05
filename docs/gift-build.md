@@ -106,3 +106,7 @@ git status --short --ignored | grep -E 'private|giftLetter.local'               
 - Open the link on a phone and tap the mailbox: the letter should appear. Then open the same site without `#letter=`: the neutral line should appear.
 - Sound starts muted and only after the first tap; the volume and mute switches are under Cài đặt (Settings).
 - Ghi công (Credits), under Cài đặt, lists the OpenStreetMap credit and every third-party library.
+
+## 6. v6 additions
+
+Sơn's curly hair, the new props (bánh mì bench, drink bar, casita) and the hug and cheek-kiss clips come from the same scripts as the other characters (`tools/blender/build_characters.py` and friends), so a private likeness build keeps them; nothing new in v6 is private, and nothing in v6 reads or ships the private letter file.
