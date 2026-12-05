@@ -53,6 +53,7 @@ import { createRain, type RainFx } from './weather/rain.ts';
 import { createCity, type CityFx } from './city/build.ts';
 import { createDowntown, downtownPlacement, loadDowntownDoc, type DowntownDoc, type DowntownFx, type DowntownTier } from './city/downtown.ts';
 import { createSkyline, type SkylineFx } from './city/skyline.ts';
+import { createOsmCity, loadCityDoc, type CityDoc, type CityTier, type OsmCityFx } from './city/osmCity.ts';
 import { city as cityData, type StoreKind } from '../story/city.ts';
 import { flashEnvelope, FLASH_COLOR, newLightning, stepLightning, type LightningState } from './weather/lightning.ts';
 import { weatherLook, type FlashMode, type WeatherLook } from './weather/look.ts';
@@ -88,6 +89,16 @@ const INTRO_EASE_MS = 2000;
 const INTRO_SHOT = { x: -2, z: -54, halfH: 46 };
 /** Once per page load, whatever the scene is remounted into. */
 let introPlayed = false;
+/**
+ * v7 (the shop inside the real Downtown): the hand-built far ring (neighbour silhouettes beyond the lot, the purple ridge), the v6.1 stores block
+ * with the airport, the miniature Downtown block and its skyline LOD all stand where the OpenStreetMap city now is. They stay in the code until
+ * phase 2/3 removes or re-anchors them; this switch (or ?legacy=1 for a comparison shot) draws them again.
+ */
+/** The glTF nodes the real city replaces: the hand-built far silhouettes beyond the lot and the purple ridge (removed at load, before the static merge). */
+const V7_REPLACED = /^(SM_far_buildings|SM_backdrop)$/;
+const LEGACY_BACKDROP = new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search).has('legacy');
+/** Phase 1 preset: the city seen from high above with the shop inside it (half of the view height in metres, centre offset from the shop). */
+const CITY_VIEW = { halfH: 250, dx: 20, dz: -45 };
 
 export interface SessionSpec {
   inputs: SimInputs;
@@ -256,6 +267,10 @@ export interface MiniPhoenix {
     intro(): 'off' | 'easing' | 'done' | 'cancelled';
     /** The far skyline LOD: switched on by the tier, drawn now, on screen now (frustum), and its size; null without the OpenStreetMap data. */
     skyline(): { enabled: boolean; shown: boolean; inView: boolean; towers: number; triangles: number } | null;
+    /** v7 phase 1: the high view over Downtown with the shop inside it (false without the city data). */
+    cityView(): boolean;
+    /** v7: what the real-scale city draws now (tier, tiles shown, trees shown), null without the data. */
+    osmCity(): { tier: CityTier; tiles: number; shownTiles: number; buildings: number; trees: number; shownTrees: number; triangles: number; streetNames: string[] } | null;
   };
   /** Re-reads the container size (full screen on iOS, where the visual viewport changes without a ResizeObserver entry). */
   resize(): void;
@@ -407,10 +422,12 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     resize();
     labelSig = '';
     applyNameTags();
-    cityFx?.setVisible(q.cityDetail);
+    cityFx?.setVisible(LEGACY_BACKDROP && q.cityDetail);
     cityFx?.setPlaneCap(!q.cityDetail ? 0 : q.tier === 'high' ? 3 : 2);
     downtownFx?.setTier(downtownTierOf(q.tier));
     skylineFx?.setEnabled(q.tier !== 'saver');
+    osmCityFx?.setTier(cityTierOf(q.tier));
+    cullCity();
     if (q.tier === 'saver') endIntro(true); // no skyline there: no establishing shot
     checkDowntownView();
     applyWeather();
@@ -428,6 +445,17 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
   let downtownFx: DowntownFx | null = null;
   // the far skyline LOD (tallest towers in one mesh behind the ridge): everywhere except the Downtown view; off on Battery saver
   let skylineFx: SkylineFx | null = null;
+  // v7: the real Downtown around the corner, same frame and scale (src/diorama/city/osmCity.ts)
+  let osmCityFx: OsmCityFx | null = null;
+  let panBounds = { minX: 0, maxX: 0, minZ: 0, maxZ: 0 };
+  const cityTierOf = (t: QualityTier): CityTier => t;
+  /** Tile culling of the real city with the ground rectangle the camera sees. */
+  const cullCity = () => {
+    if (!osmCityFx || !rig) return;
+    const h = rig.viewHalfExtents();
+    const t = rig.target;
+    osmCityFx.cull(rig.camera, { x0: t.x - h.x, x1: t.x + h.x, z0: t.z - h.z, z1: t.z + h.z });
+  };
   let skyLook: { horizon: string; daylight: number; dir: [number, number, number] } | null = null;
   let downtownInView = false;
   let downtownLabels = false;
@@ -512,7 +540,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
   /** Per frame: the fall and the flash. Returns true while either is drawing. */
   const weatherFrame = (dtSec: number, nowMs: number): boolean => {
     let moving = rain?.update(dtSec) ?? false;
-    if (cityFx && quality.settings.cityDetail && cityFx.update(nowMs, !reduced && nightAmount > 0.3)) moving = true;
+    if (cityFx && LEGACY_BACKDROP && quality.settings.cityDetail && cityFx.update(nowMs, !reduced && nightAmount > 0.3)) moving = true;
     const look = curLook;
     if (look && look.lightning !== 'off') {
       const r = stepLightning(lightning, nowMs, look.lightning, weatherSnap?.intensity ?? 0, Math.random());
@@ -619,7 +647,8 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     cityFx?.setLights(sec, nightAmount);
     downtownFx?.setNight(nightAmount);
     skylineFx?.setNight(nightAmount);
-    if (cityFx && quality.settings.cityDetail && active === 'story') cityFx.setClock(sec, weatherSnap?.id ?? 'clear', speedNow, reduced);
+    osmCityFx?.setNight(nightAmount);
+    if (cityFx && LEGACY_BACKDROP && quality.settings.cityDetail && active === 'story') cityFx.setClock(sec, weatherSnap?.id ?? 'clear', speedNow, reduced);
     noteSun();
     hemiBase.copy(hemi.color);
     if ((views?.amount ?? 0) > 0) hemi.color.lerp(WARM, 0.3 * (views?.amount ?? 0));
@@ -1042,6 +1071,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       onLook: (look, state) => {
         skyLook = { horizon: look.horizon, daylight: state.daylight, dir: state.direction };
         skylineFx?.setSky(look.horizon, state.daylight, state.direction);
+        osmCityFx?.setSky(look.horizon, state.daylight, state.direction);
       },
       onLights: (amount) => {
         scene3d.factory.setNight(amount);
@@ -1078,6 +1108,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     for (const n of insideNodes) n.visible = !inside || !full;
     for (const n of loaded?.markers.cutaway ?? []) n.visible = !full;
     for (const n of farNodes) n.visible = !full;
+    if (osmCityFx) osmCityFx.object.visible = !full;
     // the lanterns hang inside the room: out of the overview's draw list (one draw call saved), back from half-way in
     if (lanternNode) lanternNode.visible = amount >= 0.5;
     const hideOutdoors = amount >= 0.5;
@@ -1155,14 +1186,17 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
   });
 
   // the OpenStreetMap downtown file is fetched alongside the scene; a missing file only means no backdrop
-  const downtownDoc: Promise<DowntownDoc | null> = loadDowntownDoc(options.baseUrl ?? `${import.meta.env.BASE_URL}models/`, abort.signal).catch(() => null);
-  const ready = loadScene({ baseUrl: options.baseUrl, signal: abort.signal })
+  const downtownDoc: Promise<DowntownDoc | null> = LEGACY_BACKDROP ? loadDowntownDoc(options.baseUrl ?? `${import.meta.env.BASE_URL}models/`, abort.signal).catch(() => null) : Promise.resolve(null);
+  // v7: the whole export at real scale around the corner; a missing file only means no city
+  const realCityDoc: Promise<CityDoc | null> = loadCityDoc(options.baseUrl ?? `${import.meta.env.BASE_URL}models/`, abort.signal).catch(() => null);
+  const ready = loadScene({ baseUrl: options.baseUrl, signal: abort.signal, omit: LEGACY_BACKDROP ? undefined : V7_REPLACED })
     .then(async (scene3d) => {
       if (disposed) {
         scene3d.dispose();
         return;
       }
       const osmDoc = await downtownDoc;
+      const cityDoc = await realCityDoc;
       if (disposed) {
         scene3d.dispose();
         return;
@@ -1170,12 +1204,27 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       loaded = scene3d;
       scene.add(scene3d.root);
       cityFx = createCity(scene3d.factory.gradientMap, cityData, document.documentElement.lang === 'en' ? 'en' : 'vi');
-      cityFx.setVisible(quality.settings.cityDetail);
+      cityFx.setVisible(LEGACY_BACKDROP && quality.settings.cityDetail);
       cityFx.setPlaneCap(!quality.settings.cityDetail ? 0 : quality.settings.tier === 'high' ? 3 : 2);
       scene.add(cityFx.object);
-      const ce = cityFx.extent();
-      scene3d.bounds.expandByPoint(new Vector3(ce.minX, 0, ce.minZ));
-      scene3d.bounds.expandByPoint(new Vector3(ce.maxX, 0, ce.maxZ));
+      if (LEGACY_BACKDROP) {
+        const ce = cityFx.extent();
+        scene3d.bounds.expandByPoint(new Vector3(ce.minX, 0, ce.minZ));
+        scene3d.bounds.expandByPoint(new Vector3(ce.maxX, 0, ce.maxZ));
+      }
+      if (cityDoc) {
+        const wide = presetBounds('wide', scene3d.spots, scene3d.paths);
+        const shop = { x: wide ? (wide.minX + wide.maxX) / 2 : 0, z: wide ? (wide.minZ + wide.maxZ) / 2 : 0 };
+        const sl = cityDoc.slab;
+        osmCityFx = createOsmCity(cityDoc, { slab: sl, center: shop });
+        osmCityFx.setTier(cityTierOf(quality.settings.tier));
+        osmCityFx.setNight(nightAmount);
+        if (skyLook) osmCityFx.setSky(skyLook.horizon, skyLook.daylight, skyLook.dir);
+        scene.add(osmCityFx.object);
+        // the whole scene uses OpenStreetMap data now: the credit is always shown
+        downtownInView = true;
+        options.onDowntownView?.(true);
+      }
       if (osmDoc) {
         downtownFx = createDowntown(osmDoc, scene3d.factory.gradientMap, downtownPlacement);
         downtownFx.setTier(downtownTierOf(quality.settings.tier));
@@ -1194,8 +1243,11 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
         scene3d.bounds.expandByPoint(new Vector3(de.maxX, 0, de.maxZ));
       }
       const b = scene3d.bounds;
-      rig = createCameraRig(scene3d.spots, scene3d.paths, { minX: b.min.x, maxX: b.max.x, minZ: b.min.z, maxZ: b.max.z }, () => {
+      panBounds = { minX: b.min.x, maxX: b.max.x, minZ: b.min.z, maxZ: b.max.z };
+      rig = createCameraRig(scene3d.spots, scene3d.paths, panBounds, () => {
         options.onCamera?.({ zoom: rig?.zoom ?? 1 });
+        osmCityFx?.setLabels((rig?.zoom ?? 1) < 0.25); // the street names and the shop pin belong to the city view
+        cullCity();
         checkDowntownView();
         requestRender();
       });
@@ -1244,6 +1296,21 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
   // The caller reads the error through onStatus; avoid an unhandled rejection when it only uses `ready` for timing.
   ready.catch(() => undefined);
 
+  /** Phase 1 preset: high above Downtown with the shop inside it. The pan limits grow to the whole export first. */
+  const viewCity = (): boolean => {
+    if (!rig || !osmCityFx || !loaded) return false;
+    const e = osmCityFx.extent();
+    panBounds.minX = Math.min(panBounds.minX, e.minX);
+    panBounds.maxX = Math.max(panBounds.maxX, e.maxX);
+    panBounds.minZ = Math.min(panBounds.minZ, e.minZ);
+    panBounds.maxZ = Math.max(panBounds.maxZ, e.maxZ);
+    const w = presetBounds('wide', loaded.spots, loaded.paths);
+    const x = (w ? (w.minX + w.maxX) / 2 : 0) + CITY_VIEW.dx;
+    const z = (w ? (w.minZ + w.maxZ) / 2 : 0) + CITY_VIEW.dz;
+    rig.cutTo(x, z, CITY_VIEW.halfH);
+    requestRender();
+    return true;
+  };
   const setPreset = (name: PresetName) => (views?.mode === 'interior' ? (views.reset(), true) : rig ? rig.setPreset(name) : false);
 
   /** Rebuilds what the director and the actors show after the active session changed. */
@@ -1403,7 +1470,8 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       requestRender();
     },
     focusDowntown() {
-      if (!rig || !downtownFx) return false;
+      if (!downtownFx) return viewCity();
+      if (!rig) return false;
       const e = downtownFx.box();
       const aspect = Math.max(0.5, container.clientWidth / Math.max(1, container.clientHeight));
       const fit = fitBounds({ minX: e.min.x, maxX: e.max.x, minZ: e.min.z, maxZ: e.max.z, height: e.max.y }, aspect);
@@ -1538,6 +1606,8 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
         fx,
         post,
         intro: () => introState,
+        cityView: viewCity,
+        osmCity: () => (osmCityFx ? { tier: osmCityFx.tier, ...osmCityFx.stats() } : null),
         skyline: () => (skylineFx ? { enabled: skylineFx.enabled, shown: skylineFx.shown, inView: skylineInFrustum(), ...skylineFx.stats() } : null),
         snapToWalkable: (x: number, z: number) => actors?.snapToWalkable(x, z) ?? null,
         followState: () =>
@@ -1591,6 +1661,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointerup', onPointerUp);
       cityFx?.dispose();
+      osmCityFx?.dispose();
       downtownFx?.dispose();
       skylineFx?.dispose();
       rain?.dispose();

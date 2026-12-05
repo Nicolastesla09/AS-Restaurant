@@ -14,6 +14,8 @@ export const ZOOM_MAX = 4;
 export const CAMERA_DISTANCE = 400;
 /** Scripted shots (the closing beat) may go closer than the player can: half of the view height in metres is what they ask for. */
 export const SCRIPTED_ZOOM_MAX = 16;
+/** Scripted shots may also go much wider than the player can (the v7 city view shows about 600 m of Downtown). */
+export const SCRIPTED_ZOOM_MIN = 0.06;
 
 export type PresetName = 'center' | 'kitchen' | 'lane' | 'wide';
 
@@ -239,7 +241,7 @@ export function createCameraRig(spots: SpotsFile, paths: PathsFile, sceneBounds:
   // `t` starts at -holdMs: the camera stays where it is while t < 0, then eases
   let ease: { from: { zoom: number; x: number; z: number }; to: { zoom: number; x: number; z: number }; t: number; dur: number } | null = null;
   let glide: { x: number; z: number; zoom: number; rate: number } | null = null;
-  const scriptedZoom = (halfHeightM: number) => Math.min(SCRIPTED_ZOOM_MAX, Math.max(ZOOM_MIN, baseHalfH / Math.max(0.5, halfHeightM)));
+  const scriptedZoom = (halfHeightM: number) => Math.min(SCRIPTED_ZOOM_MAX, Math.max(SCRIPTED_ZOOM_MIN, baseHalfH / Math.max(0.5, halfHeightM)));
   const cancelEase = () => {
     ease = null;
     glide = null;
