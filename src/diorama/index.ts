@@ -27,7 +27,7 @@ import { resolveGroundTap, type GroundTap, type SpotPoint } from './walkZones.ts
 import { labelCandidates, type NameMode } from './labels.ts';
 import { DEFAULT_SIM_INPUTS } from '../sim/scenario.ts';
 import type { SimContent } from '../sim/engine.ts';
-import type { SimCommand, SimEvent, SimInputs, SimReport, SimSnapshot } from '../sim/types.ts';
+import type { RoleId, SimCommand, SimEvent, SimInputs, SimReport, SimSnapshot } from '../sim/types.ts';
 import { createActors, type ActorStats, type ActorSystem } from './actors/index.ts';
 import { createBridge, type SimBridge } from './bridge.ts';
 import type { CommandLogEntry } from '../sim/replay.ts';
@@ -35,6 +35,7 @@ import { createClosingDirector, type ClosingDirector } from './closingDirector.t
 import type { BeatPhase } from './closingBeat.ts';
 import { createDirector, type ComplimentInfo, type Director, type SessionKind } from './director.ts';
 import type { BubbleSpec } from './feedback/bubbles.ts';
+import { createTargetRing, type TargetRing } from './feedback/targetRing.ts';
 import { createFeedbackLayer, type FeedbackLayer, type ScreenPoint, type TapHint, type WorldPoint } from './feedback/layer.ts';
 import { createPost, type Post } from './post.ts';
 import { ceilingFor, createQuality, isPhoneLike, PHONE_FPS_CAP, deviceHints, loadAutoTier, pixelRatioFor, saveAutoTier, startTierFor, TIER_ORDER, type QualityController, type QualitySettings, type QualityTier } from './quality.ts';
@@ -179,6 +180,12 @@ export interface MiniPhoenix {
   endFollow(): void;
   /** Table markers (SPOT_table_N, from spots.json) as ids T1..Tn with their area and plan position in metres; null before the scene loaded. */
   tablePlan(): Array<{ id: string; area: 'indoor' | 'patio'; x: number; z: number }> | null;
+  /** Story target (v6 6.6): a ring at the marker, or an edge arrow when it is off screen; null clears it. Returns false for an unknown marker. */
+  setTarget(marker: string | null): boolean;
+  /** What the target shows now. */
+  readonly targetShown: 'ring' | 'arrow' | 'none';
+  /** The walk target of a named place for the played role (exact marker point), or why not. */
+  placeTarget(role: RoleId, marker: string): GroundTap;
   /** Id of the followed character, or null. */
   readonly following: string | null;
   /** Quality override from the settings screen; 'auto' goes back to the frame-time measurement. */
@@ -411,6 +418,21 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     return { x: (tmpV.x * 0.5 + 0.5) * w, y: (-tmpV.y * 0.5 + 0.5) * h };
   };
 
+  // ---- story target ring + edge arrow (one DOM pair, projected every drawn frame)
+  let targetRing: TargetRing | null = null;
+  let targetPoint: WorldPoint | null = null;
+  const placeTargetRing = () => {
+    if (!targetRing) return;
+    const cam = activeCam();
+    if (!targetPoint || !cam) return targetRing.place(null, null);
+    tmpV.set(targetPoint.x, targetPoint.y, targetPoint.z).project(cam);
+    const w = container.clientWidth;
+    const h = container.clientHeight;
+    const behind = tmpV.z > 1;
+    if (!Number.isFinite(tmpV.x) || !Number.isFinite(tmpV.y)) return targetRing.place(null, null);
+    targetRing.place((tmpV.x * 0.5 + 0.5) * w, (-tmpV.y * 0.5 + 0.5) * h, behind);
+  };
+
   // ---- sky and game clock
   const baseDate = options.date ?? phoenixToday(Date.now());
   let skyOverride: number | null = null;
@@ -625,6 +647,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
         renderFrame(dt, now);
         if (profile.on) t = lap('render', t);
         feedback?.update(now);
+        if (targetPoint) placeTargetRing();
         if (profile.on) {
           lap('labels', t);
           profile.frames++;
@@ -1181,6 +1204,31 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       }
       return out.sort((a, b) => a.n - b.n).map(({ id, area, x, z }) => ({ id, area, x, z }));
     },
+    setTarget(marker) {
+      if (marker === null) {
+        targetPoint = null;
+        targetRing?.place(null, null);
+        return true;
+      }
+      const sp = loaded?.spots.spots[marker];
+      if (!sp) return false;
+      targetRing ??= createTargetRing(container, () => reduced);
+      targetPoint = { x: sp.pos[0], y: sp.pos[1] + 0.05, z: sp.pos[2] };
+      placeTargetRing();
+      needsDraw = true;
+      return true;
+    },
+    get targetShown() {
+      return targetRing?.shown ?? 'none';
+    },
+    placeTarget(role, marker) {
+      const sp = loaded?.spots.spots[marker];
+      if (!sp) return { ok: false, reason: 'not_walkable' };
+      const spotsList: SpotPoint[] = [];
+      for (const [name, m] of Object.entries(loaded?.spots.spots ?? {})) spotsList.push({ name, x: m.pos[0], z: m.pos[2] });
+      const areaOf = (n: number) => (lastSnapshot?.tables.find((t) => t.id.replace(/\D/g, '') === String(n))?.area === 'patio' ? ('patio' as const) : ('indoor' as const));
+      return resolveGroundTap(role, sp.pos[0], sp.pos[2], spotsList, areaOf);
+    },
     get following() {
       return followId;
     },
@@ -1248,6 +1296,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       picker?.dispose();
       collider?.dispose();
       fx?.dispose();
+      targetRing?.dispose();
       feedback?.dispose();
       sky?.dispose();
       storyBridge?.dispose();
