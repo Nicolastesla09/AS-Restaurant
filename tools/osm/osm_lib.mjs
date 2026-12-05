@@ -151,7 +151,6 @@ export function parseHeight(v) {
 }
 
 export const LEVEL_HEIGHT_M = 3.5;
-const SKIP_BUILDING = new Set(['no', 'roof', 'carport', 'shed', 'hut', 'kiosk', 'canopy', 'ruins', 'construction', 'static_caravan', 'container', 'cabin']);
 
 /**
  * Height of a building in metres: `height`, else `building:levels` x 3.5 m, else a deterministic default by footprint area (m2)

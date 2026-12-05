@@ -7,7 +7,7 @@ import { test } from 'node:test';
 // @ts-expect-error plain ESM script without type declarations
 import { extractCity, roadWidth, subtractRects } from '../../tools/osm/extract_city.mjs';
 // @ts-expect-error plain ESM script without type declarations
-import { parseOsm } from '../../tools/osm/extract.mjs';
+import { parseOsm } from '../../tools/osm/osm_lib.mjs';
 import { buildCity, buildOuterGround, concatMeshes, decode, HEIGHT_SCALE, type CityDoc } from '../../src/diorama/city/osmCityGeo.ts';
 
 const doc = JSON.parse(readFileSync('public/models/osm_city.json', 'utf8')) as CityDoc;

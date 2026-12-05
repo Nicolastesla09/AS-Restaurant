@@ -6,7 +6,7 @@ import { city, CITY_WALKERS, FORBIDDEN, hoursText, parseCity, statusText, storeO
 const clone = () => JSON.parse(JSON.stringify(cityJson));
 const at = (h: number, m = 0) => h * 3600 + m * 60;
 
-test('the four stores parse with fictional names, hours and boxes', () => {
+test('the four stores parse with fictional names and hours', () => {
   assert.deepEqual(city.stores.map((s) => s.id).sort(), ['cinema', 'jewelry', 'phones', 'pub']);
   const phones = city.stores.find((s) => s.id === 'phones')!;
   assert.equal(phones.name.vi, 'Hộp Sáng');
@@ -17,8 +17,11 @@ test('the four stores parse with fictional names, hours and boxes', () => {
 
 test('errors name the path', () => {
   const bad = clone();
-  bad.stores[1].box.w = 'wide';
-  assert.throws(() => parseCity(bad), /stores\[1\]\.box\.w/);
+  bad.stores[1].name = 5;
+  assert.throws(() => parseCity(bad), /stores\[1\]\.name/);
+  const ap = clone();
+  ap.airport.bearingDeg = 'east';
+  assert.throws(() => parseCity(ap), /airport\.bearingDeg/);
   const t = clone();
   t.stores[0].open = '9am';
   assert.throws(() => parseCity(t), /stores\[0\]\.open/);
@@ -61,15 +64,29 @@ test('walker weights: only open stores, sum to 1, rain favours the cinema and th
   assert.deepEqual(CITY_WALKERS, { saver: 0, low: 0, medium: 2, high: 4 });
 });
 
-test('the stores sit on the sidewalk side, do not overlap and stay inside the ground', () => {
-  for (const s of city.stores) {
-    const { x, z, w, d } = s.box;
-    assert.ok(z + d <= city.ground.roadZ0 - 3, `${s.id} front`);
-    const g = city.ground[s.block];
-    assert.ok(x >= g.x0 && x + w <= g.x1, `${s.id} inside ground`);
+test('the airport is placed by its real bearing (ESE) and distance, not by a box', () => {
+  assert.ok(city.airport.bearingDeg > 90 && city.airport.bearingDeg < 135, 'east-south-east');
+  assert.ok(city.airport.distanceM > 1500 && city.airport.distanceM < 3500);
+  assert.ok(city.airport.scale >= 1);
+  assert.ok(!('ground' in city) && city.stores.every((s) => !('box' in s)));
+});
+
+import { readFileSync } from 'node:fs';
+import { pickStoreSites } from '../../src/diorama/city/storeSites.ts';
+import type { CityDoc } from '../../src/diorama/city/osmCityGeo.ts';
+
+test('pickStoreSites: four real south-facing walls, two east and two west, apart, near, deterministic', () => {
+  const doc = JSON.parse(readFileSync('public/models/osm_city.json', 'utf8')) as CityDoc;
+  const shop = { x: -44, z: 40 };
+  const sites = pickStoreSites(doc, shop, 1);
+  assert.equal(sites.length, 4);
+  assert.deepEqual(pickStoreSites(doc, shop, 1), sites);
+  assert.equal(sites.filter((s) => s.x > shop.x).length, 2);
+  for (let i = 0; i < sites.length; i++) {
+    const d = Math.hypot(sites[i].x - shop.x, sites[i].z - shop.z);
+    assert.ok(d >= 60 && d <= 450, `site ${i} at ${d} m`);
+    for (let j = i + 1; j < sites.length; j++) assert.ok(Math.hypot(sites[i].x - sites[j].x, sites[i].z - sites[j].z) >= 70, 'apart');
   }
-  const east = city.stores.filter((s) => s.block === 'east').sort((a, b) => a.box.x - b.box.x);
-  for (let i = 1; i < east.length; i++) assert.ok(east[i].box.x >= east[i - 1].box.x + east[i - 1].box.w, 'no overlap');
 });
 
 import { departures, statusOf, STATUS_TEXT, weatherDelayMin } from '../../src/story/city.ts';

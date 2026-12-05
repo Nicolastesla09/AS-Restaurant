@@ -10,6 +10,7 @@
 //   * Street names: one flat quad mesh, shown only at the city view.
 // Data (c) OpenStreetMap contributors, ODbL 1.0.
 import {
+  AdditiveBlending,
   Box3,
   BufferAttribute,
   BufferGeometry,
@@ -41,13 +42,17 @@ import { buildCity, buildOuterGround, concatMeshes, HEIGHT_SCALE, type CityDoc, 
 export type { CityDoc };
 export const CITY_ATTRIBUTION = '© OpenStreetMap contributors';
 export type CityTier = 'high' | 'medium' | 'low' | 'saver';
+/** Street lamp: radius of the pool of light on the road, of the lamp head, and the height of the head (metres). */
+const LAMP_POOL = 11;
+const LAMP_HEAD = 1.7;
+const LAMP_HEIGHT = 6.5;
 
-/** Per-tier knobs: how many trees, tile merge factor, windows, the reach of the saver. */
-export const CITY_TIERS: Record<CityTier, { trees: number; merge: number; windows: boolean; reach: number }> = {
-  high: { trees: 4000, merge: 1, windows: true, reach: Infinity },
-  medium: { trees: 1600, merge: 1, windows: true, reach: Infinity },
-  low: { trees: 450, merge: 2, windows: true, reach: Infinity },
-  saver: { trees: 0, merge: 1, windows: false, reach: 330 },
+/** Per-tier knobs: how many trees and street lamps, tile merge factor, windows, the reach of the saver. */
+export const CITY_TIERS: Record<CityTier, { trees: number; lamps: number; merge: number; windows: boolean; reach: number }> = {
+  high: { trees: 4000, lamps: 1800, merge: 1, windows: true, reach: Infinity },
+  medium: { trees: 1600, lamps: 1000, merge: 1, windows: true, reach: Infinity },
+  low: { trees: 450, lamps: 360, merge: 2, windows: true, reach: Infinity },
+  saver: { trees: 0, lamps: 90, merge: 1, windows: false, reach: 330 },
 };
 
 const VERT = /* glsl */ `
@@ -82,6 +87,7 @@ uniform float uDay;
 uniform float uNight;
 uniform vec3 uSunDir;
 uniform float uWindows;
+uniform float uSnow;
 varying vec3 vColor;
 varying vec3 vNormal;
 varying vec2 vUv;
@@ -108,11 +114,18 @@ void main() {
     float gx = smoothstep(0.16, 0.16 + aa.x, f.x) * (1.0 - smoothstep(0.84 - aa.x, 0.84, f.x));
     float gy = smoothstep(0.2, 0.2 + aa.y, f.y) * (1.0 - smoothstep(0.8 - aa.y, 0.8, f.y));
     glass = gx * gy * wall * uWindows;
-    lit = step(0.6, hash(id)) * glass;
+    // night: about 6 windows in 10 are lit, in runs (a lit office floor, a lit flat) rather than at random, warm and varied
+    float run = hash(floor(id / vec2(5.0, 1.0)) + 3.0);
+    lit = step(0.38, mix(hash(id), run, 0.45)) * glass;
   #endif
   // the block ground gets a faint patchwork so the empty lots do not read as one flat colour
   float lotTint = hash(floor(vWorld.xz / 22.0));
   base *= mix(1.0, 0.94 + 0.1 * lotTint, up * step(vWorld.y, 0.06));
+  // snow: roofs and the ground (not the roads' traffic lanes, which the plough keeps dark) go white as it settles
+  float lumB = dot(vColor, vec3(0.3, 0.5, 0.2));
+  float roadK = 1.0 - 0.5 * (1.0 - smoothstep(0.1, 0.2, lumB)); // asphalt keeps half its colour: the lanes are ploughed
+  float cover = uSnow * up * roadK;
+  base = mix(base, vec3(0.93, 0.96, 1.0), cover * 0.9);
   // day: three toon steps of the sun, the glass a little darker than the wall
   float lam = clamp(dot(n, normalize(uSunDir)), 0.0, 1.0);
   float step3 = lam < 0.25 ? 0.0 : (lam < 0.6 ? 0.5 : 1.0);
@@ -123,8 +136,15 @@ void main() {
   col = mix(col, col * vec3(0.62, 0.72, 0.82), glass * 0.6);
   // night: everything sinks toward the sky, the lit windows glow
   float lum = dot(col, vec3(0.3, 0.5, 0.2));
-  col = mix(col, vec3(lum) * vec3(0.46, 0.45, 0.7), uNight * 0.9);
-  col = mix(col, vec3(1.0, 0.72, 0.36) * (0.85 + 0.5 * hash(id + 7.0)), lit * uNight);
+  float groundK = up * step(vWorld.y, 0.06);
+  col = mix(col, vec3(lum * mix(1.05, 1.04, groundK)) * vec3(0.4, 0.44, 0.7), uNight * 0.88); // night: deep blue, ground darker than roofs so the lamps and windows stand out
+  // the lit windows: amber to pale yellow, a few cool screens, each a little brighter or dimmer; strong enough to read on a phone
+  float tone = hash(id + 7.0);
+  vec3 warm = mix(vec3(1.0, 0.62, 0.26), vec3(1.0, 0.86, 0.55), tone);
+  warm = mix(warm, vec3(0.62, 0.78, 1.0), step(0.93, hash(id + 19.0)));
+  vec3 lamp = warm * (1.0 + 0.7 * hash(id + 11.0));
+  col = mix(col, lamp, lit * uNight);
+  col += lamp * 0.22 * lit * uNight;
   // distance haze from the shop: the windows keep a little of their glow through it
   float d = length(vWorld.xz - uCenter);
   float hz = smoothstep(uHazeNear, uHazeFar, d) * uHazeMax * (1.0 - lit * uNight * 0.6);
@@ -252,6 +272,8 @@ export interface OsmCityFx {
   setSky(horizon: string, daylight: number, sunDir: readonly [number, number, number]): void;
   /** Names of real places over the buildings (city hall, symphony hall, ...): the ones that fit this view; none up close. */
   setView(view: PlaceView): void;
+  /** Snow cover 0..1: the roofs and the ground turn white. */
+  setSnow(cover: number): void;
   /** Place names showing now. */
   placeNames(): string[];
   /** Street names (Washington St, Central Ave, ...): only at the city view. */
@@ -285,6 +307,7 @@ export function createOsmCity(doc: CityDoc, opt: OsmCityOptions): OsmCityFx {
     uNight: { value: 0 },
     uSunDir: { value: new Vector3(-0.55, 0.75, 0.35) },
     uWindows: { value: 1 },
+    uSnow: { value: 0 },
   };
   const mat = new ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms });
   const treeMat = new ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms, defines: { NO_WINDOWS: '' } });
@@ -351,6 +374,56 @@ export function createOsmCity(doc: CityDoc, opt: OsmCityOptions): OsmCityFx {
   // the whole city is one bounding sphere: the instanced mesh is drawn whenever any of it is on screen
   trees.computeBoundingSphere();
   group.add(trees);
+
+  // ---- street lamps: one mesh of two flat quads per lamp (a pool of light on the road and the lamp head), added to the picture at night
+  const lampCount = geo.stats.lamps;
+  const lampPos = new Float32Array(lampCount * 8 * 3);
+  const lampUv = new Float32Array(lampCount * 8 * 2);
+  const lampKind = new Float32Array(lampCount * 8);
+  const lampIdx = new Uint32Array(lampCount * 12);
+  for (let i = 0; i < lampCount; i++) {
+    const x = geo.lamps[i * 2];
+    const z = geo.lamps[i * 2 + 1];
+    for (let q = 0; q < 2; q++) {
+      const r = q === 0 ? LAMP_POOL : LAMP_HEAD;
+      const y = q === 0 ? 0.1 : LAMP_HEIGHT;
+      const o = i * 8 + q * 4;
+      lampPos.set([x - r, y, z - r, x + r, y, z - r, x + r, y, z + r, x - r, y, z + r], o * 3);
+      lampUv.set([0, 0, 1, 0, 1, 1, 0, 1], o * 2);
+      lampKind.fill(q, o, o + 4);
+      lampIdx.set([o, o + 2, o + 1, o, o + 3, o + 2], i * 12 + q * 6);
+    }
+  }
+  const lampGeo = new BufferGeometry();
+  lampGeo.setAttribute('position', new BufferAttribute(lampPos, 3));
+  lampGeo.setAttribute('uv', new BufferAttribute(lampUv, 2));
+  lampGeo.setAttribute('aKind', new BufferAttribute(lampKind, 1));
+  lampGeo.setIndex(new BufferAttribute(lampIdx, 1));
+  lampGeo.setDrawRange(0, 0);
+  const lampMat = new ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: AdditiveBlending,
+    uniforms: { uNight: uniforms.uNight },
+    vertexShader: 'attribute float aKind; varying vec2 vUv; varying float vKind; void main() { vUv = uv; vKind = aKind; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `
+      uniform float uNight; varying vec2 vUv; varying float vKind;
+      void main() {
+        float d = length(vUv - 0.5) * 2.0;
+        float pool = pow(max(0.0, 1.0 - d), 1.4) * 0.95;
+        float head = smoothstep(1.0, 0.15, d);
+        vec3 warm = vec3(1.0, 0.74, 0.38);
+        vec3 col = vKind < 0.5 ? warm * pool : mix(warm, vec3(1.0, 0.95, 0.8), 0.6) * head * 1.5;
+        float a = (vKind < 0.5 ? pool : head) * uNight;
+        gl_FragColor = vec4(col * uNight, a);
+      }`,
+  });
+  const lamps = new Mesh(lampGeo, lampMat);
+  lamps.name = 'osm_street_lamps';
+  lamps.frustumCulled = false;
+  lamps.renderOrder = 1;
+  lamps.visible = false;
+  group.add(lamps);
 
   // ---- street names: one mesh, one atlas, flat on the roads
   const texts = geo.labels.map((l) => l.text);
@@ -490,6 +563,8 @@ export function createOsmCity(doc: CityDoc, opt: OsmCityOptions): OsmCityFx {
     trees.count = Math.min(geo.stats.trees, cfg.trees);
     if (cfg.trees === 0) trees.visible = false;
     uniforms.uWindows.value = cfg.windows ? 1 : 0;
+    lampGeo.setDrawRange(0, Math.min(lampCount, cfg.lamps) * 12);
+    lamps.visible = uniforms.uNight.value > 0.04 && cfg.lamps > 0;
     if (labelMesh) labelMesh.visible = labelsOn && tier !== 'saver';
     marker.visible = labelsOn;
     if (lastPlaceView) placeLabels?.update(lastPlaceView, tier as PlaceTier);
@@ -507,6 +582,9 @@ export function createOsmCity(doc: CityDoc, opt: OsmCityOptions): OsmCityFx {
       tier = t;
       apply();
     },
+    setSnow(cover) {
+      uniforms.uSnow.value = Math.max(0, Math.min(1, cover));
+    },
     setView(view) {
       lastPlaceView = view;
       placeLabels?.update(view, tier);
@@ -514,6 +592,7 @@ export function createOsmCity(doc: CityDoc, opt: OsmCityOptions): OsmCityFx {
     placeNames: () => placeLabels?.shown() ?? [],
     setNight(amount) {
       uniforms.uNight.value = Math.max(0, Math.min(1, amount));
+      lamps.visible = uniforms.uNight.value > 0.04 && CITY_TIERS[tier].lamps > 0;
     },
     setSky(horizon, daylight, sunDir) {
       uniforms.uHaze.value.set(horizon);

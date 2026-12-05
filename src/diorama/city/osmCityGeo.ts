@@ -63,8 +63,10 @@ export interface CityGeo {
   tiles: TileData[];
   /** x, z, scale triples: street trees, nearest to the corner first. */
   trees: number[];
+  /** x, z pairs: street lamps along the roads, nearest to the corner first (lit at night). */
+  lamps: number[];
   labels: CityLabel[];
-  stats: { buildings: number; roadSegments: number; trees: number; triangles: number; tiles: number };
+  stats: { buildings: number; roadSegments: number; trees: number; triangles: number; tiles: number; lamps: number };
 }
 
 export interface CityOptions {
@@ -78,6 +80,9 @@ export interface CityOptions {
   heightScale: number;
 }
 
+/** Street lamps: spacing along a road and the least distance between two (metres). */
+export const LAMP_EVERY = 36;
+export const LAMP_MIN = 16;
 export const HEIGHT_SCALE = 0.6;
 /** One floor of the real city is 3.5 m; drawn at the height scale. */
 export const FLOOR_M = 3.5 * HEIGHT_SCALE;
@@ -397,6 +402,46 @@ export function buildCity(doc: CityDoc, opt: CityOptions): CityGeo {
   const treesFlat: number[] = [];
   for (const t of trees) treesFlat.push(t.x, t.z, t.s);
 
+  // ---- street lamps: along the drivable roads, every LAMP_EVERY m, alternating sides just outside the roadway, none inside the hand-built slab
+  // (the corner has its own) and none within LAMP_MIN of another (junctions would double them); nearest to the corner first
+  const lampPts: Array<{ x: number; z: number; d: number }> = [];
+  const lampCell = new Map<string, Array<[number, number]>>();
+  const lampOk = (x: number, z: number): boolean => {
+    for (let gx = -1; gx <= 1; gx++) for (let gz = -1; gz <= 1; gz++) for (const [ax, az] of lampCell.get(`${Math.floor(x / LAMP_MIN) + gx},${Math.floor(z / LAMP_MIN) + gz}`) ?? []) if (Math.hypot(ax - x, az - z) < LAMP_MIN) return false;
+    return true;
+  };
+  let side = 1;
+  for (const r of doc.roads) {
+    if (r.c === 'v' || r.c === 'r') continue;
+    const pts = decode(r.p, U);
+    let carry = LAMP_EVERY / 2;
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const [ax, az] = pts[i];
+      const [bx, bz] = pts[i + 1];
+      const len = Math.hypot(bx - ax, bz - az);
+      if (len < 1e-3) continue;
+      const nx = -(bz - az) / len;
+      const nz = (bx - ax) / len;
+      for (let s0 = carry; s0 < len; s0 += LAMP_EVERY) {
+        const x = ax + ((bx - ax) * s0) / len + nx * side * (r.w / 2 + 1.5);
+        const z = az + ((bz - az) * s0) / len + nz * side * (r.w / 2 + 1.5);
+        side = -side;
+        if (x > opt.slab.x0 - 4 && x < opt.slab.x1 + 4 && z > opt.slab.z0 - 4 && z < opt.slab.z1 + 4) continue;
+        if (x < b.minX || x > b.maxX || z < b.minZ || z > b.maxZ || !lampOk(x, z)) continue;
+        const key = `${Math.floor(x / LAMP_MIN)},${Math.floor(z / LAMP_MIN)}`;
+        const cell = lampCell.get(key);
+        if (cell) cell.push([x, z]);
+        else lampCell.set(key, [[x, z]]);
+        lampPts.push({ x, z, d: Math.hypot(x - opt.anchor.x, z - opt.anchor.z) });
+      }
+      carry = (carry - len) % LAMP_EVERY;
+      if (carry <= 0) carry += LAMP_EVERY;
+    }
+  }
+  lampPts.sort((p, q) => p.d - q.d || p.x - q.x || p.z - q.z);
+  const lamps: number[] = [];
+  for (const l of lampPts) lamps.push(Math.round(l.x * 10) / 10, Math.round(l.z * 10) / 10);
+
   // ---- street labels
   const labels: CityLabel[] = doc.labels.map((l) => {
     let a = l.a;
@@ -410,7 +455,7 @@ export function buildCity(doc: CityDoc, opt: CityOptions): CityGeo {
     triangles += t.mesh.idx.length / 3;
     return { ix: t.ix, iz: t.iz, cx: ox + (t.ix + 0.5) * T, cz: oz + (t.iz + 0.5) * T, mesh: t.mesh, buildings: t.buildings, maxY: t.maxY };
   });
-  return { tileSize: T, tiles: out, trees: treesFlat, labels, stats: { buildings, roadSegments, trees: trees.length, triangles, tiles: out.length } };
+  return { tileSize: T, tiles: out, trees: treesFlat, lamps, labels, stats: { buildings, roadSegments, trees: trees.length, triangles, tiles: out.length, lamps: lamps.length / 2 } };
 }
 
 /** The ground beyond the data: four slabs around the bounds out to `reach` metres, as one soup (desert colour, hazed by the shader). */

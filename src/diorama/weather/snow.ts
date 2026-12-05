@@ -1,9 +1,11 @@
 // Snow (v7): one Points mesh animated on the GPU (flakes drift down with a slow sway) and one translucent white sheet for the
 // ground cover. Made once at load and switched with drawRange and uniforms, like the rain, so nothing is added or recompiled.
-import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial, Object3D, Points, Shape, ShapeGeometry, ShaderMaterial } from 'three';
+import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial, Object3D, PlaneGeometry, Points, Shape, ShapeGeometry, ShaderMaterial } from 'three';
 import { RAIN_AREA, ROOF, rainSeeds } from './rain.ts';
 
 export const MAX_SNOW = 1500;
+/** The patio floor (metres, world x and z) and the height of its top. */
+const PATIO = { x0: -24, x1: 6, z0: 1.5, z1: 16.5, y: 0.2 };
 
 export interface SnowFx {
   readonly object: Object3D;
@@ -61,9 +63,17 @@ export function createSnow(): SnowFx {
   sheet.visible = false;
   sheet.renderOrder = 2;
 
+  // the patio floor stands above the lot: its own sheet (the tables and the shade sail keep their colours, the floor goes white)
+  const patioGeo = new PlaneGeometry(PATIO.x1 - PATIO.x0, PATIO.z1 - PATIO.z0).rotateX(-Math.PI / 2);
+  const patioMat = new MeshBasicMaterial({ color: '#F4F8FF', transparent: true, opacity: 0, depthWrite: false });
+  const patio = new Mesh(patioGeo, patioMat);
+  patio.position.set((PATIO.x0 + PATIO.x1) / 2, PATIO.y, (PATIO.z0 + PATIO.z1) / 2);
+  patio.visible = false;
+  patio.renderOrder = 3;
+
   const root = new Object3D();
   root.name = 'weather_snow';
-  root.add(sheet, points);
+  root.add(sheet, patio, points);
   let time = 0;
   let count = 0;
   return {
@@ -74,6 +84,8 @@ export function createSnow(): SnowFx {
       points.visible = count > 0;
       sheetMat.opacity = cover * 0.78;
       sheet.visible = cover > 0.01;
+      patioMat.opacity = cover * 0.6;
+      patio.visible = cover > 0.01;
     },
     update(dt) {
       if (count === 0) return false;
@@ -86,6 +98,8 @@ export function createSnow(): SnowFx {
       mat.dispose();
       sheetGeo.dispose();
       sheetMat.dispose();
+      patioGeo.dispose();
+      patioMat.dispose();
     },
   };
 }

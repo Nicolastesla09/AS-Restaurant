@@ -51,6 +51,7 @@ import { createShopFx, hitTest, type HotspotId, type ShopFx } from './shopFx.ts'
 import { createVisualRng } from './visualRng.ts';
 import { blendSlabGround } from './seam.ts';
 import { createRain, type RainFx } from './weather/rain.ts';
+import { createSnow, type SnowFx } from './weather/snow.ts';
 import { airportPlace, createCity, type CityFx } from './city/build.ts';
 import { HEIGHT_SCALE } from './city/osmCityGeo.ts';
 import { pickStoreSites } from './city/storeSites.ts';
@@ -84,6 +85,8 @@ const TAP_SLOP_PX = 8;
 /** Seconds of real time the golden-hour camera ease takes. */
 const GOLDEN_EASE_MS = 7000;
 /** The opening establishing shot (v7): the camera starts high over Downtown with the shop inside it, holds, then eases down to the default view. */
+/** Seconds of real time the snow takes to cover the ground and roofs (and to melt). */
+const SNOW_EASE_S = 45;
 const INTRO_HOLD_MS = 1300;
 const INTRO_EASE_MS = 3600;
 /** Once per page load, whatever the scene is remounted into. */
@@ -260,6 +263,8 @@ export interface MiniPhoenix {
     intro(): 'off' | 'easing' | 'done' | 'cancelled';
     /** v7 phase 1: the high view over Downtown with the shop inside it (false without the city data). */
     cityView(): boolean;
+    /** Tests and screenshots: the snow cover reaches its target at once (the real ease takes about 45 s); returns the cover. */
+    snowSettle(): number;
     /** v7: what the real-scale city draws now (tier, tiles shown, trees shown), null without the data. */
     osmCity(): { tier: CityTier; tiles: number; shownTiles: number; buildings: number; trees: number; shownTrees: number; triangles: number; streetNames: string[]; placeNames: string[] } | null;
   };
@@ -428,6 +433,10 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
   veil.style.cssText = 'position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity 600ms linear,background-color 600ms linear';
   container.appendChild(veil);
   let rain: RainFx | null = null;
+  let snow: SnowFx | null = null;
+  // snow cover on the ground and roofs: eases toward the weather's target (0..1), over about SNOW_EASE_S seconds; at once under reduced motion
+  let snowNow = 0;
+  let snowTarget = 0;
   let cityFx: CityFx | null = null;
   // v7: the real Downtown around the corner, same frame and scale (src/diorama/city/osmCity.ts)
   let osmCityFx: OsmCityFx | null = null;
@@ -478,6 +487,10 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     curLook = look;
     sky?.setTint(look.sky);
     rain?.set(look.rainCount, look.rainSlant, look.wet);
+    snowTarget = look.snowCover;
+    if (reduced) snowNow = snowTarget;
+    snow?.set(look.snowCount, snowNow);
+    osmCityFx?.setSnow(snowNow);
     veil.style.backgroundColor = look.veil.color;
     veil.style.opacity = String(look.veil.opacity);
     noteSun();
@@ -488,6 +501,13 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
   /** Per frame: the fall and the flash. Returns true while either is drawing. */
   const weatherFrame = (dtSec: number, nowMs: number): boolean => {
     let moving = rain?.update(dtSec) ?? false;
+    if (snow?.update(dtSec)) moving = true;
+    if (snowNow !== snowTarget) {
+      snowNow = reduced ? snowTarget : Math.abs(snowTarget - snowNow) < 0.004 ? snowTarget : snowNow + (snowTarget - snowNow) * Math.min(1, dtSec / SNOW_EASE_S);
+      snow?.set(curLook?.snowCount ?? 0, snowNow);
+      osmCityFx?.setSnow(snowNow);
+      moving = true;
+    }
     if (cityFx && quality.settings.cityDetail && cityFx.update(nowMs, !reduced && nightAmount > 0.3)) moving = true;
     const look = curLook;
     if (look && look.lightning !== 'off') {
@@ -946,6 +966,8 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     if (!rain) {
       rain = createRain();
       scene.add(rain.object);
+      snow = createSnow();
+      scene.add(snow.object);
       applyWeather();
     }
     feedback = createFeedbackLayer({
@@ -1521,6 +1543,14 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
         post,
         intro: () => introState,
         cityView: viewCity,
+        /** Tests and screenshots: the snow cover reaches its target at once (the real ease takes about 45 s); returns the cover. */
+        snowSettle: () => {
+          snowNow = snowTarget;
+          snow?.set(curLook?.snowCount ?? 0, snowNow);
+          osmCityFx?.setSnow(snowNow);
+          requestRender();
+          return snowNow;
+        },
         osmCity: () => (osmCityFx ? { tier: osmCityFx.tier, ...osmCityFx.stats(), placeNames: osmCityFx.placeNames() } : null),
         snapToWalkable: (x: number, z: number) => actors?.snapToWalkable(x, z) ?? null,
         followState: () =>
@@ -1576,6 +1606,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       cityFx?.dispose();
       osmCityFx?.dispose();
       rain?.dispose();
+      snow?.dispose();
       veil.remove();
       flashEl.remove();
       loaded?.dispose();
