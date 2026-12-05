@@ -1073,6 +1073,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
         applyInterior(mode, amount);
         if (mode !== lastViewMode) {
           lastViewMode = mode;
+          checkDowntownView(); // the credit goes with the overview camera
           options.onView?.(mode);
         }
       },
