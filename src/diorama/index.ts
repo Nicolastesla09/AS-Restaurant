@@ -301,6 +301,8 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
   let feedback: FeedbackLayer | null = null;
   let director: Director | null = null;
   let closing: ClosingDirector | null = null;
+  /** The player's overview view, kept while the closing beat runs its own shots. */
+  let savedView: { x: number; z: number; zoom: number } | null = null;
   let sky: Sky | null = null;
   let lastTs = 0;
   let fps = 0;
@@ -830,7 +832,24 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       node: (name) => loaded?.markers.get(name) ?? null,
       reduced: () => reduced,
       emote: (id, kind, ms) => feedback?.reaction(id, kind, ms, performance.now()),
-      focus: (x, z) => rig?.focusOn(x, z),
+      camera: {
+        glide: (x, z, halfH, rate) => {
+          rig?.glideTo(x, z, halfH, rate);
+          needsDraw = true;
+        },
+        cut: (x, z, halfH) => rig?.cutTo(x, z, halfH),
+        save: () => {
+          if (rig) savedView = { x: rig.target.x, z: rig.target.z, zoom: rig.zoom };
+        },
+        restore: () => {
+          if (rig && savedView) {
+            rig.release();
+            rig.setZoom(savedView.zoom);
+            rig.focusOn(savedView.x, savedView.z);
+          }
+          savedView = null;
+        },
+      },
       followed: () => followId !== null,
       onPhase: (phase, info) => options.onClosingPhase?.(phase, info),
     });
@@ -1272,6 +1291,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
         advanceClosing: (sec: number) => {
           for (let i = 0; i < Math.round(sec * 10); i++) {
             closing?.update(0.1);
+            rig?.tick(100);
             actors?.update(100, performance.now());
           }
           needsDraw = true;

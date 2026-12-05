@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BEAT_MAX_SEC, beatOrder, createClosingBeat } from '../../src/diorama/closingBeat.ts';
+import { BEAT_MAX_SEC, beatOrder, createClosingBeat, SHOT_HALF_H, shotFor } from '../../src/diorama/closingBeat.ts';
 
 const ctx = (arrived: boolean, pathFraction = 0) => ({ arrived, pathFraction });
 
@@ -60,4 +60,19 @@ test('closing beat: a long step (a hidden tab) passes several phases at once, in
   const phases = b.update(30, ctx(false, 0));
   assert.equal(phases.at(-1), 'card');
   assert.deepEqual(phases, ['talk', 'hug', 'kiss', 'lights', 'walk', 'fade', 'card']);
+});
+
+test('closing beat camera: eases in for the hug and the kiss, follows the walk, hands the view back at the card', () => {
+  const kinds = (reduced: boolean) => beatOrder(reduced).map((p) => [p, shotFor(p, reduced)] as const);
+  const normal = Object.fromEntries(kinds(false));
+  assert.equal(normal.gather, null);
+  for (const p of ['talk', 'hug', 'kiss']) assert.deepEqual(normal[p], { kind: 'close', cut: false });
+  for (const p of ['lights', 'walk', 'fade']) assert.deepEqual(normal[p], { kind: 'follow', cut: false });
+  assert.equal(normal.card?.kind, 'restore');
+  assert.ok(SHOT_HALF_H.close < SHOT_HALF_H.follow);
+  const reduced = Object.fromEntries(kinds(true));
+  for (const [p, shot] of Object.entries(reduced)) if (shot) assert.equal(shot.cut, true, `${p} must be a cut in reduced motion`);
+  assert.equal(reduced.hug?.kind, 'close');
+  assert.equal(reduced.kiss?.kind, 'close');
+  assert.equal(reduced.porch?.kind, 'casita');
 });

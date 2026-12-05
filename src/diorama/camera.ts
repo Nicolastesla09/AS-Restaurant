@@ -12,6 +12,8 @@ export const ZOOM_MIN = 0.7;
 /** Zoom is relative to the whole-lot ("wide") framing; the default framing sits at about 2x so people read on a phone. */
 export const ZOOM_MAX = 4;
 export const CAMERA_DISTANCE = 400;
+/** Scripted shots (the closing beat) may go closer than the player can: half of the view height in metres is what they ask for. */
+export const SCRIPTED_ZOOM_MAX = 16;
 
 export type PresetName = 'center' | 'kitchen' | 'lane' | 'wide';
 
@@ -188,6 +190,12 @@ export interface CameraRig {
   viewHalfExtents(): { x: number; z: number };
   /** Slowly eases to a preset (the golden-hour wide shot). Any manual camera input cancels it. Returns false when unknown. */
   easeToPreset(name: PresetName, durationMs: number): boolean;
+  /** Scripted shot: glides toward a ground point and a view half-height (metres) with an exponential ease (`rate` per second). Call again each frame to follow a moving subject. */
+  glideTo(x: number, z: number, halfHeightM: number, rate: number): void;
+  /** Scripted shot without any motion (reduced motion). */
+  cutTo(x: number, z: number, halfHeightM: number): void;
+  /** Ends a scripted shot where the camera is. */
+  release(): void;
   /** Advances an ease; returns true while one is running (the renderer must redraw). */
   tick(dtMs: number): boolean;
   readonly easing: boolean;
@@ -229,8 +237,11 @@ export function createCameraRig(spots: SpotsFile, paths: PathsFile, sceneBounds:
   };
 
   let ease: { from: { zoom: number; x: number; z: number }; to: { zoom: number; x: number; z: number }; t: number; dur: number } | null = null;
+  let glide: { x: number; z: number; zoom: number; rate: number } | null = null;
+  const scriptedZoom = (halfHeightM: number) => Math.min(SCRIPTED_ZOOM_MAX, Math.max(ZOOM_MIN, baseHalfH / Math.max(0.5, halfHeightM)));
   const cancelEase = () => {
     ease = null;
+    glide = null;
   };
 
   const rig: CameraRig = {
@@ -247,7 +258,35 @@ export function createCameraRig(spots: SpotsFile, paths: PathsFile, sceneBounds:
       ease = { from: { zoom, x: target.x, z: target.z }, to: { zoom: clampZoom(baseHalfH / fit.halfH), x: fit.x, z: fit.z }, t: 0, dur: Math.max(1, durationMs) };
       return true;
     },
+    glideTo(x, z, halfHeightM, rate) {
+      ease = null;
+      glide = { x, z, zoom: scriptedZoom(halfHeightM), rate };
+    },
+    cutTo(x, z, halfHeightM) {
+      ease = null;
+      glide = null;
+      zoom = scriptedZoom(halfHeightM);
+      target.x = x;
+      target.z = z;
+      apply();
+    },
+    release() {
+      glide = null;
+    },
     tick(dtMs) {
+      if (glide) {
+        const k = 1 - Math.exp(-glide.rate * (dtMs / 1000));
+        const dz = (glide.zoom - zoom) * k;
+        // zoom in log space so in and out feel the same
+        zoom = Math.exp(Math.log(zoom) + (Math.log(glide.zoom) - Math.log(zoom)) * k);
+        const dx = (glide.x - target.x) * k;
+        const dzz = (glide.z - target.z) * k;
+        target.x += dx;
+        target.z += dzz;
+        const moving = Math.abs(dz) > 1e-4 || Math.abs(dx) > 1e-4 || Math.abs(dzz) > 1e-4;
+        if (moving) apply(); // a settled glide costs nothing per frame
+        return moving;
+      }
       if (!ease) return false;
       ease.t = Math.min(ease.dur, ease.t + dtMs);
       const k = ease.t / ease.dur;

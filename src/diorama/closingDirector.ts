@@ -4,13 +4,15 @@ import type { Object3D } from 'three';
 import type { SimEvent, StaffId } from '../sim/types.ts';
 import type { ActorSystem } from './actors/index.ts';
 import type { EmoteKind } from './feedback/emotes.ts';
-import { createClosingBeat, type BeatPhase, type ClosingBeat } from './closingBeat.ts';
+import { createClosingBeat, SHOT_HALF_H, SHOT_RATE, shotFor, type BeatPhase, type BeatShot, type ClosingBeat } from './closingBeat.ts';
 
 export const WALK_PATH = 'PATH_walk_home';
 /** Walking pace of the pair along the path, m/s, and the gap between them (v6.1 2.2 step 6). */
 export const WALK_SPEED = 2.6;
 export const WALK_APART_M = 0.45;
 const LIGHTS_FADE_SEC = 1.5;
+/** Metres the shots aim north of the pair's ground midpoint (their bodies are above the ground point on screen). */
+const BODY_AIM_NORTH_M = 1.0;
 
 export interface ClosingDeps {
   actors(): ActorSystem | null;
@@ -19,8 +21,15 @@ export interface ClosingDeps {
   node(name: string): Object3D | null;
   reduced(): boolean;
   emote(id: StaffId, kind: EmoteKind, ms: number): void;
-  /** The overview camera follows a ground point (not used while a character is followed). */
-  focus(x: number, z: number): void;
+  /** The overview camera (not used while a character is followed): scripted shots glide, cut and hand the player's own view back. */
+  camera: {
+    glide(x: number, z: number, halfHeightM: number, rate: number): void;
+    cut(x: number, z: number, halfHeightM: number): void;
+    /** Remembers the player's view before the first shot. */
+    save(): void;
+    /** Puts the remembered view back (a cut) and ends the scripted shot. */
+    restore(): void;
+  };
   followed(): boolean;
   /** A phase started (the host adds the log line, sets the speed, shows the fade and the card). */
   onPhase(phase: BeatPhase, info: { skipped: boolean; reduced: boolean; speaker: StaffId }): void;
@@ -46,7 +55,8 @@ export function createClosingDirector(d: ClosingDeps): ClosingDirector {
   let lights = 1;
   let fade: { from: number; t: number } | null = null;
   let porch = false;
-  let focusTimer = 0;
+  let shot: BeatShot | null = null;
+  let lastMid: { x: number; z: number } | null = null;
   let totalAtCard = 0;
   let pendingStart = false;
   /** The last phase entered; 'card' stays until `reset` so the host (and tests) can see that the beat finished. */
@@ -66,12 +76,42 @@ export function createClosingDirector(d: ClosingDeps): ClosingDirector {
     if (n) n.visible = on;
   };
 
+  /** The camera aim for the current shot, from where the pair (or the casita) is. */
+  const aim = (kind: BeatShot['kind']): { x: number; z: number } | null => {
+    const a = d.actors();
+    if (kind === 'casita') {
+      const p = a?.script.pathPoint(WALK_PATH, 1);
+      return p ? { x: p.x, z: p.z } : lastMid;
+    }
+    const m = a?.script.midpoint();
+    // the ground point sits below the bodies on screen: aim a little north so the pair is centred, not hugging the top
+    if (m) lastMid = { x: m.x, z: m.z - BODY_AIM_NORTH_M };
+    return lastMid;
+  };
+  const halfOf = (kind: BeatShot['kind']): number => (kind === 'close' ? SHOT_HALF_H.close : kind === 'follow' ? SHOT_HALF_H.follow : kind === 'shop' ? SHOT_HALF_H.shop : SHOT_HALF_H.casita);
+  const startShot = (phase: BeatPhase) => {
+    if (d.followed()) return; // a played character has the follow camera already
+    const next = shotFor(phase, d.reduced());
+    if (!next) return;
+    shot = next;
+    if (next.kind === 'restore') {
+      shot = null;
+      d.camera.restore();
+      return;
+    }
+    const at = aim(next.kind);
+    if (!at) return;
+    if (next.cut) d.camera.cut(at.x, at.z, halfOf(next.kind));
+    else d.camera.glide(at.x, at.z, halfOf(next.kind), next.kind === 'close' ? SHOT_RATE.close : SHOT_RATE.follow);
+  };
+
   const enter = (phase: BeatPhase) => {
     last = phase;
     seen.push(phase);
     const a = d.actors();
     const reduced = d.reduced();
     d.onPhase(phase, { skipped: beat?.skipped ?? false, reduced, speaker });
+    startShot(phase);
     if (!a) return;
     const other: StaffId = speaker === 'anh' ? 'son' : 'anh';
     switch (phase) {
@@ -116,10 +156,6 @@ export function createClosingDirector(d: ClosingDeps): ClosingDirector {
         setPorch(true);
         a.script.placeAtEnd(WALK_PATH);
         a.script.hide(false);
-        {
-          const p = a.script.pathPoint(WALK_PATH, 1);
-          if (p) d.focus(p.x, p.z);
-        }
         break;
       case 'fade':
         setPorch(true);
@@ -156,6 +192,9 @@ export function createClosingDirector(d: ClosingDeps): ClosingDirector {
       if (pendingStart && !beat) {
         pendingStart = false;
         beat = createClosingBeat(d.reduced());
+        if (!d.followed()) d.camera.save();
+        shot = null;
+        lastMid = null;
         arrived = false;
         fraction = 0;
         seen = [];
@@ -173,12 +212,10 @@ export function createClosingDirector(d: ClosingDeps): ClosingDirector {
           fade = null;
         }
       }
-      // the overview camera eases after the pair (a played character has the follow camera already)
-      focusTimer -= dt;
-      if (focusTimer <= 0 && !d.followed() && !d.reduced()) {
-        focusTimer = 0.4;
-        const m = d.actors()?.script.midpoint();
-        if (m) d.focus(m.x, m.z);
+      // the overview camera keeps gliding after the pair (a played character has the follow camera already; reduced motion holds its cuts)
+      if (shot && !shot.cut && !d.followed()) {
+        const at = aim(shot.kind);
+        if (at) d.camera.glide(at.x, at.z, halfOf(shot.kind), shot.kind === 'close' ? SHOT_RATE.close : SHOT_RATE.follow);
       }
       run(beat.update(dt, { arrived, pathFraction: fraction }));
     },
@@ -187,6 +224,8 @@ export function createClosingDirector(d: ClosingDeps): ClosingDirector {
       run(beat.skip());
     },
     reset() {
+      if (last !== 'off') d.camera.restore();
+      shot = null;
       beat = null;
       last = 'off';
       seen = [];

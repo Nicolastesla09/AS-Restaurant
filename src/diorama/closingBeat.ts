@@ -116,3 +116,50 @@ export function createClosingBeat(reduced: boolean): ClosingBeat {
     },
   };
 }
+
+/**
+ * Where the overview camera is during the beat. `close` frames the pair warmly (hug and kiss), `follow` is a medium shot that
+ * keeps them in view while they walk, `shop` is the dark shop from outside, `casita` the porch, `restore` gives the player's own
+ * view back. Reduced motion uses the same shots as cuts (`cut: true`): no easing, no gliding.
+ */
+export type BeatShotKind = 'close' | 'follow' | 'shop' | 'casita' | 'restore';
+export interface BeatShot {
+  kind: BeatShotKind;
+  cut: boolean;
+}
+/** Half of the view height in metres per shot, and the glide rate (1/s) of the normal version. */
+export const SHOT_HALF_H = { close: 2.6, follow: 5.5, shop: 7, casita: 5 } as const;
+export const SHOT_RATE = { close: 2.2, follow: 2.6 } as const;
+
+/** The shot a phase starts (null: keep the current one). */
+export function shotFor(phase: BeatPhase, reduced: boolean): BeatShot | null {
+  if (reduced) {
+    switch (phase) {
+      case 'hug':
+      case 'kiss':
+        return { kind: 'close', cut: true };
+      case 'lights':
+        return { kind: 'shop', cut: true };
+      case 'porch':
+        return { kind: 'casita', cut: true };
+      case 'card':
+        return { kind: 'restore', cut: true };
+      default:
+        return null;
+    }
+  }
+  switch (phase) {
+    case 'talk':
+    case 'hug':
+    case 'kiss':
+      return { kind: 'close', cut: false };
+    case 'lights':
+    case 'walk':
+    case 'fade':
+      return { kind: 'follow', cut: false };
+    case 'card':
+      return { kind: 'restore', cut: true };
+    default:
+      return null;
+  }
+}
