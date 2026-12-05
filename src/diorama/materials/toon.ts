@@ -53,6 +53,8 @@ export interface ToonFactory {
   setNight(amount: number): void;
   /** Shop lights (awning, sign, window glow and the OPEN neon): off (0) to lit (1), set by Mở cửa. */
   setShopLights(amount: number): void;
+  /** The dining-room lanterns' own dimmer (1 = as set by night and the interior view; the closing beat fades it to 0). */
+  setLanternLevel(level: number): void;
   /** Gives a mesh its own glow material that follows setShopLights (instead of the shared night glow). */
   shopGlowMaterial(): Material;
   /** Own glow material for the dining-room lanterns: dim by day, lit at night and while the interior view is open. */
@@ -93,10 +95,11 @@ export function createToonFactory(): ToonFactory {
   let interior = 0;
   let night = 0;
   let shop = 1;
+  let lanternLevel = 1;
   let lightsDriven = false;
   /** Glow follows the day/night and shop-light state once either has been set; before that the original lit look stays. */
   const applyGlow = () => {
-    for (const m of lanternGlow) m.color.copy(glowBase).multiplyScalar(0.28 + 2.6 * Math.max(night, 0.3 * interior));
+    for (const m of lanternGlow) m.color.copy(glowBase).multiplyScalar((0.28 + 2.6 * Math.max(night, 0.3 * interior)) * lanternLevel);
     if (!lightsDriven) return;
     for (const m of glowMaterials) m.color.copy(glowBase).multiplyScalar(0.28 + 2.6 * night);
     for (const m of shopGlow) m.color.copy(glowBase).multiplyScalar(0.16 + (0.7 + 1.9 * night) * shop);
@@ -183,6 +186,10 @@ export function createToonFactory(): ToonFactory {
     setNight(amount) {
       night = Math.min(1, Math.max(0, amount));
       lightsDriven = true;
+      applyGlow();
+    },
+    setLanternLevel(level) {
+      lanternLevel = Math.min(1, Math.max(0, level));
       applyGlow();
     },
     setShopLights(amount) {

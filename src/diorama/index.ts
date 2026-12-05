@@ -31,6 +31,8 @@ import type { SimCommand, SimEvent, SimInputs, SimReport, SimSnapshot } from '..
 import { createActors, type ActorStats, type ActorSystem } from './actors/index.ts';
 import { createBridge, type SimBridge } from './bridge.ts';
 import type { CommandLogEntry } from '../sim/replay.ts';
+import { createClosingDirector, type ClosingDirector } from './closingDirector.ts';
+import type { BeatPhase } from './closingBeat.ts';
 import { createDirector, type ComplimentInfo, type Director, type SessionKind } from './director.ts';
 import type { BubbleSpec } from './feedback/bubbles.ts';
 import { createFeedbackLayer, type FeedbackLayer, type ScreenPoint, type TapHint, type WorldPoint } from './feedback/layer.ts';
@@ -105,6 +107,8 @@ export interface MiniPhoenixOptions {
   onActorTap?: (id: string) => void;
   /** A tap on the floor while a character is played (tap to move): the resolved target or why not, and the tap's place on the canvas in CSS px. */
   onGroundTap?: (tap: GroundTap & { px: number; py: number }) => void;
+  /** A phase of the closing beat started (v6.1 2.2): the host logs it, drops the speed to 1x, shows the fade and the day-end card. */
+  onClosingPhase?: (phase: BeatPhase, info: { skipped: boolean; reduced: boolean; speaker: 'anh' | 'son' }) => void;
   /** The follow camera ended: the user left (`exit`) or the character is gone (`gone`). */
   onFollowEnd?: (info: { id: string; reason: 'exit' | 'gone' }) => void;
   /** Sun and light state after the sky updates (about twice a second). */
@@ -147,6 +151,10 @@ export interface MiniPhoenix {
   setHints(ids: readonly HotspotId[]): void;
   /** Anh and Son high-five (a perfect rehearsal). */
   highFive(): void;
+  /** The closing beat: jump to the day-end card (Bỏ qua), read its state, or start a fresh ambient day (Ngày mới). */
+  skipClosing(): void;
+  closingState(): { phase: BeatPhase; total: number; skipped: boolean; reduced: boolean; lights: number; porch: boolean; path: number };
+  newDay(spec: SessionSpec): void;
   /** The staff sign text while someone is on a break; the host controls it from the BRB buttons and events. */
   readonly activeSession: SessionKind;
   /** Starts a rehearsal as a second sim session; the story session is left exactly as it is. */
@@ -191,6 +199,8 @@ export interface MiniPhoenix {
     post: Post | null;
     /** Runs the actors forward by `sec` real seconds without drawing (screenshots in a slow headless browser). */
     advanceActors(sec: number): void;
+    /** Runs the closing beat and the actors forward by `sec` real seconds without drawing (tests, screenshots). */
+    advanceClosing(sec: number): void;
     snapToWalkable(x: number, z: number): { x: number; z: number } | null;
     /** Follow camera state for tests and screenshots (null when not following). */
     followState(): { id: string; phase: string | null; pos: [number, number, number]; look: [number, number, number]; yaw: number; zone: string } | null;
@@ -283,6 +293,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
   let fx: ShopFx | null = null;
   let feedback: FeedbackLayer | null = null;
   let director: Director | null = null;
+  let closing: ClosingDirector | null = null;
   let sky: Sky | null = null;
   let lastTs = 0;
   let fps = 0;
@@ -598,7 +609,8 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       updateSky(false);
       if (profile.on) t = lap('camera+sky', t);
       updateActorView();
-      const moved = actors.update(dt, now);
+      closing?.update(Math.min(dt, 1000) / 1000); // the beat keeps real time even on a slow device (a tab switch is the only long frame it should not eat)
+      const moved = actors.update(dt, now) || (closing?.active ?? false);
       if (profile.on) t = lap('actors', t);
       const pxPerMetre = renderer.domElement.height / Math.max(0.001, rig.camera.top - rig.camera.bottom);
       const fxMoved = fx?.update(Math.min(dt, 100) / 1000, pxPerMetre) ?? false;
@@ -731,7 +743,10 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     });
     b.onEvents((events) => {
       if (disposed) return;
-      if (bridgeOf() === b) director?.onEvents(events);
+      if (bridgeOf() === b) {
+        director?.onEvents(events);
+        if (kind === 'story') closing?.onEvents(events);
+      }
       options.onEvents?.(events, kind);
     });
     const content: SimContent = { recipes: spec.recipes ?? recipesContent, dialogue: dialogueContent, guests: guestsContent, banhmi: banhMiContent, menu: menuContent, staff: staffContent, couple: coupleContent };
@@ -777,8 +792,24 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       reduced: () => reduced,
       session: () => active,
       mistOn: () => (sky?.state.altitudeDeg ?? 0) > 35 && quality.settings.tier !== 'low' && quality.settings.tier !== 'saver',
+      couple: coupleContent,
+      uiLang: () => (document.documentElement.lang === 'en' ? 'en' : 'vi'),
       onBubble: (spec2, session) => options.onBubble?.(spec2, session),
       onCompliment: (info) => options.onCompliment?.(info),
+    });
+    closing = createClosingDirector({
+      actors: () => actors,
+      setLights: (v) => {
+        loaded?.factory.setShopLights(v);
+        loaded?.factory.setLanternLevel(v);
+        needsDraw = true;
+      },
+      node: (name) => loaded?.markers.get(name) ?? null,
+      reduced: () => reduced,
+      emote: (id, kind, ms) => feedback?.reaction(id, kind, ms, performance.now()),
+      focus: (x, z) => rig?.focusOn(x, z),
+      followed: () => followId !== null,
+      onPhase: (phase, info) => options.onClosingPhase?.(phase, info),
     });
     const center = presetBounds('wide', scene3d.spots, scene3d.paths);
     sky = createSky({
@@ -965,6 +996,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     if (!b || !actors) return;
     actors.setBridge(b);
     director?.reset();
+    closing?.reset();
     feedback?.clear();
     feedback?.setSign(null, null);
     fx?.setActivity({ burners: 0, grill: false, mist: false });
@@ -1041,6 +1073,20 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       }
       feedback?.setHints(hints);
       requestRender();
+    },
+    skipClosing() {
+      closing?.skip();
+      needsDraw = true;
+      requestRender();
+    },
+    closingState: () => closing?.state() ?? { phase: 'off' as BeatPhase, total: 0, skipped: false, reduced, lights: 1, porch: false, path: 0 },
+    newDay(spec) {
+      if (!simulate || !actors) return;
+      storyBridge?.dispose();
+      storyStartLocalSec = spec.inputs.startLocalSec;
+      storyBridge = makeBridge('story', spec);
+      active = 'story';
+      switchView();
     },
     highFive() {
       actors?.highFive();
@@ -1175,6 +1221,14 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
         profile,
         renderer,
         sun,
+        advanceClosing: (sec: number) => {
+          for (let i = 0; i < Math.round(sec * 10); i++) {
+            closing?.update(0.1);
+            actors?.update(100, performance.now());
+          }
+          needsDraw = true;
+          requestRender();
+        },
         advanceActors: (sec: number) => {
           for (let i = 0; i < Math.round(sec * 10); i++) actors?.update(100, performance.now());
           needsDraw = true;

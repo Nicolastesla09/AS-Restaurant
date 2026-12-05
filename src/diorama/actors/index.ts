@@ -63,6 +63,14 @@ export const STEP_CLIP: Record<string, string> = {
   bus: 'wipe_table',
 };
 
+/** Clips of a couple moment (v6 8.7): the speaker's, and whether the other plays it too. The closing is the beat's own. */
+const MOMENT_CLIP: Partial<Record<string, { speaker: string; both: boolean }>> = {
+  help: { speaker: 'pat_shoulder', both: false },
+  rest: { speaker: 'pat_shoulder', both: false },
+  handoff: { speaker: 'high_five', both: true },
+  quiet: { speaker: 'cheers_cup', both: true },
+};
+
 /** Which vehicle kinds suit which archetypes; others draw from the general mix. */
 const VEHICLE_FOR: Record<string, string[]> = {
   'construction-worker': ['pickup_a', 'pickup_b'],
@@ -106,6 +114,11 @@ export interface ActorSystem {
   staffPlay(id: StaffId, clip: string, face?: 'smile' | 'big_smile'): boolean;
   /** Anh and Son meet at the window and high-five (a perfect rehearsal). */
   highFive(): void;
+  /**
+   * The closing beat (v6.1 2.2): while a script runs the sim snapshot does not place the two staff; the beat walks, poses and
+   * hides them itself. All of it is visual; the sim has its own `went_home` clock.
+   */
+  script: StaffScript;
   /** Switches to another sim session (rehearsal or story): clears guests, cars and staff state, then follows the new bridge. */
   setBridge(bridge: SimBridge): void;
   /** Interior view: passers-by and ambient traffic leave the picture (and are not spawned) until it ends. */
@@ -123,6 +136,25 @@ export interface ActorSystem {
   setNight(amount: number): void;
   stats(): ActorStats;
   dispose(): void;
+}
+
+export interface StaffScript {
+  begin(): void;
+  /** Both walk to the hand-over spot and face each other 0.55 m apart; `done` runs when both stand there (at once with reduced motion). */
+  gather(done: () => void): void;
+  play(id: StaffId, clip: string, face?: 'smile' | 'big_smile'): void;
+  /** Both walk side by side, `apart` metres between them, along a named path; `progress` gets 0..1 each update. */
+  walkPath(name: string, opts: { apart: number; speed: number; progress(fraction: number): void; done(): void }): boolean;
+  /** Puts both at the end of the named path facing the way they walked (reduced motion cut). */
+  placeAtEnd(name: string): void;
+  /** World point of the path's first, last and a fractional point (for the camera). */
+  pathPoint(name: string, fraction: number): { x: number; y: number; z: number } | null;
+  /** The pair's midpoint right now, or null. */
+  midpoint(): { x: number; y: number; z: number } | null;
+  hide(on: boolean): void;
+  /** Ends the script: the next snapshot places the staff again. */
+  end(): void;
+  readonly active: boolean;
 }
 
 export interface ActorOptions {
@@ -284,6 +316,11 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
   /** Seconds during which a staff member's walk goal is held (a wave before leaving for a break, the high-five). */
   const staffHold = new Map<StaffId, number>([['anh', 0], ['son', 0]]);
   let highFiveLeft = 0;
+  /** The closing beat drives both staff (a script) instead of the snapshot. */
+  let scripted = false;
+  let scriptWalk: { path: ArcPath; s: number; apart: number; speed: number; progress(f: number): void; done(): void; start: number } | null = null;
+  /** Seconds the two keep facing each other after a moment (quiet, rest, compliment...). */
+  let faceLeft = 0;
   /** Meshes setCastShadows(false) switched off, so true can put exactly those back. */
   const suppressedCasters: Mesh[] = [];
 
@@ -363,6 +400,25 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
     dirty = true;
     layers.onEvent(e);
     switch (e.type) {
+      case 'couple_moment': {
+        // clips for the kinds that have one (the closing is the beat's job); both turn toward each other for a few seconds
+        const a = staff.get(e.speaker);
+        const b = staff.get(e.to);
+        if (!a || !b || scripted || e.kind === 'closing') break;
+        const clip = MOMENT_CLIP[e.kind];
+        if (e.kind !== 'help' && e.kind !== 'rest') {
+          for (const [from, to] of [[a, b], [b, a]] as const) {
+            const yaw = Math.atan2(to.x - from.x, to.z - from.z);
+            if (from.goal) from.goal = { ...from.goal, yaw };
+          }
+          faceLeft = 4;
+        }
+        if (clip) {
+          a.char.play(clip.speaker);
+          if (clip.both) b.char.play(clip.speaker);
+        }
+        break;
+      }
       case 'id_checked':
         // the guest shows the card (the prop appears in the hand for the clip)
         guests.get(e.guestId)?.walker.char.play('show_id');
@@ -463,12 +519,18 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
     // staff
     for (const id of ['anh', 'son'] as const) {
       const w = staff.get(id)!;
-      if ((staffHold.get(id) ?? 0) > 0 || highFiveLeft > 0) continue;
+      if ((staffHold.get(id) ?? 0) > 0 || highFiveLeft > 0 || scripted) continue;
       const st = snap.staff[id];
+      if (homeHidden && snap.open) {
+        homeHidden = false;
+        w.char.group.visible = true;
+      }
       const slot = st.at;
-      const swapping = slot === HANDOFF_SLOT;
+      // a moment (quiet, rest, a shared drink) also stands at the hand-over spot, but nobody swaps hats there
+      const together = slot === HANDOFF_SLOT && (st.task === 'couple' || st.resting);
+      const swapping = slot === HANDOFF_SLOT && !together;
       // tap to move: a roaming player walks to the tapped point (the sim only models the cost of being away)
-      const place = st.roam && !swapping ? { x: st.roam.x, y: w.y, z: st.roam.z, yaw: w.yaw } : swapping ? handoffPlacement(st.post) : staffPlacement(spots, slot);
+      const place = st.roam && !swapping && !together ? { x: st.roam.x, y: w.y, z: st.roam.z, yaw: w.yaw } : swapping || together ? handoffPlacement(st.post) : staffPlacement(spots, slot);
       // the hat changes hands at the middle of the swap (when they meet; at once with reduced motion), otherwise follows the post
       if (!swapping) w.char.setHat(hatFor(id, st.post));
       else if (reduced) w.char.setHat(hatFor(id, otherPost(st.post)));
@@ -723,6 +785,135 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
     return s ? { x: s.x, z: s.z } : null;
   };
 
+  // ---- the closing beat's script (v6.1 2.2): the two staff are moved by the beat, not by the snapshot
+  let homeHidden = false;
+  const PAIR_GAP_M = 0.55;
+  const pairPlacement = (id: StaffId): Placement => {
+    const stove = staffPlacement(spots, 'SPOT_stove');
+    const window = staffPlacement(spots, 'SPOT_counter_staff');
+    const m = spots.spots[HANDOFF_SLOT];
+    const len = Math.hypot(window.x - stove.x, window.z - stove.z) || 1;
+    const ux = (window.x - stove.x) / len;
+    const uz = (window.z - stove.z) / len;
+    const side = id === 'anh' ? -1 : 1; // Loan Anh on the stove side, Sơn on the window side: they look at each other
+    return { x: m.pos[0] + ux * (PAIR_GAP_M / 2) * side, y: m.pos[1], z: m.pos[2] + uz * (PAIR_GAP_M / 2) * side, yaw: Math.atan2(-ux * side, -uz * side) };
+  };
+  const script: StaffScript = {
+    get active() {
+      return scripted;
+    },
+    begin() {
+      scripted = true;
+      scriptWalk = null;
+      for (const w of staff.values()) {
+        w.onArrive = null;
+        w.slotKey = 'script';
+        w.char.group.visible = true;
+      }
+      homeHidden = false;
+    },
+    gather(done) {
+      let arrived = 0;
+      const one = () => {
+        arrived += 1;
+        if (arrived === 2) done();
+      };
+      for (const id of ['anh', 'son'] as const) {
+        const w = staff.get(id)!;
+        w.onArrive = () => {
+          w.onArrive = null;
+          one();
+        };
+        w.setGoal(pairPlacement(id), 'idle', reduced);
+        if (reduced) {
+          w.onArrive = null;
+          one();
+        }
+      }
+      dirty = true;
+    },
+    play(id, clip, face) {
+      const w = staff.get(id);
+      if (!w) return;
+      w.char.play(clip);
+      if (face) w.char.setFace(face, 3);
+      dirty = true;
+    },
+    walkPath(name, opts) {
+      const path = paths.paths[name] ? arc(name) : null;
+      if (!path) return false;
+      for (const w of staff.values()) {
+        w.goal = null;
+        w.onArrive = null;
+        w.char.play(w.walkClip);
+      }
+      scriptWalk = { path, s: 0, apart: opts.apart, speed: opts.speed, progress: opts.progress, done: opts.done, start: 0 };
+      dirty = true;
+      return true;
+    },
+    placeAtEnd(name) {
+      if (!paths.paths[name]) return;
+      const path = arc(name);
+      const end = path.sample(path.length);
+      const before = path.sample(path.length - 0.5);
+      const yaw = Math.atan2(end.x - before.x, end.z - before.z);
+      for (const [id, w] of staff) {
+        const side = id === 'anh' ? -1 : 1;
+        w.x = end.x + Math.cos(yaw) * (PAIR_GAP_M / 2) * side;
+        w.z = end.z - Math.sin(yaw) * (PAIR_GAP_M / 2) * side;
+        w.y = end.y;
+        w.yaw = yaw;
+        w.goal = null;
+        w.char.play('idle');
+        w.char.group.visible = true;
+      }
+      dirty = true;
+    },
+    pathPoint(name, fraction) {
+      if (!paths.paths[name]) return null;
+      const path = arc(name);
+      const p = path.sample(path.length * Math.min(1, Math.max(0, fraction)));
+      return { x: p.x, y: p.y, z: p.z };
+    },
+    midpoint() {
+      const a = staff.get('anh');
+      const b = staff.get('son');
+      if (!a || !b) return null;
+      return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 };
+    },
+    hide(on) {
+      for (const w of staff.values()) w.char.group.visible = !on;
+      homeHidden = on;
+      dirty = true;
+    },
+    end() {
+      scripted = false;
+      scriptWalk = null;
+      for (const w of staff.values()) w.slotKey = '';
+      applied = null;
+      dirty = true;
+    },
+  };
+  const stepScript = (dt: number) => {
+    if (!scriptWalk) return;
+    const sw = scriptWalk;
+    sw.s += sw.speed * dt;
+    const p = sw.path.sample(sw.s);
+    for (const [id, w] of staff) {
+      const side = id === 'anh' ? -1 : 1;
+      w.x = p.x + Math.cos(p.yaw) * (sw.apart / 2) * side;
+      w.z = p.z - Math.sin(p.yaw) * (sw.apart / 2) * side;
+      w.y = p.y;
+      w.yaw = p.yaw;
+    }
+    sw.progress(Math.min(1, sw.s / sw.path.length));
+    if (sw.s >= sw.path.length) {
+      scriptWalk = null;
+      for (const w of staff.values()) w.char.play('idle');
+      sw.done();
+    }
+  };
+
   return {
     update(dtMs) {
       const dt = Math.min(0.1, dtMs / 1000);
@@ -747,6 +938,14 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
       if (latest && (latest !== applied || deferred)) {
         applied = latest;
         applySnapshot(latest);
+      }
+      stepScript(dt);
+      if (faceLeft > 0) {
+        faceLeft -= dt;
+        if (faceLeft <= 0 && !scripted) {
+          for (const w of staff.values()) w.slotKey = '';
+          applied = null;
+        }
       }
       for (const w of staff.values()) w.update(dt, reduced);
       for (const a of [...guests.values()]) a.walker.update(dt, reduced);
@@ -832,6 +1031,7 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
       const s = staff.get(id as StaffId);
       return s ? { x: s.x, y: s.y + STANDING_HEAD_M, z: s.z } : null;
     },
+    script,
     staffPlay(id, clip, face) {
       const w = staff.get(id);
       if (!w) return false;
@@ -897,6 +1097,11 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
       staffHold.set('anh', 0);
       staffHold.set('son', 0);
       highFiveLeft = 0;
+      scripted = false;
+      scriptWalk = null;
+      homeHidden = false;
+      faceLeft = 0;
+      for (const w of staff.values()) w.char.group.visible = true;
       for (const [id, w] of staff) {
         w.slotKey = '';
         staffStep.set(id, null);

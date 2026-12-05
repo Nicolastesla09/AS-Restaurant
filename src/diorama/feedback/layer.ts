@@ -196,7 +196,7 @@ export function createFeedbackLayer(opts: FeedbackLayerOptions): FeedbackLayer {
       node.dataset.lang = spec.lang;
       if (spec.aimAt) node.dataset.aim = spec.aimAt;
       const icon = spec.dishId ? `<span class="mp-bubble-icon">${dishIconSvg(spec.dishId)}</span>` : '';
-      node.innerHTML = `${icon}<span class="mp-bubble-text">${escapeHtml(spec.text)}</span><i class="mp-bubble-tail"></i>`;
+      node.innerHTML = `${icon}<span class="mp-bubble-text">${escapeHtml(spec.text)}</span>${spec.sub ? `<span class="mp-bubble-sub" lang="en">${escapeHtml(spec.sub)}</span>` : ''}<i class="mp-bubble-tail"></i>`;
       root.appendChild(node);
       bubbleEls.set(spec.id, node);
       for (const id of faded) bubbleEls.get(id)?.classList.add('mp-fade');

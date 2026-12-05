@@ -99,6 +99,21 @@
 .mp-bubble[data-kind='story'] {
   background: #ffd27a;
 }
+.mp-bubble[data-kind='couple'] {
+  background: #ffe9ea;
+}
+.mp-bubble-sub {
+  display: block;
+  font-size: 11px;
+  font-style: italic;
+  opacity: 0.8;
+}
+[data-phone] .mp-bubble-sub {
+  display: none;
+}
+[data-phone] .mp-bubble.mp-expanded .mp-bubble-sub {
+  display: block;
+}
 .mp-bubble-icon svg {
   display: block;
   width: 20px;
@@ -369,4 +384,8 @@ html.mp-fill-lock body {
   .tap-marker { animation: none; }
   [data-story-glow] [data-testid="role-do"],
   [data-story-glow] [data-testid="phone-dock-action"] { animation: none; }
+}
+
+.mp-closing-fade {
+  transition: opacity 1.5s ease-in-out;
 }

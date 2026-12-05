@@ -15,6 +15,7 @@ export const EMOTE_SVG: Record<EmoteKind, string> = {
   star: svg('<path d="M12 2.8l2.8 5.8 6.4.9-4.6 4.5 1.1 6.3L12 17.2 6.3 20.3l1.1-6.3L2.8 9.5l6.4-.9Z" fill="#FFD27A" stroke="#9A5714" stroke-width="1.4" stroke-linejoin="round"/>'),
   thumbs: svg('<path d="M8 11v9H4v-9Zm2 9V11l4-7c1.6 0 2.5 1.2 2.1 2.8L15.4 10H20a1.6 1.6 0 0 1 1.6 2l-1.7 6.6A2 2 0 0 1 18 20Z" fill="#FFD27A" stroke="#9A5714" stroke-width="1.4" stroke-linejoin="round"/>'),
   dot: svg('<circle cx="12" cy="12" r="3.2" fill="#5E463E"/>'),
+  cup: svg('<path d="M5 8h11l-1.2 10a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8Z" fill="#F6E3C2" stroke="#5E463E" stroke-width="1.4" stroke-linejoin="round"/><path d="M16 10h2a2.4 2.4 0 0 1 0 4.8h-1.6" fill="none" stroke="#5E463E" stroke-width="1.4"/><path d="M8 3.6c0 1.2 1 1.4 1 2.6M12 3c0 1.2 1 1.4 1 2.6" fill="none" stroke="#9A8F86" stroke-width="1.4" stroke-linecap="round"/>'),
 };
 
 const DISH_SVG = {

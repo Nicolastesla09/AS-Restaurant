@@ -1,6 +1,6 @@
 // Director: turns sim events and snapshots into bubbles, emotes, shop effects and staff reactions (spec/tasks/M6.md steps 1-4, 6).
 // It only reads the sim; all randomness is the visual RNG, so nothing it draws can change the simulation.
-import type { BanhMiContent, BanhMiSpec, DialogueContent, Lang, PostId, SimEvent, SimSnapshot, StaffId } from '../sim/types.ts';
+import type { BanhMiContent, BanhMiSpec, CoupleContent, DialogueContent, Lang, PostId, SimEvent, SimSnapshot, StaffId } from '../sim/types.ts';
 import { fillLine, fillTo, formatPrice, pickLine, type BubbleSpec } from './feedback/bubbles.ts';
 import { reactionEmote, REACTION_MS, showsWaitEmote, waitEmote } from './feedback/emotes.ts';
 import type { FeedbackLayer } from './feedback/layer.ts';
@@ -34,6 +34,10 @@ export interface DirectorOptions {
   /** Which session the events belong to right now. */
   session(): SessionKind;
   mistOn(): boolean;
+  /** Loan Anh & Sơn lines (couple.json); without it moments only show their emotes. */
+  couple?: CoupleContent;
+  /** UI language, for the English subtitle of a couple line. */
+  uiLang?(): 'vi' | 'en';
   /** Display name of a person (from staff.json). */
   staffName(id: StaffId): string;
   onBubble?(spec: BubbleSpec, session: SessionKind): void;
@@ -56,6 +60,20 @@ export function createDirector(o: DirectorOptions): Director {
   const waitingEmote = new Set<string>();
   const onBreak = new Set<string>();
   let seq = 0;
+  /** Real time of the last couple bubble: a moment that comes sooner than 45 s later shows only its emote (v6 8.2). */
+  let lastCoupleMs = -1e9;
+  const COUPLE_GUARD_MS = 45_000;
+  const coupleLine = (id: string) => o.couple?.lines.find((l) => l.id === id);
+  const coupleBubble = (who: StaffId, lineId: string, lang: Lang, kind: string, emote: 'heart' | 'cup' | null) => {
+    const line = coupleLine(lineId);
+    if (!line) return;
+    const now = o.nowMs();
+    if (emote) o.feedback.reaction(who, emote, 2600, now);
+    const guarded = kind !== 'closing' && now - lastCoupleMs < COUPLE_GUARD_MS;
+    if (guarded) return;
+    lastCoupleMs = now;
+    say({ anchor: who, text: line[lang], lang, kind: 'couple', speaker: who, sub: (o.uiLang?.() ?? 'vi') === 'en' && lang !== 'en' ? line.en : undefined });
+  };
   let firstSnapshot = true;
   /** Who stands at each post right now (updated from snapshots; the opening layout until the first one). */
   const holders: Record<PostId, StaffId> = { kitchen: 'anh', front: 'son' };
@@ -102,6 +120,18 @@ export function createDirector(o: DirectorOptions): Director {
           case 'shop_closed':
             o.fx.setOpen(false, !o.reduced());
             break;
+          case 'couple_moment': {
+            const emote = e.kind === 'quiet' ? 'cup' : e.kind === 'closing' || e.kind === 'compliment' || e.kind === 'handoff' ? null : 'heart';
+            coupleBubble(e.speaker, e.lineId, e.lang, e.kind, emote);
+            if (e.kind === 'compliment') o.feedback.reaction(e.to, 'heart', 2600, o.nowMs());
+            break;
+          }
+          case 'couple_reply': {
+            const emote = e.kind === 'quiet' ? 'cup' : e.kind === 'closing' ? null : e.accept ? 'heart' : null;
+            const wait = e.kind === 'closing' ? 1300 : 900;
+            later(wait, () => coupleBubble(e.staff, e.lineId, e.lang, e.kind, emote));
+            break;
+          }
           case 'staff_break_started':
             onBreak.add(e.staff);
             o.feedback.setSign(BRB_SIGN, o.fx.signPoint);

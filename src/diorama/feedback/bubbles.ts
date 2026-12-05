@@ -6,7 +6,7 @@ import type { DialogueLine, Lang } from '../../sim/types.ts';
 export const MAX_BUBBLES = 4;
 export const BUBBLE_FADE_MS = 350;
 
-export type BubbleKind = 'order' | 'greet' | 'compliment' | 'wait' | 'farewell' | 'story' | 'swap';
+export type BubbleKind = 'order' | 'greet' | 'compliment' | 'wait' | 'farewell' | 'story' | 'swap' | 'couple';
 
 export interface BubbleSpec {
   /** Unique id (used for the DOM node and for tests). */
@@ -21,6 +21,8 @@ export interface BubbleSpec {
   aimAt?: string;
   /** Who said it, for the activity log. */
   speaker: string;
+  /** English subtitle under a couple line when the UI is English (phone: shown on tap). */
+  sub?: string;
 }
 
 export interface ActiveBubble {
