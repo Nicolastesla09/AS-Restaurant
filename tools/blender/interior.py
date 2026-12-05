@@ -145,6 +145,9 @@ def build(kit, L):
     cnt.bbox(mbd['x0'] - 0.5, by - 0.18, beam_z0, X1, by + 0.18, H - 0.04, 'wood:3', bevel=0.03)  # ceiling beam over the cashier
     for xx in (mbd['x0'] + 0.3, mbd['x1'] - 0.3):
         cnt.rod((xx, by, mbd['z1']), (xx, by, beam_z0), 0.02, 'ink:4', 4)
+    # the follow camera of the cashier stands right behind this beam and board: they are solid for it (otherwise it ends up inside them)
+    col.bbox(mbd['x0'] - 0.5, by - 0.18, beam_z0, X1, by + 0.18, H - 0.04, 'cream')
+    col.bbox(mbd['x0'] - 0.08, by - 0.04, mbd['z0'] - 0.08, mbd['x1'] + 0.08, by + 0.1, mbd['z1'] + 0.08, 'cream')
     cnt.bbox(mbd['x0'] - 0.08, by - 0.02, mbd['z0'] - 0.08, mbd['x1'] + 0.08, by + 0.1, mbd['z1'] + 0.08, 'wood:2', bevel=0.03)
     signs.quad((mbd['x0'], by - 0.025, mbd['z0']), (mbd['x1'], by - 0.025, mbd['z0']), (mbd['x1'], by - 0.025, mbd['z1']), (mbd['x0'], by - 0.025, mbd['z1']), {'rect': sign_uv_rect('menu_indoor')})
     kit.spot('SPOT_menu_indoor', ((mbd['x0'] + mbd['x1']) / 2, by - 0.05, (mbd['z0'] + mbd['z1']) / 2), face=180, hint='indoor menu board, opens the Thực đơn panel')

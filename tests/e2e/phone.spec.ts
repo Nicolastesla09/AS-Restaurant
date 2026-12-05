@@ -1,6 +1,6 @@
 // v6 11, M16: phone mode. A30 chooser + landscape on a Galaxy A73, A31 iPhone 17 rotate prompt / CSS rotation with a tap on a
 // character, A32 the minimal HUD per view and role (bounding boxes), A33 the role drawer and the live log.
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { fastForward, hook, openScene, settle } from './helpers.ts';
 
@@ -247,6 +247,11 @@ test('A32: cashier, owner, walk-in guest and car guest keep to the corners', asy
   await playRole(page, 'son');
   await expectMinimalHud(page);
   await shot(page, 'phone-a73-cashier');
+  // regression: the cashier's camera used to sit inside the ceiling beam of the indoor menu board (a blank ink-coloured screen);
+  // the beam and board are collision proxies now, so the camera stays on the counter side of the board's marker
+  const board = (JSON.parse(readFileSync('public/models/spots.json', 'utf8')) as { spots: Record<string, { pos: number[] }> }).spots.SPOT_menu_indoor;
+  const cam = await page.evaluate(() => (window as unknown as { __miniPhoenix: { debug: { followState(): { pos: number[] } | null } } }).__miniPhoenix.debug.followState());
+  expect(cam!.pos[2]).toBeGreaterThan(board.pos[2] + 0.05);
   await page.getByTestId('role-exit').click();
   await expect(page.getByTestId('phone-try-role')).toBeVisible();
   // the walk-in guest and the car guest are made from the Thử vai list
