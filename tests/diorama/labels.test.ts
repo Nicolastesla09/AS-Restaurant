@@ -163,3 +163,10 @@ test('placement: a label near the edge is kept on screen; the work for 30 guests
   for (let i = 0; i < 200; i++) placeLabels(many, 390, 16);
   assert.ok((performance.now() - t0) / 200 < 2, 'under 2 ms per frame');
 });
+
+test('placeLabels slides a label sideways past a ring instead of overlapping it', () => {
+  const ring = { x: 100, y: 77, w: 46, h: 46 };
+  const [pl] = placeLabels([{ id: 'a', priority: 100, x: 100, y: 100, w: 120, h: 20 }], 800, 99, new Set(['a']), [ring]);
+  const overlap = Math.abs(pl.x - ring.x) < (120 + ring.w) / 2 && Math.abs(pl.y - 10 - ring.y) < (20 + ring.h) / 2;
+  assert.equal(overlap, false);
+});

@@ -1471,7 +1471,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
                 playedRole={snapshot && playing ? playedRole : null}
                 playedGuest={playedGuest}
                 roleLabel={playedLabel}
-                toast={role.toast}
+                toast={moment.card !== null ? null : role.toast}
                 rehearsal={session === 'rehearsal'}
                 dock={dock}
                 cardCount={roleCards.length}

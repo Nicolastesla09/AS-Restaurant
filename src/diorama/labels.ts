@@ -136,8 +136,15 @@ export interface PlacedLabel {
  * Greedy placement, best priority first. A label that overlaps a placed one moves up once; if it still overlaps it collapses to a
  * dot (dots never block anything). The tier cap counts full labels; the played and focused ones are always kept.
  */
-export function placeLabels(boxes: readonly LabelBox[], width: number, cap: number, keep: ReadonlySet<string> = new Set()): PlacedLabel[] {
-  const placed: Array<{ x: number; y: number; w: number; h: number }> = [];
+export function placeLabels(
+  boxes: readonly LabelBox[],
+  width: number,
+  cap: number,
+  keep: ReadonlySet<string> = new Set(),
+  /** Other overlay pieces a label must stay clear of (rings over stations): centre x/y and size. A label first tries to slide sideways past them. */
+  blockers: readonly { x: number; y: number; w: number; h: number }[] = [],
+): PlacedLabel[] {
+  const placed: Array<{ x: number; y: number; w: number; h: number }> = [...blockers];
   const out: PlacedLabel[] = [];
   let full = 0;
   const hit = (x: number, y: number, w: number, h: number) =>
@@ -153,13 +160,29 @@ export function placeLabels(boxes: readonly LabelBox[], width: number, cap: numb
     }
     // y is the bottom of the label, so its centre is y - h / 2
     let y = b.y;
-    if (hit(x, y - b.h / 2, b.w, b.h)) y = b.y - b.h - 2;
-    if (hit(x, y - b.h / 2, b.w, b.h) && !forced) {
+    let px = x;
+    if (hit(px, y - b.h / 2, b.w, b.h)) y = b.y - b.h - 2;
+    if (hit(px, y - b.h / 2, b.w, b.h)) {
+      // slide sideways past a ring, back at the original height
+      y = b.y;
+      for (const q of blockers) {
+        if (Math.abs(q.y - (y - b.h / 2)) >= (q.h + b.h) / 2) continue;
+        for (const cx of [q.x + q.w / 2 + b.w / 2 + 3, q.x - q.w / 2 - b.w / 2 - 3]) {
+          const cl = width > half * 2 ? Math.min(width - half, Math.max(half, cx)) : cx;
+          if (!hit(cl, y - b.h / 2, b.w, b.h)) {
+            px = cl;
+            break;
+          }
+        }
+        if (px !== x) break;
+      }
+    }
+    if (hit(px, y - b.h / 2, b.w, b.h) && !forced) {
       out.push({ id: b.id, x: b.x, y: b.y, dot: true });
       continue;
     }
-    placed.push({ x, y: y - b.h / 2, w: b.w, h: b.h });
-    out.push({ id: b.id, x, y, dot: false });
+    placed.push({ x: px, y: y - b.h / 2, w: b.w, h: b.h });
+    out.push({ id: b.id, x: px, y, dot: false });
     if (!forced) full++;
   }
   return out;

@@ -176,8 +176,7 @@
   translate: -50% -100%;
   width: 46px;
   height: 46px;
-  position: relative;
-  pointer-events: none;
+  pointer-events: none; /* positioned absolutely by .mp-overlay > *: a relative ring would stack in flow and sit 46px lower for every ring after the first */
 }
 .mp-ring-disc {
   position: absolute;

@@ -374,7 +374,13 @@ export function createFeedbackLayer(opts: FeedbackLayerOptions): FeedbackLayer {
         boxes.push({ id, priority: info?.priority ?? 80, x: p.x, y: p.y - 2, w: ls.w, h: ls.h });
       }
       for (const n of hidden) place(n, null);
-      for (const pl of placeLabels(boxes, rootW, labelCap, forced)) {
+      // rings over stations are obstacles for the labels (the played cook's label must not sit on a burner's "trống")
+      const blockers: Array<{ x: number; y: number; w: number; h: number }> = [];
+      for (const { ring } of ringEls.values()) {
+        const rp = opts.project(ring.world);
+        if (rp) blockers.push({ x: rp.x, y: rp.y - 4 - 23, w: 46, h: 46 });
+      }
+      for (const pl of placeLabels(boxes, rootW, labelCap, forced, blockers)) {
         const n = tagEls.get(pl.id);
         if (!n) continue;
         if (n.classList.contains('mp-label-dot') !== pl.dot) n.classList.toggle('mp-label-dot', pl.dot);
