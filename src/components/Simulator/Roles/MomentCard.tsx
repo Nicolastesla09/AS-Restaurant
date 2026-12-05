@@ -66,8 +66,9 @@ export const MomentCard: React.FC<Props> = ({ lang, model, now, phone, reduced, 
             {!phone && <kbd className="ml-auto rounded border border-[#5E463E]/30 px-1 text-[10px] text-[#5E463E]">M</kbd>}
           </div>
           {card.speech && <p className={`${phone ? 'line-clamp-2' : ''} my-1 italic`} data-testid="moment-speech">“{card.speech}”</p>}
-          <div className={`flex ${phone ? 'flex-col' : 'flex-wrap'} gap-1`}>
-            {card.buttons.map((b) => (
+          <div className={`flex ${phone ? 'flex-row' : 'flex-wrap'} gap-1`}>
+            {/* the phone shows the first answer and the polite no (minimal on a small screen); the keyboard and the desktop card keep all */}
+            {card.buttons.filter((b, i) => !phone || i === 0 || b.tone === 'decline').map((b) => (
               <button
                 key={b.id}
                 type="button"
@@ -78,7 +79,7 @@ export const MomentCard: React.FC<Props> = ({ lang, model, now, phone, reduced, 
                   else if (b.action === 'say_new' && b.lineId) onAct({ kind: 'couple_say', momentId: 'new', lineId: b.lineId });
                   else if (b.action === 'say' && b.lineId && card.momentId) onAct({ kind: 'couple_say', momentId: card.momentId, lineId: b.lineId });
                 }}
-                className={`min-h-[44px] rounded-xl border px-2 font-semibold touch-manipulation focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-[#C24522] ${b.tone === 'decline' ? 'border-[#5E463E]/40 bg-white text-[#241916]' : 'border-[#7A1F1A] bg-[#D8433A] text-white'}`}
+                className={`min-h-[44px] ${phone ? 'flex-1 leading-tight' : ''} rounded-xl border px-2 font-semibold touch-manipulation focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-[#C24522] ${b.tone === 'decline' ? 'border-[#5E463E]/40 bg-white text-[#241916]' : 'border-[#7A1F1A] bg-[#D8433A] text-white'}`}
               >
                 {b.label}
               </button>

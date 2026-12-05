@@ -154,7 +154,7 @@ export interface MiniPhoenix {
   highFive(): void;
   /** The closing beat: jump to the day-end card (Bỏ qua), read its state, or start a fresh ambient day (Ngày mới). */
   skipClosing(): void;
-  closingState(): { phase: BeatPhase; total: number; skipped: boolean; reduced: boolean; lights: number; porch: boolean; path: number };
+  closingState(): { phase: BeatPhase; total: number; skipped: boolean; reduced: boolean; lights: number; porch: boolean; path: number; seen: BeatPhase[]; minLights: number };
   newDay(spec: SessionSpec): void;
   /** The staff sign text while someone is on a break; the host controls it from the BRB buttons and events. */
   readonly activeSession: SessionKind;
@@ -1102,7 +1102,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       needsDraw = true;
       requestRender();
     },
-    closingState: () => closing?.state() ?? { phase: 'off' as BeatPhase, total: 0, skipped: false, reduced, lights: 1, porch: false, path: 0 },
+    closingState: () => closing?.state() ?? { phase: 'off' as BeatPhase, total: 0, skipped: false, reduced, lights: 1, porch: false, path: 0, seen: [] as BeatPhase[], minLights: 1 },
     newDay(spec) {
       if (!simulate || !actors) return;
       storyBridge?.dispose();

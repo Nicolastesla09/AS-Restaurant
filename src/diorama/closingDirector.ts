@@ -35,7 +35,7 @@ export interface ClosingDirector {
   readonly phase: BeatPhase;
   readonly active: boolean;
   /** Debug and tests: the beat's own numbers. */
-  state(): { phase: BeatPhase; total: number; skipped: boolean; reduced: boolean; lights: number; porch: boolean; path: number };
+  state(): { phase: BeatPhase; total: number; skipped: boolean; reduced: boolean; lights: number; porch: boolean; path: number; seen: BeatPhase[]; minLights: number };
 }
 
 export function createClosingDirector(d: ClosingDeps): ClosingDirector {
@@ -51,9 +51,13 @@ export function createClosingDirector(d: ClosingDeps): ClosingDirector {
   let pendingStart = false;
   /** The last phase entered; 'card' stays until `reset` so the host (and tests) can see that the beat finished. */
   let last: BeatPhase = 'off';
+  /** Every phase entered since the beat began (tests assert the order; sampling would miss short phases). */
+  let seen: BeatPhase[] = [];
+  let minLights = 1;
 
   const setLights = (v: number) => {
     lights = v;
+    minLights = Math.min(minLights, v);
     d.setLights(v);
   };
   const setPorch = (on: boolean) => {
@@ -64,6 +68,7 @@ export function createClosingDirector(d: ClosingDeps): ClosingDirector {
 
   const enter = (phase: BeatPhase) => {
     last = phase;
+    seen.push(phase);
     const a = d.actors();
     const reduced = d.reduced();
     d.onPhase(phase, { skipped: beat?.skipped ?? false, reduced, speaker });
@@ -153,6 +158,8 @@ export function createClosingDirector(d: ClosingDeps): ClosingDirector {
         beat = createClosingBeat(d.reduced());
         arrived = false;
         fraction = 0;
+        seen = [];
+        minLights = 1;
         run(beat.start());
       }
     },
@@ -182,6 +189,8 @@ export function createClosingDirector(d: ClosingDeps): ClosingDirector {
     reset() {
       beat = null;
       last = 'off';
+      seen = [];
+      minLights = 1;
       fade = null;
       pendingStart = false;
       setLights(1);
@@ -191,7 +200,7 @@ export function createClosingDirector(d: ClosingDeps): ClosingDirector {
       a?.script.hide(false);
     },
     state() {
-      return { phase: last, total: beat?.total ?? totalAtCard,  skipped: beat?.skipped ?? false, reduced: beat?.reduced ?? d.reduced(), lights, porch, path: fraction };
+      return { phase: last, total: beat?.total ?? totalAtCard,  skipped: beat?.skipped ?? false, reduced: beat?.reduced ?? d.reduced(), lights, porch, path: fraction, seen: [...seen], minLights: Math.min(minLights, lights) };
     },
   };
 }
