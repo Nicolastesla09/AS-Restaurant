@@ -11,7 +11,7 @@ export interface TargetPlacement {
 }
 
 /** Where to draw a target whose projected position is (px, py) inside a w x h box; `px`/`py` null when it is behind the camera. */
-export function placeTarget(px: number | null, py: number | null, w: number, h: number, margin = 28, behind = false): TargetPlacement {
+export function placeTarget(px: number | null, py: number | null, w: number, h: number, margin = 28, behind = false, arrowInsetY = 0): TargetPlacement {
   if (w <= 0 || h <= 0 || px === null || py === null) return { kind: 'none', x: 0, y: 0, angle: 0 };
   const inside = !behind && px >= margin && px <= w - margin && py >= margin && py <= h - margin;
   if (inside) return { kind: 'ring', x: px, y: py, angle: 0 };
@@ -26,7 +26,7 @@ export function placeTarget(px: number | null, py: number | null, w: number, h: 
   }
   if (Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6) dy = 1;
   const sx = dx === 0 ? Infinity : (dx > 0 ? w - margin - cx : margin - cx) / dx;
-  const sy = dy === 0 ? Infinity : (dy > 0 ? h - margin - cy : margin - cy) / dy;
+  const sy = dy === 0 ? Infinity : (dy > 0 ? h - margin - arrowInsetY - cy : margin + arrowInsetY - cy) / dy;
   const s = Math.min(sx, sy);
   return { kind: 'arrow', x: cx + dx * s, y: cy + dy * s, angle: (Math.atan2(dy, dx) * 180) / Math.PI };
 }
@@ -55,7 +55,7 @@ export function createTargetRing(container: HTMLElement, reduced: () => boolean)
   let shown: 'ring' | 'arrow' | 'none' = 'none';
   return {
     place(px, py, behind = false) {
-      const p = placeTarget(px, py, container.clientWidth, container.clientHeight, 28, behind);
+      const p = placeTarget(px, py, container.clientWidth, container.clientHeight, 28, behind, 40);
       shown = p.kind;
       ring.hidden = p.kind !== 'ring';
       arrow.hidden = p.kind !== 'arrow';

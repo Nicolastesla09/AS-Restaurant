@@ -79,7 +79,7 @@ export const MomentCard: React.FC<Props> = ({ lang, model, now, phone, reduced, 
                   else if (b.action === 'say_new' && b.lineId) onAct({ kind: 'couple_say', momentId: 'new', lineId: b.lineId });
                   else if (b.action === 'say' && b.lineId && card.momentId) onAct({ kind: 'couple_say', momentId: card.momentId, lineId: b.lineId });
                 }}
-                className={`min-h-[44px] ${phone ? 'flex-1 leading-tight' : ''} rounded-xl border px-2 font-semibold touch-manipulation focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-[#C24522] ${b.tone === 'decline' ? 'border-[#5E463E]/40 bg-white text-[#241916]' : 'border-[#7A1F1A] bg-[#D8433A] text-white'}`}
+                className={`min-h-[44px] ${phone ? 'flex-1 leading-tight' : ''} rounded-xl border px-2 font-semibold touch-manipulation focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-[#C24522] ${b.tone === 'decline' ? 'border-[#5E463E]/40 bg-white text-[#241916]' : 'border-[#7A1F1A] bg-[#C0392B] text-white'}`}
               >
                 {b.label}
               </button>

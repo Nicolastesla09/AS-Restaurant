@@ -6,6 +6,8 @@ interface Props {
   lang: 'vi' | 'en';
   view: GuidanceView;
   phone: boolean;
+  /** A moment card is up on a phone: the hints give way to it (they have their own guidance there). */
+  hidden?: boolean;
   /** Phone walk-in guest: the six checklist steps as dots instead of the chip (the chip text opens on tap). */
   dots?: { id: string; state: 'done' | 'current' | 'todo' }[];
   dotsLabel?: string;
@@ -13,10 +15,10 @@ interface Props {
 }
 
 /** The objective chip and the hint toast: small, dismissible, aria-hidden for the glow (the text itself is read through the log). */
-export const StoryOverlay: React.FC<Props> = ({ lang, view, phone, dots, dotsLabel, onDismiss }) => {
+export const StoryOverlay: React.FC<Props> = ({ lang, view, phone, hidden, dots, dotsLabel, onDismiss }) => {
   const [open, setOpen] = useState(false);
   const o = view.objective;
-  if (!o && !view.toast && !dots) return null;
+  if (hidden || (!o && !view.toast && !dots)) return null;
   const text = view.chapterDone ? STORY.texts.chapterDone[lang] : o?.text[lang];
   return (
     <div

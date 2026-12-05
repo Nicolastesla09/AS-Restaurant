@@ -46,7 +46,7 @@ export const ClosingOverlay: React.FC<Props> = ({ lang, view, dayEnd, hasReport,
         aria-hidden="true"
       />
       {running && (
-        <button type="button" onClick={onSkip} data-testid="closing-skip" className={`pointer-events-auto absolute ${phone ? 'top-2 right-2' : 'top-3 right-3'} rounded-full bg-[#1E1633]/85 text-white border border-[#FFD27A] px-3 min-h-[44px] text-xs font-semibold`}>
+        <button type="button" onClick={onSkip} data-testid="closing-skip" className={`pointer-events-auto absolute ${phone ? 'top-[68px] right-2' : 'top-3 right-3'} rounded-full bg-[#1E1633]/85 text-white border border-[#FFD27A] px-3 min-h-[44px] text-xs font-semibold`}>
           {lang === 'vi' ? 'Bỏ qua' : 'Skip'}
         </button>
       )}

@@ -36,6 +36,8 @@ export interface GuidanceArgs {
   saved?: Partial<Record<RoleId, string[]>>;
   /** Called with the finished ids of the role whenever an objective completes. */
   onProgress?: (role: RoleId, ids: string[]) => void;
+  /** Every new objective and every toast, for the activity log (screen readers); throttled to one line per 2 s, objectives always. */
+  say?: (kind: 'goal' | 'hint', text: L2) => void;
 }
 
 export function useGuidance(a: GuidanceArgs) {
@@ -63,6 +65,7 @@ export function useGuidance(a: GuidanceArgs) {
   const viewRef = useRef(view);
   const toastKey = useRef(0);
   const toastShownAt = useRef(new Map<number, number>());
+  const lastSayAt = useRef(0);
   useEffect(() => {
     argsRef.current = a;
     viewRef.current = view;
@@ -111,6 +114,14 @@ export function useGuidance(a: GuidanceArgs) {
         if (e.kind === 'note') next = { ...next, note: e.text };
       }
       if (prev.toast && next.toast === prev.toast && now - (toastShownAt.current.get(prev.toast.key) ?? (toastShownAt.current.set(prev.toast.key, now), now)) > cfg.toastShowMs) next = { ...next, toast: null };
+      if (next.objective && next.objective.id !== prev.objective?.id) {
+        c.say?.('goal', next.objective.text);
+        lastSayAt.current = now;
+      }
+      if (next.toast && next.toast !== prev.toast && now - lastSayAt.current >= 2000) {
+        c.say?.('hint', next.toast.text);
+        lastSayAt.current = now;
+      }
       if (next.objective !== prev.objective || next.toast !== prev.toast || next.glow !== prev.glow || next.note !== prev.note || next.assisted !== prev.assisted || next.chapterDone !== prev.chapterDone) setView(next);
     }, 400);
     return () => window.clearInterval(id);
@@ -119,7 +130,11 @@ export function useGuidance(a: GuidanceArgs) {
   const dismiss = useCallback(() => setView((v) => ({ ...v, toast: null, glow: null, note: null })), [setView]);
   const repeat = useCallback(() => {
     const out = engine.repeat({ nowMs: performance.now(), active: viewRef.current.objective, mode: argsRef.current.mode });
-    for (const e of out) if (e.kind === 'toast') setView((v) => ({ ...v, toast: { key: ++toastKey.current, text: e.text } }));
+    for (const e of out) {
+      if (e.kind !== 'toast') continue;
+      setView((v) => ({ ...v, toast: { key: ++toastKey.current, text: e.text } }));
+      argsRef.current.say?.('hint', e.text);
+    }
   }, [engine, setView]);
   const restart = useCallback(() => {
     tracker?.reset();

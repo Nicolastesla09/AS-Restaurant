@@ -324,10 +324,11 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
     who: playedWho,
     mode: prefs.guidance,
     speed,
-    quiet: drawerOpen || !!role.pending || !!(snapshot && role.playing && openBuild(snapshot, roleOf(snapshot, role.playing.target))),
+    quiet: drawerOpen || !!snapshot?.couple?.open?.awaitPlayer || !!role.pending || !!(snapshot && role.playing && openBuild(snapshot, roleOf(snapshot, role.playing.target))),
     guestId: role.playing && role.playing.target.kind === 'guest' ? role.playing.target.id : null,
     saved: prefs.storyDone,
     onProgress: (r, ids) => progressRef.current(r, ids),
+    say: (kind, text) => pushLog(`${kind === 'goal' ? (langRef.current === 'vi' ? 'Mục tiêu' : 'Goal') : langRef.current === 'vi' ? 'Gợi ý' : 'Hint'}: ${text[langRef.current]}`),
   });
   const closingBeat = useClosingBeat({ speedByKind, changeSpeed, pushLog, langRef });
   const closingPhaseRef = useRef(closingBeat.onPhase);
@@ -1339,7 +1340,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
           onReport={() => setRehearsalOpen(true)}
           onStay={() => closingBeat.setCardOpen(false)}
         />
-        {playing && playedRole && <StoryOverlay lang={lang} view={guidance.view} phone={phoneActive} dots={phoneActive && playedRole === 'guest_walk' && snapshot && playedGuest ? walkChecklist(snapshot, playedGuest).steps : undefined} dotsLabel={ROLE_TEXT[lang].checklist} onDismiss={guidance.dismiss} />}
+        {playing && playedRole && <StoryOverlay lang={lang} view={guidance.view} phone={phoneActive} hidden={phoneActive && moment.card !== null} dots={phoneActive && playedRole === 'guest_walk' && snapshot && playedGuest ? walkChecklist(snapshot, playedGuest).steps : undefined} dotsLabel={ROLE_TEXT[lang].checklist} onDismiss={guidance.dismiss} />}
         <BenchOverlay lang={lang} snapshot={snapshot} role={snapshot && playing ? playedRole : null} phoneMode={phoneActive} portrait={phoneActive ? phoneAttr === 'portrait' : narrow} reducedMotion={reducedMotion} onAct={role.act} />
         {playing && playedRole && !phoneActive && <RoleTopBar lang={lang} label={playedLabel} fs={fs} toast={role.toast} onExit={() => role.exit()} />}
         {fs && (phoneActive ? role.result : playing || role.result) && roleBottom}
