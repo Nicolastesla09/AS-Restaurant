@@ -52,6 +52,7 @@ import { createVisualRng } from './visualRng.ts';
 import { createRain, type RainFx } from './weather/rain.ts';
 import { createCity, type CityFx } from './city/build.ts';
 import { createDowntown, downtownPlacement, loadDowntownDoc, type DowntownDoc, type DowntownFx, type DowntownTier } from './city/downtown.ts';
+import { createSkyline, type SkylineFx } from './city/skyline.ts';
 import { city as cityData, type StoreKind } from '../story/city.ts';
 import { flashEnvelope, FLASH_COLOR, newLightning, stepLightning, type LightningState } from './weather/lightning.ts';
 import { weatherLook, type FlashMode, type WeatherLook } from './weather/look.ts';
@@ -244,6 +245,8 @@ export interface MiniPhoenix {
     /** Perf tooling only: the WebGL renderer and the sun, to switch single costs off and measure them. */
     renderer: WebGLRenderer;
     sun: DirectionalLight;
+    /** The far skyline LOD: switched on by the tier, drawn now, on screen now (frustum), and its size; null without the OpenStreetMap data. */
+    skyline(): { enabled: boolean; shown: boolean; inView: boolean; towers: number; triangles: number } | null;
   };
   /** Re-reads the container size (full screen on iOS, where the visual viewport changes without a ResizeObserver entry). */
   resize(): void;
@@ -398,6 +401,8 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     cityFx?.setVisible(q.cityDetail);
     cityFx?.setPlaneCap(!q.cityDetail ? 0 : q.tier === 'high' ? 3 : 2);
     downtownFx?.setTier(downtownTierOf(q.tier));
+    skylineFx?.setEnabled(q.tier !== 'saver');
+    checkDowntownView();
     applyWeather();
     options.onQuality?.(q);
   };
@@ -411,6 +416,9 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
   let cityFx: CityFx | null = null;
   // OpenStreetMap downtown backdrop: loaded next to the scene, static, culled as one block (src/diorama/city/downtown.ts)
   let downtownFx: DowntownFx | null = null;
+  // the far skyline LOD (tallest towers in one mesh behind the ridge): everywhere except the Downtown view; off on Battery saver
+  let skylineFx: SkylineFx | null = null;
+  let skyLook: { horizon: string; daylight: number; dir: [number, number, number] } | null = null;
   let downtownInView = false;
   let downtownLabels = false;
   const downtownTierOf = (t: QualityTier): DowntownTier => (t === 'saver' ? 'saver' : t === 'low' ? 'low' : 'full');
@@ -422,18 +430,32 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     cam.updateMatrixWorld(true);
     downtownMat.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
     downtownFrustum.setFromProjectionMatrix(downtownMat);
-    const inView = views?.mode !== 'interior' && downtownFrustum.intersectsBox(downtownFx.box());
+    const outside = views?.mode !== 'interior';
+    const blockInView = outside && downtownFrustum.intersectsBox(downtownFx.box());
+    // street names (and the detailed block, once the skyline LOD is on) belong to the Downtown view: the camera centred over the block,
+    // not merely peeking in. Everywhere else the skyline LOD stands in for it, so the two never show together.
+    const e = downtownFx.extent();
+    const over = blockInView && rig!.target.x >= e.minX && rig!.target.x <= e.maxX && rig!.target.z >= e.minZ && rig!.target.z <= e.maxZ;
+    const lod = !!skylineFx && skylineFx.enabled;
+    downtownFx.setBlockShown(!lod || over);
+    skylineFx?.setSuppressed(over);
+    const inView = (downtownFx.blockShown && blockInView) || (!!skylineFx && skylineFx.shown && outside && downtownFrustum.intersectsBox(skylineFx.box()));
     if (inView !== downtownInView) {
       downtownInView = inView;
       options.onDowntownView?.(inView);
     }
-    // street names show while the camera is centred over the downtown block (the Downtown view), not while it only peeks in
-    const e = downtownFx.extent();
-    const over = inView && rig!.target.x >= e.minX && rig!.target.x <= e.maxX && rig!.target.z >= e.minZ && rig!.target.z <= e.maxZ;
     if (over !== downtownLabels) {
       downtownLabels = over;
       downtownFx.setLabels(over);
     }
+  };
+  const skylineInFrustum = (): boolean => {
+    const cam = rig?.camera;
+    if (!skylineFx || !cam || views?.mode === 'interior') return false;
+    cam.updateMatrixWorld(true);
+    downtownMat.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    downtownFrustum.setFromProjectionMatrix(downtownMat);
+    return skylineFx.shown && downtownFrustum.intersectsBox(skylineFx.box());
   };
   let speedNow = 15;
   let weatherSnap: SnapshotWeather | null = null;
@@ -564,6 +586,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     const state = sky.setLocalSec(sec);
     cityFx?.setLights(sec, nightAmount);
     downtownFx?.setNight(nightAmount);
+    skylineFx?.setNight(nightAmount);
     if (cityFx && quality.settings.cityDetail && active === 'story') cityFx.setClock(sec, weatherSnap?.id ?? 'clear', speedNow, reduced);
     noteSun();
     hemiBase.copy(hemi.color);
@@ -983,6 +1006,10 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       lon: sceneConfig.lon,
       rotationDeg: sceneConfig.rotation_deg,
       date: baseDate,
+      onLook: (look, state) => {
+        skyLook = { horizon: look.horizon, daylight: state.daylight, dir: state.direction };
+        skylineFx?.setSky(look.horizon, state.daylight, state.direction);
+      },
       onLights: (amount) => {
         scene3d.factory.setNight(amount);
         actors?.setNight(amount);
@@ -1120,6 +1147,14 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
         downtownFx = createDowntown(osmDoc, scene3d.factory.gradientMap, downtownPlacement);
         downtownFx.setTier(downtownTierOf(quality.settings.tier));
         scene.add(downtownFx.object);
+        const sk = downtownPlacement.skyline;
+        if (sk) {
+          skylineFx = createSkyline(osmDoc, downtownPlacement, sk);
+          skylineFx.setEnabled(quality.settings.tier !== 'saver');
+          skylineFx.setNight(nightAmount);
+          if (skyLook) skylineFx.setSky(skyLook.horizon, skyLook.daylight, skyLook.dir);
+          scene.add(skylineFx.object);
+        }
         const de = downtownFx.extent();
         // the towers rise on screen, so the pan limit reaches further north than the ground slab does
         scene3d.bounds.expandByPoint(new Vector3(de.minX, 0, de.minZ - downtownFx.box().max.y * 0.9));
@@ -1468,6 +1503,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
         },
         fx,
         post,
+        skyline: () => (skylineFx ? { enabled: skylineFx.enabled, shown: skylineFx.shown, inView: skylineInFrustum(), ...skylineFx.stats() } : null),
         snapToWalkable: (x: number, z: number) => actors?.snapToWalkable(x, z) ?? null,
         followState: () =>
           followId && followRig
@@ -1521,6 +1557,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       canvas.removeEventListener('pointerup', onPointerUp);
       cityFx?.dispose();
       downtownFx?.dispose();
+      skylineFx?.dispose();
       rain?.dispose();
       veil.remove();
       flashEl.remove();

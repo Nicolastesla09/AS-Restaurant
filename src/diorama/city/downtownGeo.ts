@@ -33,6 +33,8 @@ export interface DowntownPlacement {
   saverTowers: number;
   trees: boolean;
   shot: { halfH: number };
+  /** The far skyline LOD (src/diorama/city/skylineGeo.ts) and how hazy it is (0..1 toward the sky's horizon colour). */
+  skyline?: { towers: number; x: number; z: number; scale: number; depth: number; haze: number };
   name: { vi: string; en: string };
 }
 

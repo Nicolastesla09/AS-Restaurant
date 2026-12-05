@@ -77,6 +77,9 @@ export interface DowntownFx {
   setTier(t: DowntownTier | 'off'): void;
   /** Night amount 0..1: the lit windows come on. */
   setNight(amount: number): void;
+  /** The detailed block is drawn (true) or hidden for the skyline LOD to stand in for it (false). */
+  setBlockShown(on: boolean): void;
+  readonly blockShown: boolean;
   /** Street names (Central Ave, Washington St, Jefferson St, Van Buren St): only at the Downtown view. */
   setLabels(on: boolean): void;
   /** Ground-plane box of everything drawn (for the pan limits). */
@@ -228,9 +231,10 @@ export function createDowntown(doc: DowntownDoc, gradientMap: DataTexture | null
 
   let tier: DowntownTier | 'off' = 'full';
   let labelsOn = false;
+  let blockOn = true;
   let night = 0;
   const apply = () => {
-    group.visible = tier !== 'off';
+    group.visible = tier !== 'off' && blockOn;
     walls.visible = tier === 'full' || tier === 'low';
     flat.visible = tier === 'full' || tier === 'low';
     saver.visible = tier === 'saver';
@@ -247,6 +251,14 @@ export function createDowntown(doc: DowntownDoc, gradientMap: DataTexture | null
       if (t === tier) return;
       tier = t;
       apply();
+    },
+    setBlockShown(on) {
+      if (on === blockOn) return;
+      blockOn = on;
+      apply();
+    },
+    get blockShown() {
+      return tier !== 'off' && blockOn;
     },
     setNight(amount) {
       const a = Math.max(0, Math.min(1, amount));
