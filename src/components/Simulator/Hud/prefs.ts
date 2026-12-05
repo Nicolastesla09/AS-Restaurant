@@ -2,6 +2,7 @@
 // without it (private windows, blocked storage).
 export type QualityPref = 'auto' | 'saver' | 'low' | 'medium' | 'high';
 import type { NameMode } from '../../../diorama/labels.ts';
+import type { RoleId } from '../../../sim/types.ts';
 export type { NameMode };
 export const ASSIST_CHOICES = [30, 60, 90, 180] as const;
 
@@ -19,10 +20,23 @@ export interface Prefs {
   phoneMode: 'on' | 'off' | null;
   /** Story guidance (v6 6.4): auto = story hints plus help when stuck, story = objective hints only, stuck = only when idle or confused, off = none. */
   guidance: 'auto' | 'story' | 'stuck' | 'off';
+  /** Finished story objective ids per role (v6 6.7); nothing else about a story is stored. Cleared by Chơi lại cốt truyện. */
+  storyDone: Partial<Record<RoleId, string[]>>;
 }
 
-export const DEFAULT_PREFS: Prefs = { nameMode: 'all', assistSec: 90, soundOn: true, volume: 0.6, quality: 'auto', phoneMode: null, guidance: 'auto' };
+export const DEFAULT_PREFS: Prefs = { nameMode: 'all', assistSec: 90, soundOn: true, volume: 0.6, quality: 'auto', phoneMode: null, guidance: 'auto', storyDone: {} };
 export const PREFS_KEY = 'mini_phoenix_prefs_v1';
+
+const ROLES: readonly RoleId[] = ['cook', 'cashier', 'owner', 'guest_walk', 'guest_car'];
+function sanitizeStoryDone(raw: unknown): Prefs['storyDone'] {
+  const out: Prefs['storyDone'] = {};
+  if (typeof raw !== 'object' || raw === null) return out;
+  for (const role of ROLES) {
+    const v = (raw as Record<string, unknown>)[role];
+    if (Array.isArray(v)) out[role] = v.filter((x): x is string => typeof x === 'string' && x.length <= 40).slice(0, 40);
+  }
+  return out;
+}
 
 export function sanitizePrefs(raw: unknown): Prefs {
   const o = (typeof raw === 'object' && raw !== null ? raw : {}) as Partial<Record<keyof Prefs | 'nameTags', unknown>>;
@@ -41,6 +55,7 @@ export function sanitizePrefs(raw: unknown): Prefs {
     quality,
     phoneMode: o.phoneMode === 'on' || o.phoneMode === 'off' ? o.phoneMode : null,
     guidance: o.guidance === 'story' || o.guidance === 'stuck' || o.guidance === 'off' ? o.guidance : 'auto',
+    storyDone: sanitizeStoryDone(o.storyDone),
   };
 }
 

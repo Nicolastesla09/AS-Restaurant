@@ -49,9 +49,9 @@ test('preferences: defaults, sanitising and storage round trip', () => {
   assert.deepEqual(sanitizePrefs({ volume: 7, quality: 'ultra', nameTags: 'yes' }), { ...DEFAULT_PREFS, volume: 1 });
   const store = new Map<string, string>();
   const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
-  savePrefs({ nameMode: 'staff', assistSec: 30, soundOn: false, volume: 0.25, quality: 'low', phoneMode: 'on', guidance: 'story' }, storage);
+  savePrefs({ nameMode: 'staff', assistSec: 30, soundOn: false, volume: 0.25, quality: 'low', phoneMode: 'on', guidance: 'story', storyDone: { cook: ['cook.walk'] } }, storage);
   assert.ok(store.has(PREFS_KEY));
-  assert.deepEqual(loadPrefs(storage), { nameMode: 'staff', assistSec: 30, soundOn: false, volume: 0.25, quality: 'low', phoneMode: 'on', guidance: 'story' });
+  assert.deepEqual(loadPrefs(storage), { nameMode: 'staff', assistSec: 30, soundOn: false, volume: 0.25, quality: 'low', phoneMode: 'on', guidance: 'story', storyDone: { cook: ['cook.walk'] } });
   assert.equal(sanitizePrefs({ nameTags: false }).nameMode, 'off'); // the v4 switch
   assert.equal(sanitizePrefs({ assistSec: 45 }).assistSec, 90);
   assert.deepEqual(loadPrefs({ getItem: () => '{bad json' }), DEFAULT_PREFS);
@@ -65,4 +65,10 @@ test('markdown reader handles the headings, bullets and the credits table', () =
   assert.deepEqual(blocks[3], { type: 'table', header: ['A', 'B'], rows: [['x', 'y']] });
   assert.equal(blocks[4].type, 'paragraph');
   assert.equal(blocks.length >= 5, true);
+});
+
+test('preferences: storyDone keeps only known roles and short string ids', () => {
+  const p = sanitizePrefs({ storyDone: { cook: ['cook.walk', 7, 'x'.repeat(80)], ghost: ['a'], owner: 'nope' } });
+  assert.deepEqual(p.storyDone, { cook: ['cook.walk'] });
+  assert.deepEqual(sanitizePrefs(null).storyDone, {});
 });

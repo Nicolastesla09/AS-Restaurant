@@ -14,6 +14,8 @@ interface SettingsPanelProps {
   /** Tier the automatic quality control is using right now. */
   activeQuality?: QualityPref;
   onPrefs: (next: Prefs) => void;
+  /** Chơi lại cốt truyện: forgets the finished objectives and restarts the chapter. */
+  onReplayStory?: () => void;
   onOpenCredits: () => void;
   onClose: () => void;
   /** Phone mode switch: "Chế độ điện thoại" on a phone, "Giả lập điện thoại" elsewhere (testing). */
@@ -23,7 +25,7 @@ interface SettingsPanelProps {
 const FIELD = 'min-h-[44px] rounded-lg border border-[#5E463E]/25 bg-white px-2 text-sm text-[#241916]';
 
 /** Settings (plan 10.1): name tags, sound and volume, quality, credits. Preferences are kept on this device. */
-export const SettingsPanel: React.FC<SettingsPanelProps> = ({ open, prefs, t, reducedMotion, soundLive, activeQuality, onPrefs, onOpenCredits, onClose, phone }) => {
+export const SettingsPanel: React.FC<SettingsPanelProps> = ({ open, prefs, t, reducedMotion, soundLive, activeQuality, onPrefs, onReplayStory, onOpenCredits, onClose, phone }) => {
   const closeRef = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     if (!open) return;
@@ -89,6 +91,11 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ open, prefs, t, re
             <option value="off">{t.guidanceOff}</option>
           </select>
         </label>
+        {onReplayStory && (
+          <button type="button" onClick={onReplayStory} className="min-h-[44px] rounded-xl border border-[#5E463E]/30 bg-white px-3 text-sm font-semibold text-[#5E463E] self-start" data-testid="story-replay">
+            {t.storyReplay}
+          </button>
+        )}
 
         <div>
           <label className="flex items-center gap-3 min-h-[44px] text-sm font-semibold">

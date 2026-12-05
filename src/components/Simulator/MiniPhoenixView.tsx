@@ -13,7 +13,7 @@ import { cueFor, CueGate } from '../../services/sceneAudio.ts';
 import { soundService } from '../../services/soundService.ts';
 import { DEFAULT_SIM_INPUTS } from '../../sim/scenario.ts';
 import { ambientInputs } from '../../story/ambient.ts';
-import type { SimEvent, SimReport, SimSnapshot, StaffId } from '../../sim/types.ts';
+import type { RoleId, SimEvent, SimReport, SimSnapshot, StaffId } from '../../sim/types.ts';
 import { createStoryController, type StoryController } from '../../story/controller.ts';
 import { readFirstVisit } from '../../story/firstVisit.ts';
 import {
@@ -65,13 +65,15 @@ import { RolePanel } from './Roles/RolePanel.tsx';
 import { CarHud } from './Roles/CarHud.tsx';
 import { BenchOverlay } from './Roles/BenchOverlay.tsx';
 import { BreadChoice } from './Roles/BreadChoice.tsx';
-import { planTables, tableState } from './Roles/guestModel.ts';
+import { planTables, tableState, walkChecklist } from './Roles/guestModel.ts';
 import { ResultCard } from './Roles/ResultCard.tsx';
 import { RoleSheet, RoleTopBar } from './Roles/RoleHud.tsx';
 import { TablePicker } from './Roles/TablePicker.tsx';
 import { WalkInHud } from './Roles/WalkInHud.tsx';
 import { describeRoleEvent, dockActions, labelOfTarget, panelEntries, roleOf, type DockAction } from './Roles/roleModel.ts';
 import { ROLE_TEXT } from './Roles/roleText.ts';
+import { PlacesList } from './Roles/PlacesList.tsx';
+import { placesFor, type Place } from './Roles/placesModel.ts';
 import { TryRoleDialog } from './Roles/TryRoleDialog.tsx';
 import { useRolePlay } from './Roles/useRolePlay.ts';
 
@@ -114,6 +116,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
   const [landscapeNow, setLandscapeNow] = useState(() => (typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia('(orientation: landscape)').matches : false));
   const [phoneMenuOpen, setPhoneMenuOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [placesFor_, setPlacesFor] = useState<string | null>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [inside, setInside] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -314,6 +317,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
   const roleCards = role.cards;
   const rp = role.playing;
   const playedWho = rp ? `${rp.target.kind}:${rp.target.id}` : null;
+  const progressRef = useRef<(r: RoleId, ids: string[]) => void>(() => {});
   const guidance = useGuidance({
     snapshot,
     role: snapshot && role.playing ? roleOf(snapshot, role.playing.target) : null,
@@ -322,6 +326,8 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
     speed,
     quiet: drawerOpen || !!role.pending || !!(snapshot && role.playing && openBuild(snapshot, roleOf(snapshot, role.playing.target))),
     guestId: role.playing && role.playing.target.kind === 'guest' ? role.playing.target.id : null,
+    saved: prefs.storyDone,
+    onProgress: (r, ids) => progressRef.current(r, ids),
   });
   const closingBeat = useClosingBeat({ speedByKind, changeSpeed, pushLog, langRef });
   const closingPhaseRef = useRef(closingBeat.onPhase);
@@ -471,6 +477,20 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
     }
     setSoundLive(next.soundOn);
   }, []);
+  useEffect(() => {
+    progressRef.current = (r, ids) => {
+      const cur = prefsRef.current;
+      if ((cur.storyDone[r as RoleId] ?? []).join() === ids.join()) return;
+      const next = { ...cur, storyDone: { ...cur.storyDone, [r]: ids } };
+      prefsRef.current = next;
+      setPrefs(next);
+    };
+  });
+  const replayStory = () => {
+    updatePrefs({ ...prefsRef.current, storyDone: {} });
+    guidance.restart();
+    pushLog(lang === 'vi' ? 'Cốt truyện được chơi lại từ đầu.' : 'The story starts again from the beginning.');
+  };
   useEffect(() => {
     if (!ready) return;
     handleRef.current?.setNameMode(prefs.nameMode);
@@ -915,6 +935,15 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
   const playing = role.playing;
   const playedRole = snapshot && playing ? roleOf(snapshot, playing.target) : null;
   const playedLabel = snapshot && playing ? labelOfTarget(snapshot, playing.target, lang, true) : '';
+  // the story target: a ring at the objective's marker (an edge arrow when it is off screen) once the glow step of the hint ladder is reached
+  const targetMarker = playing && guidance.view.glow === 'spot' && guidance.view.objective?.target?.kind === 'spot' ? guidance.view.objective.target.marker : null;
+  useEffect(() => {
+    const h = handleRef.current;
+    h?.setTarget(targetMarker);
+    return () => {
+      h?.setTarget(null);
+    };
+  }, [targetMarker, status.phase]);
   const entries = useMemo(() => panelEntries(snapshot, lang), [snapshot, lang]);
   // the moment card (v6 8.5): only for a played person of the shop (a guest has no partner)
   const playedStaff: StaffId | null = playing && playing.target.kind === 'staff' ? playing.target.id : null;
@@ -932,6 +961,8 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
     pushLog(langRef.current === 'vi' ? 'Một ngày mới ở AS bắt đầu.' : 'A new day at AS begins.');
   }, [closingBeat, pushLog, role, setSnapshot]);
   const rolePlayingRef = useRef(false);
+  const playingKeyRef = useRef<string | null>(null);
+  const placesToggleRef = useRef<() => void>(() => {});
   const pendingOpenRef = useRef(false);
   useEffect(() => {
     rolePlayingRef.current = playing !== null;
@@ -957,6 +988,11 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
       if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA')) return;
       if ((e.key === 'h' || e.key === 'H') && !e.ctrlKey && !e.metaKey && !e.altKey) {
         guidanceRepeatRef.current();
+        return;
+      }
+      if ((e.key === 'g' || e.key === 'G') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        placesToggleRef.current();
         return;
       }
       if (e.ctrlKey || e.metaKey || e.altKey || !/^[1-9]$/.test(e.key)) return;
@@ -1038,7 +1074,23 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
   const playedGuest = snapshot && playing && playing.target.kind === 'guest' ? snapshot.guests.find((g) => g.id === playing.target.id) : undefined;
   const phoneLayoutProp = phoneActive ? ('phone' as const) : ('desktop' as const);
   const guestProps = { lang, fs, layout: phoneLayoutProp, snapshot: snapshot!, speed, assistSec: prefs.assistSec, onSpeed: changeSpeed, onAssist: (sec: number) => updatePrefs({ ...prefs, assistSec: sec }), onAct: role.act };
-  const roleSheet =
+  useEffect(() => {
+    playingKeyRef.current = playing ? `${playing.target.kind}:${playing.target.id}` : null;
+    placesToggleRef.current = () => {
+      setPlacesFor((cur) => (cur === playingKeyRef.current ? null : playingKeyRef.current));
+      if (phoneActive) setDrawerOpen(true);
+    };
+  });
+  const goTo = (place: Place) => {
+    const h = handleRef.current;
+    const res = h && playedRole ? h.placeTarget(playedRole, place.marker) : null;
+    if (res && res.ok) role.act({ kind: 'move_to', target: res.target });
+    else pushLog(STORY_CANT_GO[lang]);
+  };
+  const places = playedRole && playedRole !== 'guest_car' ? placesFor(playedRole, lang, plan) : [];
+  const playingKey = playing ? `${playing.target.kind}:${playing.target.id}` : null;
+  const placesShown = playingKey !== null && placesFor_ === playingKey && places.length > 0;
+  const roleSheetCore =
     snapshot && playing && playedRole ? (
       playedRole === 'guest_walk' ? (
         playedGuest ? <WalkInHud {...guestProps} guest={playedGuest} /> : null
@@ -1067,6 +1119,12 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
         />
       )
     ) : null;
+  const roleSheet = roleSheetCore ? (
+    <>
+      <PlacesList lang={lang} places={places} open={placesShown} onOpen={(o) => setPlacesFor(o ? playingKey : null)} onGo={goTo} />
+      {roleSheetCore}
+    </>
+  ) : null;
   const roleBottom = role.result ? <ResultCard lang={lang} fs={fs} layout={phoneLayoutProp} result={role.result} onClose={role.closeResult} /> : phoneActive ? null : roleSheet;
 
   // phone layout: data-phone on the root, the dock, the drawer and the ≡ menu
@@ -1213,6 +1271,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
         soundLive={soundLive}
         activeQuality={activeTier}
         onPrefs={updatePrefs}
+        onReplayStory={replayStory}
         onOpenCredits={() => setCreditsOpen(true)}
         onClose={() => setSettingsOpen(false)}
         phone={{ active: phoneActive, simulate: !phoneLike, onToggle: phoneToggle }}
@@ -1278,7 +1337,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
           onReport={() => setRehearsalOpen(true)}
           onStay={() => closingBeat.setCardOpen(false)}
         />
-        {playing && playedRole && <StoryOverlay lang={lang} view={guidance.view} phone={phoneActive} onDismiss={guidance.dismiss} />}
+        {playing && playedRole && <StoryOverlay lang={lang} view={guidance.view} phone={phoneActive} dots={phoneActive && playedRole === 'guest_walk' && snapshot && playedGuest ? walkChecklist(snapshot, playedGuest).steps : undefined} dotsLabel={ROLE_TEXT[lang].checklist} onDismiss={guidance.dismiss} />}
         <BenchOverlay lang={lang} snapshot={snapshot} role={snapshot && playing ? playedRole : null} phoneMode={phoneActive} portrait={phoneActive ? phoneAttr === 'portrait' : narrow} reducedMotion={reducedMotion} onAct={role.act} />
         {playing && playedRole && !phoneActive && <RoleTopBar lang={lang} label={playedLabel} fs={fs} toast={role.toast} onExit={() => role.exit()} />}
         {fs && (phoneActive ? role.result : playing || role.result) && roleBottom}

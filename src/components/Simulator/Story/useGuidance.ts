@@ -30,12 +30,23 @@ export interface GuidanceArgs {
   /** A dialog, the bench or the drawer is open. */
   quiet: boolean;
   guestId: string | null;
+  /** Objective ids finished in earlier sessions (Hud/prefs.ts storyDone); the chapter resumes after them. */
+  saved?: Partial<Record<RoleId, string[]>>;
+  /** Called with the finished ids of the role whenever an objective completes. */
+  onProgress?: (role: RoleId, ids: string[]) => void;
 }
 
 export function useGuidance(a: GuidanceArgs) {
   const chapter = a.role ? STORY.roles[a.role] ?? null : null;
   const who = a.who;
-  const tracker = useMemo(() => (who !== undefined && chapter ? createObjectiveTracker(chapter) : null), [chapter, who]);
+  const tracker = useMemo(() => {
+    if (who === undefined || !chapter) return null;
+    const t = createObjectiveTracker(chapter);
+    const known = new Set(chapter.objectives.map((o) => o.id));
+    for (const id of (a.role ? a.saved?.[a.role] : undefined) ?? []) if (known.has(id)) t.done.set(id, { assist: false });
+    return t;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the saved ids are read once when the chapter starts
+  }, [chapter, who]);
   const engine = useMemo(() => (who !== undefined ? createHintEngine(STORY.hints) : createHintEngine(STORY.hints)), [who]);
   const [owned, setOwned] = useState<{ owner: unknown; view: GuidanceView }>({ owner: null, view: EMPTY });
   const view = owned.owner === tracker ? owned.view : EMPTY;
@@ -75,6 +86,7 @@ export function useGuidance(a: GuidanceArgs) {
       if (!snap || !snap.player) return;
       const guest = c.guestId ? snap.guests.find((g) => g.id === c.guestId) : null;
       const step = tracker.feed(pending.current.splice(0), { prompts: snap.player.prompts, guestPhase: guest?.phase ?? null, zone: null, ui: new Set() }, snap.now);
+      if (step.completed.length > 0 && c.role) c.onProgress?.(c.role, [...tracker.done.keys()]);
       const now = performance.now();
       const cfg = STORY.hints;
       rejects.current = rejects.current.filter((r) => now - r.at <= cfg.rejectBurst.withinMs);
@@ -107,5 +119,9 @@ export function useGuidance(a: GuidanceArgs) {
     const out = engine.repeat({ nowMs: performance.now(), active: viewRef.current.objective, mode: argsRef.current.mode });
     for (const e of out) if (e.kind === 'toast') setView((v) => ({ ...v, toast: { key: ++toastKey.current, text: e.text } }));
   }, [engine, setView]);
-  return { view: chapter && a.mode !== 'off' ? view : EMPTY, chapter, onEvents, dismiss, repeat };
+  const restart = useCallback(() => {
+    tracker?.reset();
+    setView(EMPTY);
+  }, [tracker, setView]);
+  return { view: chapter && a.mode !== 'off' ? view : EMPTY, chapter, onEvents, dismiss, repeat, restart };
 }
