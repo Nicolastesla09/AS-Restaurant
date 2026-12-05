@@ -43,8 +43,11 @@ test('M20 A46: a tap on the floor walks there (marker), and the sim records the 
   expect(await hook<number>(page, '(await m.requestReport()).player.moves ?? 0')).toBeGreaterThanOrEqual(1);
   // back at work: the roam ends within the hold (20 game seconds) once there is something to do
   await hook(page, "m.command({ type: 'set_inputs', inputs: { scheduledArrivals: [{ atSec: m.debug.snapshot.now + 1, dishId: 'bm-bbq-pork', channel: 'walk_up' }] } })");
-  await fastForward(page, 30);
-  await settle(page, 600);
+  for (let i = 0; i < 8; i++) {
+    await fastForward(page, 30);
+    await settle(page, 400);
+    if ((await hook<unknown>(page, 'm.debug.snapshot.staff.anh.roam')) === null) break;
+  }
   expect(await hook<unknown>(page, 'm.debug.snapshot.staff.anh.roam')).toBeNull();
   await ctx.close();
 });

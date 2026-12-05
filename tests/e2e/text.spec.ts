@@ -207,7 +207,7 @@ test('M19: diacritics on the bench chips and the bench labels (Ổ lớn, Thịt
   await page.evaluate(() => (window as unknown as { __miniPhoenix: { setQuality(t: string): void } }).__miniPhoenix.setQuality('low'));
   await page.getByTestId('open-role-panel').click();
   await page.getByTestId('role-pick-anh').click();
-  await page.getByTestId('try-role-fullscreen').uncheck();
+  if (await page.getByTestId('try-role-fullscreen').count()) await page.getByTestId('try-role-fullscreen').uncheck();
   await page.getByTestId('try-role-yes').click();
   await page.evaluate(() => {
     const m = (window as unknown as { __miniPhoenix: { command(c: unknown): void; debug: { snapshot: { now: number } } } }).__miniPhoenix;
@@ -238,7 +238,14 @@ test('M19: diacritics on the bench chips and the bench labels (Ổ lớn, Thịt
   const rows = await bench.locator('button, [data-testid="bench-chip"]').evaluateAll((els) =>
     els.map((el) => {
       const cs = getComputedStyle(el);
-      return { text: (el.textContent ?? '').trim().slice(0, 24), fg: cs.color, bg: cs.backgroundColor };
+      // the colour that is really behind the text: the first ancestor with an opaque background
+      let bg = cs.backgroundColor;
+      let up: Element | null = el;
+      while (up && /rgba\(.*,\s*0\)$|transparent/.test(bg)) {
+        up = up.parentElement;
+        bg = up ? getComputedStyle(up).backgroundColor : 'rgb(255, 255, 255)';
+      }
+      return { text: (el.textContent ?? '').trim().slice(0, 24), fg: cs.color, bg };
     })
   );
   const parse = (c: string) => (c.match(/[\d.]+/g) ?? []).map(Number).slice(0, 3);
