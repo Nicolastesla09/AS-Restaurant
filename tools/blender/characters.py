@@ -355,31 +355,43 @@ def hair_part(mb, style):
     elif style == 'curly':  # big soft curls
         for (x, y, z, r) in ((0, 0.0, 1.17, 0.19), (-0.15, 0.0, 1.09, 0.13), (0.15, 0.0, 1.09, 0.13), (0, 0.13, 1.02, 0.16), (-0.12, 0.12, 0.93, 0.1), (0.12, 0.12, 0.93, 0.1), (-0.09, -0.15, 1.16, 0.09), (0.09, -0.15, 1.16, 0.09)):
             blob(mb, (x, y, z), r, r, r * 0.95, B if (x + y) % 0.2 > 0.1 else Lt, 6, 3)
-    elif style == 'curly_short':  # Son: short, dense, tight-ish curls over a tapered cap (v6 9); fixed seed, identical every export
+    elif style == 'curly_short':  # Son (v6 9): the hat-safe part: tapered cap, a ring of curls at the hairline, nape and sides
         build_head(mb, B, 0.014, skip=lambda c: c.z < 1.0 or (c.y < -0.06 and c.z < 1.07) or (abs(c.x) > 0.2 and c.z < 1.04), zmin=0.95, caps=(False, True))
+        rng = random.Random(1995)
+        pattern = (B, Lt, B, D, Lt, B, Lt, D)
+        n = 11  # ring just above the hat rim line, back and sides only (the front stays free for the fringe or a cap brim)
+        for k in range(n):
+            th = math.radians(-100 + 380 * k / n)  # from the right side, round the back, to the left side
+            x, y = math.sin(th), math.cos(th)
+            if y < -0.35:
+                continue
+            r = rng.uniform(0.034, 0.042)
+            blob(mb, (x * 0.262, y * 0.236, 1.0 + (0.012 if k % 2 else 0.0)), r, r, r * 0.9, pattern[k % len(pattern)], 5, 3)
+    elif style == 'curly_short_top':  # Son: the crown curls; hidden by the app under any hat (character.ts hides this part)
         rng = random.Random(1994)
         golden = math.pi * (3.0 - math.sqrt(5.0))
-        cands = []
         n = 150
+        pattern = (B, Lt, B, D, Lt, B, Lt, D)
+        placed = 0
         for i in range(n):
             zz = 1.0 - 2.0 * (i + 0.5) / n
             rr = math.sqrt(max(0.0, 1.0 - zz * zz))
             th = golden * i
-            cands.append((math.cos(th) * rr, math.sin(th) * rr, zz))
-        pattern = (B, Lt, B, D, Lt, B, Lt, D)
-        placed = 0
-        for (ux, uy, uz) in cands:
-            c = V((ux * 0.285, uy * 0.262, 0.99 + uz * 0.255))  # on the cap surface, ellipsoid about the head centre
+            ux, uy = math.cos(th) * rr, math.sin(th) * rr
+            c = V((ux * 0.285, uy * 0.262, 0.99 + zz * 0.255))
             if c.z < 1.06 or (c.y < -0.10 and c.z < 1.10):
                 continue
             if placed >= 31:
                 break
             r = rng.uniform(0.032, 0.048)
             out = rng.uniform(0.004, 0.02)
-            d = V((ux, uy, uz)).normalized()
+            d = V((ux, uy, zz)).normalized()
             blob(mb, (c.x + d.x * out, c.y + d.y * out, c.z + d.z * out), r, r, r * 0.9, pattern[placed % len(pattern)], 5, 3)
             placed += 1
-        for k, fx in enumerate((-0.15, -0.075, 0.0, 0.075, 0.15)):  # fringe along the front hairline, a little forward
+    elif style == 'curly_short_fringe':  # Son: the fringe along the front hairline; hidden under the front cap only
+        rng = random.Random(1996)
+        pattern = (B, Lt, B, D, Lt, B, Lt, D)
+        for k, fx in enumerate((-0.15, -0.075, 0.0, 0.075, 0.15)):
             r = rng.uniform(0.034, 0.044)
             blob(mb, (fx, -0.225 - 0.02, 1.105 + (0.012 if k % 2 else 0.0)), r, r, r * 0.9, pattern[(k * 3) % len(pattern)], 5, 3)
     elif style == 'topknot_short':  # dad-cut with a small upsweep
@@ -391,7 +403,7 @@ def hair_part(mb, style):
     return mb
 
 
-HAIR_STYLES = ['crop', 'sidepart', 'buzz', 'bob', 'long', 'ponytail', 'bun', 'curly', 'curly_short', 'topknot_short', 'bald_gray']
+HAIR_STYLES = ['crop', 'sidepart', 'buzz', 'bob', 'long', 'ponytail', 'bun', 'curly', 'curly_short', 'curly_short_top', 'curly_short_fringe', 'topknot_short', 'bald_gray']
 
 
 # ----------------------------------------------------------------------------- tops, bottoms
@@ -687,8 +699,8 @@ def prop_part(mb, name):
     elif name == 'leash':
         mb.rod((0, 0, 0.0), (0.0, -0.1, -0.12), 0.006, 'ink:4', 4)
     elif name == 'hat_cook':  # Son: cream low toque (head-space, origin at the armature origin)
-        tube(mb, (0, 0, 1.08), (0, 0, 1.18), [(0, 0.25, 0.23), (1, 0.245, 0.225)], SEG_B, 'cream:5', True, None, (False, False))
-        blob(mb, (0, 0.0, 1.235), 0.19, 0.18, 0.09, 'cream:6', 8, 4)
+        tube(mb, (0, 0, 1.08), (0, 0, 1.18), [(0, 0.25, 0.23), (1, 0.245, 0.225)], SEG_B, 'cream:5', True, None, (False, True))  # closed top: no dark gap under the puff
+        blob(mb, (0, 0.0, 1.215), 0.2, 0.19, 0.1, 'cream:6', 8, 4)
     elif name == 'scarf_cook':  # Loan Anh: Saigon-red headscarf, tied at the back
         tube(mb, (0, 0, 1.02), (0, 0, 1.115), [(0, 0.268, 0.242), (0.5, 0.275, 0.248), (1, 0.262, 0.236)], SEG_B, 'red:5', True, None, (False, False))
         blob(mb, (0, 0.235, 1.07), 0.05, 0.04, 0.045, 'red:5', 6, 3)

@@ -341,6 +341,15 @@ test('Son keeps short curly hair (v6 9): curly_short exists in the kit, hats are
   for (const nm of ['bottle', 'can', 'glass_wine', 'glass_beer', 'juice_cup', 'id_card', 'banhmi_wrapped', 'soup_bowl', 'ladle', 'basket']) assert.ok(JSON.stringify(layout).includes(`"${nm}"`), `prop ${nm} in the kit`);
 });
 
+test('Son hair (bug fix): crown and fringe curls are separate kit parts that hats hide; the hat fit only adds a little room', () => {
+  const src = readFileSync('src/diorama/actors/character.ts', 'utf8');
+  assert.ok(src.includes('SK_hair_curly_short_top') && src.includes('SK_hair_curly_short_fringe'));
+  const hairStyles = (layout as unknown as { rig?: { hairStyles?: string[] } }).rig?.hairStyles ?? [];
+  assert.ok(hairStyles.includes('curly_short_top') && hairStyles.includes('curly_short_fringe'));
+  const son = looks.heroes.son as CharacterLook & { hatFit?: { scale: number; lift: number; cap_front?: { scale: number } } };
+  assert.ok(son.hatFit && son.hatFit.scale <= 1.06 && (son.hatFit.cap_front?.scale ?? 1) <= 1.06);
+});
+
 test('v6.1: the home markers load, the closing clips are one-shots, and there is no side_hug', () => {
   assert.ok(JSON.stringify(spots).includes('SPOT_home'));
   assert.ok(JSON.stringify(paths).includes('PATH_walk_home'));

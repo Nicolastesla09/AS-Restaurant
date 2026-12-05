@@ -67,7 +67,7 @@ def dup(ob, arm2=None):
     return o
 
 
-def spawn(base_arm, objs, look, loc, yaw=0.0, clip=None, frame=0, face='neutral', hero=None):
+def spawn(base_arm, objs, look, loc, yaw=0.0, clip=None, frame=0, face='neutral', hero=None, hat=None):
     arm2 = base_arm.copy()
     arm2.data = base_arm.data.copy()
     arm2.animation_data_clear() if hasattr(arm2, 'animation_data_clear') else None
@@ -93,6 +93,11 @@ def spawn(base_arm, objs, look, loc, yaw=0.0, clip=None, frame=0, face='neutral'
     BC.remap_object(f, {})
     made['SK_face'] = f
     add(f"SK_hair_{look['hair']['style']}", 'hair')
+    if look['hair']['style'] == 'curly_short':  # the app hides these under hats (character.ts): the crown under any hat, the fringe under the cap
+        if not hat:
+            add('SK_hair_curly_short_top', 'hair')
+        if hat != 'cap_front':
+            add('SK_hair_curly_short_fringe', 'hair')
     add(f"SK_top_{look['top']['style']}", 'top')
     add(f"SK_bottom_{look['bottom']['style']}", 'bottom')
     for a in look.get('acc', []):
@@ -312,7 +317,7 @@ def fit_hat(arm2, objs, kind, fit):
     return o
 
 
-def son_views(base, objs, out, samples, zoom='close'):
+def son_views(base, objs, out, samples, zoom='close', only=None):
     """Son (curly_short) front / 3/4 / back, bare, with the cook toque and with the front cap (v6 9 checks).
     zoom 'close' is follow-camera distance (perspective-free ortho close-up), 'overview' the default overview pitch."""
     look = LOOKS['heroes']['son']
@@ -322,19 +327,30 @@ def son_views(base, objs, out, samples, zoom='close'):
     close = zoom == 'close'
     sp = 0.9 if close else 1.3
     row = 0.7 if close else 2.0
+    w, h = 1500, 1000
+    if close:  # one render per variant so the rows do not overlap in the frame
+        for hat_name, hat in variants:
+            if only and hat_name != only:
+                continue
+            for wi, (_, yaw) in enumerate(views):
+                arm2, _ = spawn(base, objs, look, (wi * sp, 0, 0), yaw, clip='idle', frame=0, face='smile', hero=True, hat=hat)
+                if hat:
+                    fit_hat(arm2, objs, hat, fit)
+            ground(-1.5, 4 * sp, -1.5, 1.4)
+            hide_originals(base, objs)
+            setup_scene(w, h, samples)
+            camera((sp, 0, 1.0), 1.2, w / h, 10)
+            render(Path(out) / f'son_hair_close_{hat_name}.png')
+        return
     for vi, (_, hat) in enumerate(variants):
         for wi, (_, yaw) in enumerate(views):
-            arm2, _ = spawn(base, objs, look, (wi * sp, -vi * row, 0), yaw, clip='idle', frame=0, face='smile', hero=True)
+            arm2, _ = spawn(base, objs, look, (wi * sp, -vi * row, 0), yaw, clip='idle', frame=0, face='smile', hero=True, hat=hat)
             if hat:
                 fit_hat(arm2, objs, hat, fit)
     ground(-1.5, 4 * sp, -6.5, 1.4)
     hide_originals(base, objs)
-    w, h = 1500, 1000
     setup_scene(w, h, samples)
-    if close:
-        camera((sp, -row, 1.0), 1.2, w / h, 10)
-    else:
-        camera((sp, -2.0, 0.6), 2.4, w / h, 50)
+    camera((sp, -2.0, 0.6), 2.4, w / h, 50)
     render(Path(out) / f'son_hair_{zoom}.png')
 
 
@@ -374,7 +390,7 @@ def main(argv):
         elif w.startswith('pair'):
             pair_views(base, objs, out, samples, w.split(':')[1] if ':' in w else 'hug')
         elif w.startswith('son'):
-            son_views(base, objs, out, samples, w.split(':')[1] if ':' in w else 'close')
+            son_views(base, objs, out, samples, w.split(':')[1] if ':' in w else 'close', w.split(':')[2] if w.count(':') > 1 else None)
         elif w.startswith('clips'):
             clips_sheet(base, objs, out, samples, w.split(':')[1] if ':' in w else 'anh')
 

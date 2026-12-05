@@ -45,8 +45,8 @@ HEROES = {
         **look('skin_tan', 'curly_short', 'hair_black', top('rolled', 'cream:6', 'cream:3', 'cream:4'), bottom('pants', 'ink:4'),
                accs=[acc('towel', 'cream:5', 'jade:3')], scale=1.06),
         'apron': {'kind': 'son', 'main': 'jade:2', 'trim': 'jade:4', 'ties': 'jade:1'},
-        'hatFit': {'scale': 1.08, 'lift': 0.015, 'cap_front': {'scale': 1.24, 'lift': 0.035}},
-        'altApron': 'dusk2:1', 'note': 'Stand-in for Son: short curly hair (curly_short, v6 9), jade (or navy-tone) waist apron, rolled sleeves, towel on the shoulder. The hats are scaled and lifted by hatFit to sit on the curls. Not a likeness.',
+        'hatFit': {'scale': 1.04, 'lift': 0.008, 'cap_front': {'scale': 1.04, 'lift': 0.008}},
+        'altApron': 'dusk2:1', 'note': 'Stand-in for Son: short curly hair (curly_short, v6 9), jade (or navy-tone) waist apron, rolled sleeves, towel on the shoulder. The crown curls hide under any hat and the fringe under the front cap (character.ts); hatFit only adds a little room. Not a likeness.',
     },
 }
 

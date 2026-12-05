@@ -81,15 +81,15 @@
     "ties": "jade:1"
    },
    "hatFit": {
-    "scale": 1.08,
-    "lift": 0.015,
+    "scale": 1.04,
+    "lift": 0.008,
     "cap_front": {
-     "scale": 1.24,
-     "lift": 0.035
+     "scale": 1.04,
+     "lift": 0.008
     }
    },
    "altApron": "dusk2:1",
-   "note": "Stand-in for Son: short curly hair (curly_short, v6 9), jade (or navy-tone) waist apron, rolled sleeves, towel on the shoulder. The hats are scaled and lifted by hatFit to sit on the curls. Not a likeness."
+   "note": "Stand-in for Son: short curly hair (curly_short, v6 9), jade (or navy-tone) waist apron, rolled sleeves, towel on the shoulder. The crown curls hide under any hat and the fringe under the front cap (character.ts); hatFit only adds a little room. Not a likeness."
   }
  },
  "archetypes": {

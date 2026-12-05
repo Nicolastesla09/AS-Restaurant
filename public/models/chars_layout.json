@@ -223,6 +223,8 @@
    "bun",
    "curly",
    "curly_short",
+   "curly_short_top",
+   "curly_short_fringe",
    "topknot_short",
    "bald_gray"
   ],

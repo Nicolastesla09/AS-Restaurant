@@ -141,6 +141,8 @@ export async function loadCharacterKit(baseUrl: string, factory: ToonFactory, si
 
   const partNames = (look: CharacterLook): string[] => {
     const names = ['SK_body', 'SK_face', `SK_hair_${look.hair.style}`, `SK_top_${look.top.style}`, `SK_bottom_${look.bottom.style}`];
+    // Son's curls come in three parts (v6 9): the hat-safe base plus crown and fringe curls that a hat hides (see Character.setHat)
+    if (look.hair.style === 'curly_short') names.push('SK_hair_curly_short_top', 'SK_hair_curly_short_fringe');
     for (const a of look.acc ?? []) names.push(`SK_acc_${a.name}`);
     if (look.apron) names.push(`SK_apron_${look.apron.kind}`);
     return names;
@@ -197,7 +199,12 @@ export async function loadCharacterKit(baseUrl: string, factory: ToonFactory, si
       const sc = look.scale ?? 1;
       const w = look.wide ?? 1;
       group.scale.set(sc * w * ACTOR_SCALE, sc * ACTOR_SCALE, sc * w * ACTOR_SCALE);
-      return new Character({ id, group, mesh, rootBone, uv, f0, f1, faceBase, layout, clips, props, rng: rng.fork(`char:${id}`), geometry: merged, lod, hatFit: look.hatFit });
+      const rangeOf = (n: string): [number, number] | undefined => {
+        const i = names.indexOf(n);
+        return i < 0 ? undefined : ranges[i];
+      };
+      const curls = { crown: rangeOf('SK_hair_curly_short_top'), fringe: rangeOf('SK_hair_curly_short_fringe') };
+      return new Character({ id, group, mesh, rootBone, uv, f0, f1, faceBase, layout, clips, props, rng: rng.fork(`char:${id}`), geometry: merged, lod, hatFit: look.hatFit, curls });
     },
     dispose() {
       material.dispose();
@@ -227,6 +234,8 @@ interface CharacterParts {
   lod: CharacterLod;
   /** Per-look hat fit (v6 9): the hats are scaled and lifted a little so they sit on the look's hair. */
   hatFit?: HatFits;
+  /** Vertex ranges of the curls a hat hides (Sơn): the crown under any hat, the fringe under the front cap. */
+  curls?: { crown?: [number, number]; fringe?: [number, number] };
 }
 
 /** How a hat is adjusted for one look: `scale` about the hat's own base centre, then `lift` metres up. Read from the look. */
@@ -290,9 +299,29 @@ export class Character {
   private hatKind: string | null = null;
   private hatNode: Mesh | null = null;
   private readonly hatFit: HatFits | undefined;
+  private readonly curlHides: Array<{ range: [number, number]; orig: Float32Array; centre: [number, number, number]; hidden: boolean; underHats: (kind: string) => boolean }> = [];
 
   constructor(parts: CharacterParts) {
     this.id = parts.id;
+    const pos = parts.geometry.attributes.position;
+    const addHide = (range: [number, number] | undefined, underHats: (kind: string) => boolean) => {
+      if (!range) return;
+      const orig = new Float32Array((range[1] - range[0]) * 3);
+      const centre: [number, number, number] = [0, 0, 0];
+      for (let i = range[0]; i < range[1]; i++) {
+        const o = (i - range[0]) * 3;
+        orig[o] = pos.getX(i);
+        orig[o + 1] = pos.getY(i);
+        orig[o + 2] = pos.getZ(i);
+        centre[0] += orig[o];
+        centre[1] += orig[o + 1];
+        centre[2] += orig[o + 2];
+      }
+      const n = Math.max(1, range[1] - range[0]);
+      this.curlHides.push({ range, orig, centre: [centre[0] / n, centre[1] / n, centre[2] / n], hidden: false, underHats });
+    };
+    addHide(parts.curls?.crown, () => true);
+    addHide(parts.curls?.fringe, (k) => k === 'cap_front');
     this.hatFit = parts.hatFit;
     this.group = parts.group;
     this.mesh = parts.mesh;
@@ -385,6 +414,7 @@ export class Character {
   setHat(kind: string | null): void {
     if (kind === this.hatKind) return;
     this.hatKind = kind;
+    this.hideCurls(kind);
     this.hatNode?.removeFromParent();
     this.hatNode = null;
     if (!kind) return;
@@ -403,6 +433,24 @@ export class Character {
     m.castShadow = false; // a hat's shadow is lost in the head's own; one fewer pass per hat keeps the draw-call budget
     socket.add(m);
     this.hatNode = m;
+  }
+
+  /** Curls that would poke through a hat are collapsed into the head (inside the skull, rigid with the head bone); back when it comes off. */
+  private hideCurls(kind: string | null): void {
+    const pos = this.geometry.attributes.position;
+    let changed = false;
+    for (const h of this.curlHides) {
+      const want = kind !== null && h.underHats(kind);
+      if (want === h.hidden) continue;
+      h.hidden = want;
+      changed = true;
+      for (let i = h.range[0]; i < h.range[1]; i++) {
+        const o = (i - h.range[0]) * 3;
+        if (want) pos.setXYZ(i, h.centre[0], h.centre[1], h.centre[2]);
+        else pos.setXYZ(i, h.orig[o], h.orig[o + 1], h.orig[o + 2]);
+      }
+    }
+    if (changed) pos.needsUpdate = true;
   }
 
   get hat(): string | null {
