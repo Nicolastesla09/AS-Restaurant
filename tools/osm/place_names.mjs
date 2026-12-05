@@ -41,6 +41,9 @@ export function placeKind(tags, heightM = 0) {
   if (tags.operator && !PUBLIC_OPERATOR.test(tags.operator)) return null;
   const name = displayName(tags.name);
   if (!name || name.length < 4 || name.length > 40 || BRAND_NAME.test(name)) return null;
+  // a gift: no jails, forensic or law-enforcement sites among the labels (Son's review, v7)
+  if (/\b(jail|prison|detention|forensic|correctional|police|sheriff|social security)\b/i.test(name)) return null;
+  if (tags.amenity === 'prison' || tags.amenity === 'police') return null;
   const b = tags.building ?? '';
   if (/^(parking|garage|garages|apartments|residential|hotel|retail|warehouse|industrial|commercial_garage)$/.test(b) && !tags.historic) return null;
   if (tags.amenity === 'townhall' || tags.amenity === 'courthouse' || tags.amenity === 'police' || tags.amenity === 'fire_station' || tags.amenity === 'library' || tags.amenity === 'community_centre' || tags.amenity === 'public_building' || tags.office === 'government' || tags.amenity === 'government' || b === 'government' || b === 'civic' || b === 'public' || b === 'government_office' || tags.amenity === 'prison' || b === 'prison') return 'civic';
