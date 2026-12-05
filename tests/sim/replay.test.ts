@@ -69,6 +69,38 @@ for (const seed of [2026, 7, 99]) {
   });
 }
 
+// v6 (M19): a cook who builds layer by layer, a cashier who writes options, checks IDs and makes drinks
+const SCRIPT_V6: [number, 'anh' | 'son' | 'release'][] = [
+  [60, 'anh'],
+  [900, 'son'],
+  [2300, 'anh'],
+  [3300, 'release'],
+];
+const V6_KINDS = new Set<string>();
+for (const seed of [2026, 7, 99]) {
+  test(`replay: bench builds, option mistakes, ID checks and drink steps replay byte for byte (seed ${seed}, 3 runs)`, () => {
+    const originals = [0, 1, 2].map(() => {
+      const sim = createSim(content, INPUTS, seed);
+      playSession(sim, seed ^ 0xb3ac, UNTIL, SCRIPT_V6);
+      return sim;
+    });
+    const reference = JSON.stringify(originals[0].eventLog());
+    for (const sim of originals) assert.equal(JSON.stringify(sim.eventLog()), reference);
+    const log = originals[0].commandLog();
+    const kinds = new Set(log.flatMap((c) => (c.cmd.type === 'player' ? [c.cmd.action.kind] : [])));
+    for (const k of kinds) V6_KINDS.add(k);
+    assert.ok(kinds.has('take_order') || kinds.has('drink_step') || kinds.has('check_id'), [...kinds].join());
+    for (let run = 0; run < 3; run++) {
+      const again = replay(content, INPUTS, seed, JSON.parse(JSON.stringify(log)), originals[0].now);
+      assert.equal(JSON.stringify(again.eventLog()), reference, `replay run ${run}`);
+    }
+  });
+}
+
+test('replay: the v6 scripts together worked a build and wrote orders', () => {
+  assert.ok(V6_KINDS.has('build_add') && V6_KINDS.has('take_order'), [...V6_KINDS].join());
+});
+
 test('replay: a log without a player gives the same log as the live run, and the log is plain JSON', () => {
   const live = createSim(content, INPUTS, 2026);
   live.command({ type: 'open_shop' });

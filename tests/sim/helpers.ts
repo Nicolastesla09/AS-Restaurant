@@ -61,11 +61,22 @@ export function actionFor(sim: Sim, prompt: PlayerPrompt, rng: { next(): number 
   switch (prompt.kind) {
     case 'cook_step':
     case 'service_step':
+    case 'drink_step':
+    case 'build_start':
       return { kind: prompt.kind, ticketId: prompt.ticketId! };
     case 'take_order': {
       const right = dishOf(sim, prompt.guestId!);
       const dishId = wrong ? ['cn-thit-kho', 'bm-bbq-pork', 'fav-goi-cuon', 'ref-ca-phe-sua-da'].find((d) => d !== right)! : right;
-      return { kind: 'take_order', guestId: prompt.guestId!, dishId, payment: rng.next() < 0.5 ? 'cash' : 'card' };
+      const payment = rng.next() < 0.5 ? 'cash' : 'card';
+      // v6: the options and the drink the guest said (a pâté flip now and then is an option mistake), the ID first for alcohol
+      const g = snap.guests.find((x) => x.id === prompt.guestId);
+      if (g?.idCheck === 'needed' && rng.next() < 0.8) return { kind: 'check_id', guestId: prompt.guestId! };
+      if (g?.order && !wrong) {
+        const spec = g.order.spec;
+        const options = spec ? (({ filling: _f, ...rest }) => (rng.next() < 0.15 ? { ...rest, pate: !rest.pate } : rest))(spec) : undefined;
+        return { kind: 'take_order', guestId: prompt.guestId!, dishId, payment, ...(options ? { options } : {}), drinkId: g.order.drinkId };
+      }
+      return { kind: 'take_order', guestId: prompt.guestId!, dishId, payment };
     }
     case 'greet':
       return { kind: 'greet', guestId: prompt.guestId!, lang: (['vi', 'en', 'mix'] as const)[Math.floor(rng.next() * 3)] };
@@ -113,6 +124,17 @@ export function playSession(sim: Sim, rngSeed: number, untilSec: number, targets
                 ? { type: 'spawn_player_guest', channel: 'drive_thru' }
                 : { type: 'take_control', target: { kind: 'staff', id: what } };
       sim.command(cmd);
+    }
+    if (sim.now % 5 === 2) {
+      // an open build is worked part by part, wrapped now and then, sometimes wrongly
+      const open = sim.snapshot().tickets.find((t) => t.build !== null);
+      if (open && sim.snapshot().player?.role === 'cook' && rng.next() < 0.7) {
+        const r = rng.next();
+        const spec = open.spec!;
+        const part = (['pate', 'mayo', 'filling', 'egg', 'cucumber', 'pickles', 'herbs', 'chili', 'soy'] as const)[Math.floor(rng.next() * 9)];
+        const value = part === 'filling' ? (r < 0.8 ? spec.filling : 'chay') : part === 'chili' ? Math.floor(rng.next() * 3) : rng.next() < 0.8 ? spec[part] : !spec[part];
+        sim.command({ type: 'player', action: r < 0.12 ? { kind: 'build_done', ticketId: open.id } : { kind: 'build_add', ticketId: open.id, part, value } });
+      }
     }
     if (sim.now % 7 === 0) {
       const p = sim.snapshot().player;

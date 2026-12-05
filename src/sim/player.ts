@@ -12,12 +12,12 @@ import type {
 } from './types.ts';
 
 /** What kind of work a task is, for scoping (the engine maps its tasks to these). */
-export type ScopeKind = 'cook_step' | 'take_order' | 'pack_handoff' | 'run' | 'seat' | 'check' | 'bus';
+export type ScopeKind = 'cook_step' | 'drink_step' | 'take_order' | 'pack_handoff' | 'run' | 'seat' | 'check' | 'bus';
 
 /** Tasks that wait for the player instead of being given to the controlled person by the scheduler. */
 export const ROLE_SCOPE: Record<RoleId, ReadonlySet<ScopeKind>> = {
   cook: new Set<ScopeKind>(['cook_step']),
-  cashier: new Set<ScopeKind>(['take_order', 'pack_handoff']),
+  cashier: new Set<ScopeKind>(['take_order', 'pack_handoff', 'drink_step']),
   owner: new Set<ScopeKind>(['seat', 'run', 'check', 'bus']),
   guest_walk: new Set<ScopeKind>(),
   guest_car: new Set<ScopeKind>(),
@@ -50,6 +50,7 @@ export const ACTION_ROLES: Record<PlayerActionKind, readonly RoleId[]> = {
 /** The prompt (action) kind that a scoped task becomes. */
 export const PROMPT_KIND: Record<ScopeKind, PlayerActionKind> = {
   cook_step: 'cook_step',
+  drink_step: 'drink_step',
   take_order: 'take_order',
   pack_handoff: 'service_step',
   run: 'service_step',

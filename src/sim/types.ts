@@ -836,6 +836,9 @@ export interface PlayerReport {
   rejected: number;
   mistakes: number;
   autoAssists: number;
+  /** Player-paced bánh mì builds (v6 5.6): how many, and the mean accuracy over them. */
+  builds?: number;
+  buildAccuracy?: number | null;
 }
 
 export interface SimReport {

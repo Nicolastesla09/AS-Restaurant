@@ -13,7 +13,7 @@ import {
 } from './guests.ts';
 import { createLane, type LaneModel, type LaneNotice } from './lane.ts';
 import { buildRecipeBook, companionStepsFor, portionsFor, stepsForDish, type RecipeBook } from './recipes.ts';
-import { mismatches, PART_ORDER, penalty, priceAdd, verdict } from './banhmi.ts';
+import { accuracy, mismatches, notFor, PART_ORDER, penalty, priceAdd, verdict } from './banhmi.ts';
 import { gameMenu, type GameMenuItem } from './menu.ts';
 import { assistSpec, plainSpec } from './guests.ts';
 import { createReportCollector, type ReportCollector } from './report.ts';
@@ -51,6 +51,7 @@ import type {
   BanhMiContent,
   BanhMiPart,
   BanhMiSpec,
+  FillingId,
   GuestOrder,
   MenuContent,
   DialogueContent,
@@ -151,7 +152,14 @@ interface TicketRec {
   /** What was built at the bench: the ticket's own spec for an AI build (set when the builder step ends). */
   built: BanhMiSpec | null;
   builtBy: 'ai' | 'player' | 'assist' | null;
+  /** The bread chosen at the toast step (v6 3.5): what the sandwich is built on. Null until the toast step starts. */
+  toastBread: 'regular' | 'big' | null;
+  /** An open player-paced build at the bench (v6 3.5); null otherwise. */
+  build: { staff: StaffId; parts: Partial<BanhMiSpec>; startedAt: number; lastAddAt: number } | null;
 }
+
+/** A player-paced build has no end of its own: its job finishes when the player wraps it (or the assist does). */
+const OPEN_END = 1e9;
 
 type Job =
   | { id: number; kind: 'step'; finishAt: number; staff: StaffId | null; ticket: TicketRec; stepIndex: number; unit: number | null }
@@ -549,11 +557,11 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     emit({ t: now, type: 'id_checked', guestId: g.id, staff: who, ok, drinkId: g.order.drinkId ?? '' });
   }
 
-  function startAssignment(a: Assignment<EngineTask>, unitChosen: number | null, now: number) {
+  function startAssignment(a: Assignment<EngineTask>, unitChosen: number | null, now: number, open = false) {
     const task = a.task;
     const person = staff[a.staff];
-    person.busyUntil = now + a.handsSec;
-    person.busySec += a.handsSec;
+    person.busyUntil = open ? now + OPEN_END : now + a.handsSec;
+    person.busySec += open ? 0 : a.handsSec;
     person.at = slotFor(task);
     person.task = task.step.name;
     person.taskTicket = task.ticket?.id ?? null;
@@ -598,12 +606,13 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       jobs.push({ id: nextJob++, kind: 'bus', finishAt: now + a.handsSec, staff: a.staff, tableIndex: task.tableIndex! });
       return;
     }
-    startStep(task, a.staff, a.handsSec, a.penalized, unitChosen, now);
+    startStep(task, a.staff, a.handsSec, a.penalized, unitChosen, now, open);
   }
 
-  function startStep(task: EngineTask, who: StaffId | null, handsSec: number, penalized: boolean, unit: number | null, now: number) {
+  function startStep(task: EngineTask, who: StaffId | null, handsSec: number, penalized: boolean, unit: number | null, now: number, open = false) {
     const t = task.ticket!;
     const ts = t.steps[t.cursor];
+    if (ts.step.name === 'toast' && t.spec) t.toastBread ??= t.spec.bread;
     ts.state = 'running';
     t.running = true;
     t.urgent = false;
@@ -616,7 +625,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
         collector.crispLostNearRotation();
       }
     }
-    const duration = Math.max(handsSec, ts.step.stationSec);
+    const duration = open ? OPEN_END : Math.max(handsSec, ts.step.stationSec);
     if (task.station && unit !== null) {
       const u = stations.get(task.station)!.units[unit];
       u.heldBy = t.id;
@@ -625,7 +634,64 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     }
     emit({ t: now, type: 'step_started', ticketId: t.id, guestId: t.guestId, step: ts.step.name, staff: who, station: ts.step.station, unit, handsSec, penalized });
     jobs.push({ id: nextJob++, kind: 'step', finishAt: now + duration, staff: who, ticket: t, stepIndex: t.cursor, unit });
+    if (open && who) {
+      t.build = { staff: who, parts: {}, startedAt: now, lastAddAt: now };
+      openBuilds.add(t);
+      emit({ t: now, type: 'build_opened', ticketId: t.id, staff: who });
+    }
   }
+
+  const openBuilds = new Set<TicketRec>();
+
+  /** What is on the bread when nothing has been added yet: the toasted bread, nothing else. */
+  function builtSpec(t: TicketRec, parts: Partial<BanhMiSpec>): BanhMiSpec {
+    return {
+      bread: t.toastBread ?? t.spec!.bread,
+      filling: (parts.filling ?? '') as FillingId,
+      pate: parts.pate ?? false,
+      mayo: parts.mayo ?? false,
+      egg: parts.egg ?? false,
+      cucumber: parts.cucumber ?? false,
+      pickles: parts.pickles ?? false,
+      herbs: parts.herbs ?? false,
+      chili: parts.chili ?? 0,
+      soy: parts.soy ?? false,
+    };
+  }
+
+  /** Wraps an open build: the player's parts stay, `assist` fills in what is missing from the ticket (v6 3.5). */
+  function finishBuild(t: TicketRec, by: 'player' | 'assist', now: number) {
+    const b = t.build;
+    if (!b || !t.spec) return;
+    const parts: Partial<BanhMiSpec> = { ...b.parts };
+    if (by === 'assist') {
+      for (const part of PART_ORDER) {
+        if (part === 'bread' || parts[part] !== undefined) continue;
+        (parts as Record<string, unknown>)[part] = t.spec[part];
+      }
+    }
+    const built = builtSpec(t, parts);
+    const handsSec = Math.max(content.banhmi.scoring.minBuildSec, now - b.startedAt);
+    const finishAt = b.startedAt + handsSec;
+    const job = jobs.find((j) => j.kind === 'step' && j.ticket === t);
+    if (job) job.finishAt = finishAt;
+    staff[b.staff].busyUntil = finishAt;
+    staff[b.staff].busySec += handsSec;
+    if (t.held) {
+      const unit = stations.get(t.held.station)?.units[t.held.unit];
+      if (unit && unit.heldBy === t.id) unit.busyUntil = finishAt;
+    }
+    t.built = built;
+    t.builtBy = by;
+    t.build = null;
+    openBuilds.delete(t);
+    const miss = mismatches(t.spec, built);
+    emit({ t: now, type: 'banh_mi_built', ticketId: t.id, by, spec: built, mismatches: miss, accuracy: accuracy(miss, content.banhmi) });
+    buildStats.n += 1;
+    buildStats.sum += accuracy(miss, content.banhmi);
+  }
+
+  const buildStats = { n: 0, sum: 0 };
 
   const claimedUnits = new Map<string, number>();
   const gate: StationGate<EngineTask> = {
@@ -683,6 +749,8 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       priceUsd: extra.priceUsd,
       built: null,
       builtBy: null,
+      toastBread: null,
+      build: null,
     };
   }
 
@@ -786,7 +854,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     t.cursor = job.stepIndex + 1;
     if (next) next.eligibleAt = now;
     const g = guests.get(t.guestId)!;
-    if (ts.step.builder && t.spec) {
+    if (ts.step.builder && t.spec && t.built === null) {
       // the AI cook builds exactly what the ticket says (v6 3.5); a played build sets `built` itself
       t.built = t.spec;
       t.builtBy = 'ai';
@@ -969,6 +1037,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     updatePatience(now);
 
     // 5b. The played character: prompts, idle time, auto-assist (before the scheduler so assist wins its own scope).
+    if (openBuilds.size > 0) for (const t of [...openBuilds]) if (t.build && controlledStaffId() !== t.build.staff) finishBuild(t, 'assist', now);
     updatePlayer(now);
 
     // 6. Scheduling. Work that takes no time (instant steps) can unlock more work in the same tick.
@@ -1151,7 +1220,11 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       default: {
         const t = task.ticket!;
         const ts = t.steps[t.cursor];
-        if (ts.phase === 'cook') return task.step.role === 'cook' && task.handsSec > 0 ? 'cook_step' : null;
+        if (ts.phase === 'cook') {
+          if (task.step.role === 'cook') return task.handsSec > 0 ? 'cook_step' : null;
+          // the cashier makes the drinks (v6 5.3); every other 'any' step stays with the AI
+          return task.step.role === 'any' && (task.station === 'drinks' || task.station === 'bar') && task.handsSec > 0 ? 'drink_step' : null;
+        }
         return t.channel === 'dine_in' ? 'run' : 'pack_handoff';
       }
     }
@@ -1159,9 +1232,12 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
 
   /** In-scope tasks wait for the player: the scheduler never gives them to the controlled person. */
   const skipForPlayer = (task: EngineTask, id: StaffId): boolean => {
-    if (controlledStaffId() !== id) return false;
+    const who = controlledStaffId();
+    if (who === null) return false;
     const k = scopeKindOf(task);
-    return k !== null && inScope(roleOfStaff(id), k);
+    // while a cashier is played, the drinks wait for the player (the AI cook does not take them), until the assist makes them
+    if (k === 'drink_step' && roleOfStaff(who) === 'cashier' && staff[who].present && !staff[who].onBreak) return true;
+    return who === id && k !== null && inScope(roleOfStaff(id), k);
   };
 
   function promptSources(id: StaffId): { source: PromptSource; task: EngineTask | null }[] {
@@ -1194,7 +1270,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       const ts = t ? t.steps[t.cursor] : null;
       out.push({
         source: {
-          kind: PROMPT_KIND[k],
+          kind: k === 'cook_step' && task.step.builder ? 'build_start' : PROMPT_KIND[k],
           ticketId: t?.id ?? null,
           guestId: task.guestId ?? t?.guestId ?? null,
           tableId: task.tableIndex !== undefined ? tables[task.tableIndex].id : null,
@@ -1280,6 +1356,8 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
 
   function releaseControl(reason: 'player' | 'guest_done' | 'session_end', now: number) {
     if (!control) return;
+    // a bánh mì left half built is finished by the AI at once (v6 3.5)
+    if (control.target.kind === 'staff') for (const t of [...openBuilds]) if (t.build?.staff === control.target.id) finishBuild(t, 'assist', now);
     if (control.target.kind === 'guest') {
       const g = guests.get(control.target.id);
       if (g && g.phase !== 'done') handBack(g);
@@ -1521,9 +1599,9 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
   }
 
   /** Start `task` for the controlled person exactly as the scheduler would (same startAssignment path). */
-  function tryStart(task: EngineTask, id: StaffId, now: number, plan = planStart(task, id, now)): boolean {
+  function tryStart(task: EngineTask, id: StaffId, now: number, plan = planStart(task, id, now), open = false): boolean {
     if (!plan) return false;
-    startAssignment({ task, staff: id, handsSec: plan.hands, penalized: false }, plan.unit, now);
+    startAssignment({ task, staff: id, handsSec: plan.hands, penalized: false }, plan.unit, now, open);
     return true;
   }
 
@@ -1552,6 +1630,15 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     playerTotals.secByRole[role] = (playerTotals.secByRole[role] ?? 0) + 1;
     control.stats.secByRole[role] = (control.stats.secByRole[role] ?? 0) + 1;
     refreshPrompts(now);
+    // an open build has its own idle timer: no layer for `assistAfterSec` and the AI wraps it up, keeping the player's parts
+    for (const t of openBuilds) {
+      if (t.build?.staff !== id || now - t.build.lastAddAt < inputs.assistAfterSec) continue;
+      control.stats.autoAssists += 1;
+      playerTotals.autoAssists += 1;
+      emit({ t: now, type: 'auto_assist', target: control.target, task: 'build', ticketId: t.id, guestId: t.guestId, tableId: null });
+      finishBuild(t, 'assist', now);
+      return;
+    }
     // one assist per tick, the oldest due prompt first
     for (const prompt of dueOrder(controlPrompts, now)) {
       const entry = lastScoped.find((x) => x.task && promptIdOf(x.source) === prompt.id);
@@ -1650,6 +1737,8 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
 
     switch (action.kind) {
       case 'cook_step':
+      case 'drink_step':
+      case 'build_start':
       case 'service_step': {
         const t = tickets.get(action.ticketId);
         if (!t || t.cancelled || t.cursor >= t.steps.length) return refuse('unknown_target');
@@ -1657,13 +1746,53 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
         const task = buildTasks().find((x) => x.key === key);
         if (!task) return refuse(t.running || t.steps[t.cursor].state === 'running' ? 'already_done' : 'not_ready');
         const k = scopeKindOf(task);
-        if (k === null || (action.kind === 'cook_step' ? k !== 'cook_step' : k === 'cook_step')) return refuse('not_ready');
+        const wantKind = action.kind === 'drink_step' ? 'drink_step' : action.kind === 'service_step' ? null : 'cook_step';
+        if (k === null || (wantKind !== null ? k !== wantKind : k === 'cook_step' || k === 'drink_step')) return refuse('not_ready');
         if (action.kind === 'service_step' && !inScope(role, k)) return refuse('wrong_role');
+        const isBuilder = task.step.builder === true && t.spec !== null;
+        if (action.kind === 'build_start' && !isBuilder) return refuse('not_ready');
+        const bread = action.kind === 'cook_step' ? action.bread : undefined;
+        if (bread !== undefined && (task.step.name !== 'toast' || !t.spec || (bread !== 'regular' && bread !== 'big'))) return refuse('invalid_part');
         const block = actorBlock(id, now, skilledHands(task.handsSec, task.role, staff[id], skillTable()));
         if (block) return refuse(block);
         if (!stationFree(task)) return refuse('station_busy');
         accept();
-        tryStart(task, id, now);
+        if (bread !== undefined && t.spec) {
+          // the chosen bread sets the toast time; a different bread than the ticket's is allowed (it is a mismatch at the bench)
+          t.toastBread = bread;
+          const base = book.dishes[t.dishId]?.steps.find((x) => x.name === 'toast');
+          const toastSec = bread === 'big' ? (book.extras?.bigBread.toastSec ?? base?.stationSec ?? 0) : (base?.stationSec ?? 0);
+          t.steps[t.cursor].step = { ...t.steps[t.cursor].step, stationSec: toastSec };
+          task.step = t.steps[t.cursor].step;
+        }
+        // a played cook's builder step is open-ended (the cook_step alias of build_start)
+        tryStart(task, id, now, undefined, isBuilder);
+        return;
+      }
+      case 'build_add': {
+        const t = tickets.get(action.ticketId);
+        if (!t || t.cancelled) return refuse('unknown_target');
+        if (!t.build || t.build.staff !== id || !t.spec) return refuse('not_building');
+        const part = action.part;
+        if (!PART_ORDER.includes(part) || part === 'bread') return refuse('invalid_part');
+        const v = action.value;
+        if (part === 'filling') {
+          if (typeof v !== 'string' || !(v in content.banhmi.fillings)) return refuse('invalid_part');
+        } else if (part === 'chili') {
+          if (v !== 0 && v !== 1 && v !== 2) return refuse('invalid_part');
+        } else if (typeof v !== 'boolean' || (v && notFor(content.banhmi, t.spec.filling).includes(part))) return refuse('invalid_part');
+        accept();
+        (t.build.parts as Record<string, unknown>)[part] = v;
+        t.build.lastAddAt = now;
+        emit({ t: now, type: 'banh_mi_layer', ticketId: t.id, part, value: v });
+        return;
+      }
+      case 'build_done': {
+        const t = tickets.get(action.ticketId);
+        if (!t || t.cancelled) return refuse('unknown_target');
+        if (!t.build || t.build.staff !== id) return refuse('not_building');
+        accept();
+        finishBuild(t, 'player', now);
         return;
       }
       case 'greet': {
@@ -1807,6 +1936,8 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       rejected: playerTotals.rejected,
       mistakes: playerTotals.mistakes,
       autoAssists: playerTotals.autoAssists,
+      builds: buildStats.n,
+      buildAccuracy: buildStats.n > 0 ? Math.round((buildStats.sum / buildStats.n) * 1000) / 1000 : null,
     };
   }
 
@@ -1912,7 +2043,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       reserved: p.reserved,
       rotating: busy && p.task === 'rotate',
       roam: null,
-      building: null,
+      building: [...openBuilds].find((t) => t.build?.staff === id)?.id ?? null,
       resting: false,
       home: false,
     };
@@ -2000,7 +2131,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
           spec: t.spec,
           drinkId: t.drinkId,
           priceUsd: t.priceUsd,
-          build: null,
+          build: t.build ? { open: true, parts: { ...t.build.parts }, since: t.build.startedAt } : null,
         })),
       player: snapshotPlayer(),
       counts: { ...counts },
