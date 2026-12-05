@@ -42,6 +42,8 @@ export interface RehearsalForm {
   };
   /** How many guests add a drink, 1 = the default share (0 to 2). */
   drinkScale: number;
+  /** The moments of Loan Anh and Sơn (v6 8); on by default in the rehearsal, off in DEFAULT_SIM_INPUTS. */
+  couple: boolean;
   seed: number;
   /** Game-seconds per real second while watching. */
   speed: number;
@@ -94,6 +96,7 @@ export function defaultForm(): RehearsalForm {
     rotation: { mode: 'interval_or_queue', everyMin: DEFAULT_SIM_INPUTS.rotation.everySec / 60, firstCook: DEFAULT_SIM_INPUTS.rotation.firstCook, queueThreshold: DEFAULT_SIM_INPUTS.rotation.queueThreshold },
     skill: { sonKitchen: staffContent.staff.son.skill.kitchen },
     drinkScale: DEFAULT_SIM_INPUTS.drinks.addOnScale,
+    couple: true,
     seed: DEFAULT_SEED,
     speed: 60,
   };
@@ -131,6 +134,7 @@ export function sanitizeForm(f: RehearsalForm): RehearsalForm {
       queueThreshold: whole(f.rotation?.queueThreshold, LIMITS.queueThreshold.min, LIMITS.queueThreshold.max, d.rotation.queueThreshold),
     },
     skill: { sonKitchen: Math.round(clamp(f.skill?.sonKitchen, LIMITS.sonKitchen.min, LIMITS.sonKitchen.max, d.skill.sonKitchen) * 20) / 20 },
+    couple: f.couple !== false,
     drinkScale: Math.round(clamp(f.drinkScale, LIMITS.drinkScale.min, LIMITS.drinkScale.max, d.drinkScale) * 10) / 10,
     seed: Math.abs(Math.trunc(Number.isFinite(f.seed) ? f.seed : d.seed)) % 2147483647,
     speed: SPEEDS.includes(f.speed as (typeof SPEEDS)[number]) ? f.speed : d.speed,
@@ -172,6 +176,7 @@ export function formToInputs(form: RehearsalForm): SimInputs {
     channelSplit: split,
     dishMix: menuDishMix(gameMenuItems),
     drinks: { ...DEFAULT_SIM_INPUTS.drinks, addOnScale: f.drinkScale },
+    couple: { ...DEFAULT_SIM_INPUTS.couple, enabled: f.couple },
     quotedWindowSec: f.quotedWindowMin * 60,
     inventory: {
       baguettes: Math.max(1, Math.round(base.baguettes * scale)),

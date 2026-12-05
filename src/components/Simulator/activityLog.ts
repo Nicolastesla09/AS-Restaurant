@@ -1,6 +1,6 @@
 // Plain-language lines for the aria-live activity log and the ticket rail (Vietnamese first, English toggle).
 // Every bubble and event in the scene is mirrored here (plan 10, AGENTS.md accessibility rule).
-import { banhMiContent, gameMenuItems, rolesContent, staffAddress, staffContent, staffName } from '../../content/index.ts';
+import { banhMiContent, coupleContent, gameMenuItems, rolesContent, staffAddress, staffContent, staffName } from '../../content/index.ts';
 import type { BanhMiPart, PostId, SimEvent, SnapshotTicket, StaffId, StaffRole, TicketStatus } from '../../sim/types.ts';
 
 export type Lang = 'vi' | 'en';
@@ -70,6 +70,9 @@ export function tableNumber(tableId: string | null | undefined): string {
 }
 
 /** The guest's archetype by id, learned from arrival events (the log needs it for later events). */
+/** The open line of each couple moment until its reply makes one log line ("Sơn: … — Loan Anh: …"). */
+const openLines = new Map<string, { who: StaffId; text: string }>();
+
 export function describeEvent(
   e: SimEvent,
   lang: Lang,
@@ -127,7 +130,25 @@ export function describeEvent(
       return lang === 'vi' ? `${staffName(e.staff ?? 'son')} ghé hỏi bàn ${tableNumber(e.tableId)} xem món có vừa miệng không.` : `${staffName(e.staff ?? 'son')} checked on table ${tableNumber(e.tableId)}.`;
     case 'compliment':
       return lang === 'vi' ? `${who(e.guestId)} khen: "Ngon quá!"` : `${who(e.guestId)} said it was delicious.`;
+    case 'couple_moment': {
+      const line = coupleContent.lines.find((l) => l.id === e.lineId);
+      if (line) openLines.set(e.momentId, { who: e.speaker, text: lang === 'en' ? line.en : e.lang === 'mix' ? line.mix : line.vi });
+      if (openLines.size > 40) openLines.delete(openLines.keys().next().value as string);
+      return null;
+    }
+    case 'couple_reply': {
+      const open = openLines.get(e.momentId);
+      const line = coupleContent.lines.find((l) => l.id === e.lineId);
+      if (!line) return null;
+      const text = lang === 'en' ? line.en : e.lang === 'mix' ? line.mix : line.vi;
+      return open ? `${staffName(open.who)}: “${open.text}” — ${staffName(e.staff)}: “${text}”` : `${staffName(e.staff)}: “${text}”`;
+    }
+    case 'couple_help':
+      return lang === 'vi' ? `${staffName(e.helper)} đỡ ${staffName(e.to)} một việc.` : `${staffName(e.helper)} takes one job off ${staffName(e.to)}.`;
+    case 'went_home':
+      return lang === 'vi' ? 'Loan Anh và Sơn về tới nhà.' : 'Loan Anh and Sơn are home.';
     case 'staff_break_started':
+      if (e.reason === 'couple') return lang === 'vi' ? `${staffName(e.staff)} nghỉ xíu (hai phút).` : `${staffName(e.staff)} takes a short breather (two minutes).`;
       return lang === 'vi' ? `${staffName(e.staff)} nghỉ giải lao.` : `${staffName(e.staff)} is on a break.`;
     case 'staff_break_ended':
       return lang === 'vi' ? `${staffName(e.staff)} quay lại làm việc.` : `${staffName(e.staff)} is back.`;

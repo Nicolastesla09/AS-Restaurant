@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DoorOpen, Flame, Settings, Smartphone } from 'lucide-react';
-import { dialogueContent, recipesContent, rolesContent, staffContent } from '../../content/index.ts';
+import { coupleContent, dialogueContent, recipesContent, rolesContent, staffContent } from '../../content/index.ts';
 import { staffLabels } from '../../diorama/labels.ts';
 import { deviceHints, isPhoneLike } from '../../diorama/quality.ts';
 import { createMiniPhoenix, type HotspotId, type MiniPhoenix, type PresetName, type SceneStatus, type SessionKind, type SessionSpec } from '../../diorama/index.ts';
@@ -25,7 +25,7 @@ import {
   type OpeningState,
 } from '../../story/opening.ts';
 import { ApologyModal } from './ApologyModal.tsx';
-import { archetypeName, describeEvent, railTickets } from './activityLog.ts';
+import { archetypeName, describeEvent, railTickets, roleName } from './activityLog.ts';
 import { FirstTicketModal } from './FirstTicketModal.tsx';
 import { enterFullscreen, exitFullscreen, onFullscreenChange, type FullscreenMode } from './fullscreen.ts';
 import { ActivityLog } from './Hud/ActivityLog.tsx';
@@ -46,6 +46,10 @@ import { JournalPanel } from './Hud/JournalPanel.tsx';
 import type { GroundTap } from '../../diorama/walkZones.ts';
 import { STORY } from './Story/useGuidance.ts';
 import { StoryOverlay } from './Story/StoryOverlay.tsx';
+import { ClosingOverlay } from './Story/ClosingOverlay.tsx';
+import { useClosingBeat } from './Story/useClosingBeat.ts';
+import { MomentCard } from './Roles/MomentCard.tsx';
+import { momentModel } from './Roles/momentModel.ts';
 import { useGuidance } from './Story/useGuidance.ts';
 import { openBuild } from './Roles/benchHooks.ts';
 import { loadPrefs, savePrefs, type Prefs, type QualityPref } from './Hud/prefs.ts';
@@ -305,6 +309,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
     archetypeOf: (id) => archetypes.current.get(id),
     enterFullscreen: () => enterFsRef.current(),
     assistSec: prefs.assistSec,
+    roleSpeed: () => (prefsRef.current.guidance === 'auto' || prefsRef.current.guidance === 'story' ? 4 : 8),
   }, snapshot, lang);
   const roleCards = role.cards;
   const rp = role.playing;
@@ -317,6 +322,11 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
     speed,
     quiet: drawerOpen || !!role.pending || !!(snapshot && role.playing && openBuild(snapshot, roleOf(snapshot, role.playing.target))),
     guestId: role.playing && role.playing.target.kind === 'guest' ? role.playing.target.id : null,
+  });
+  const closingBeat = useClosingBeat({ speedByKind, changeSpeed, pushLog, langRef });
+  const closingPhaseRef = useRef(closingBeat.onPhase);
+  useEffect(() => {
+    closingPhaseRef.current = closingBeat.onPhase;
   });
   const guidanceEventsRef = useRef(guidance.onEvents);
   const guidanceRepeatRef = useRef(guidance.repeat);
@@ -393,8 +403,9 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
           if (lines.length > 0) pushLog(...lines);
           if (effects.length > 0) applyEffects(effects);
         },
+        onClosingPhase: (phase, info) => closingPhaseRef.current(phase, info),
         onBubble: (b, kind) => {
-          if (kind !== sessionRef.current) return;
+          if (kind !== sessionRef.current || b.kind === 'couple') return; // a couple line is logged once, with its reply, from the event
           const who = b.speaker === 'son' ? HUD_TEXT[langRef.current].who.son : b.speaker === 'anh' ? HUD_TEXT[langRef.current].who.anh : archetypeName(archetypes.current.get(b.speaker) ?? '', langRef.current) || (langRef.current === 'vi' ? 'Khách' : 'Guest');
           pushLog(`${who}: “${b.text}”`);
         },
@@ -905,6 +916,21 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
   const playedRole = snapshot && playing ? roleOf(snapshot, playing.target) : null;
   const playedLabel = snapshot && playing ? labelOfTarget(snapshot, playing.target, lang, true) : '';
   const entries = useMemo(() => panelEntries(snapshot, lang), [snapshot, lang]);
+  // the moment card (v6 8.5): only for a played person of the shop (a guest has no partner)
+  const playedStaff: StaffId | null = playing && playing.target.kind === 'staff' ? playing.target.id : null;
+  const moment = useMemo(
+    () => momentModel(snapshot, playedStaff, lang, coupleContent, (id) => staffContent.staff[id].name, (id) => (snapshot ? roleName(id, snapshot.staff[id].post, lang) : '')),
+    [snapshot, playedStaff, lang]
+  );
+  const startNewDay = useCallback(() => {
+    const h = handleRef.current;
+    if (!h) return;
+    role.exit();
+    closingBeat.clear();
+    h.newDay({ inputs: STORY_BASE, open: true, speed: speedByKind.current.story });
+    setSnapshot(null);
+    pushLog(langRef.current === 'vi' ? 'Một ngày mới ở AS bắt đầu.' : 'A new day at AS begins.');
+  }, [closingBeat, pushLog, role, setSnapshot]);
   const rolePlayingRef = useRef(false);
   const pendingOpenRef = useRef(false);
   useEffect(() => {
@@ -1239,6 +1265,19 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff 
           {canvasChildren}
         </div>
 
+        {playedStaff && <MomentCard lang={lang} model={moment} now={snapshot?.now ?? 0} phone={phoneActive} reduced={reducedMotion} onAct={role.act} />}
+        <ClosingOverlay
+          lang={lang}
+          view={closingBeat.view}
+          dayEnd={coupleContent.dayEnd}
+          hasReport={report !== null}
+          phone={phoneActive}
+          cardOpen={closingBeat.cardOpen}
+          onSkip={() => handleRef.current?.skipClosing()}
+          onNewDay={startNewDay}
+          onReport={() => setRehearsalOpen(true)}
+          onStay={() => closingBeat.setCardOpen(false)}
+        />
         {playing && playedRole && <StoryOverlay lang={lang} view={guidance.view} phone={phoneActive} onDismiss={guidance.dismiss} />}
         <BenchOverlay lang={lang} snapshot={snapshot} role={snapshot && playing ? playedRole : null} phoneMode={phoneActive} portrait={phoneActive ? phoneAttr === 'portrait' : narrow} reducedMotion={reducedMotion} onAct={role.act} />
         {playing && playedRole && !phoneActive && <RoleTopBar lang={lang} label={playedLabel} fs={fs} toast={role.toast} onExit={() => role.exit()} />}

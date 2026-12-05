@@ -144,6 +144,10 @@ export const RehearsalPanel: React.FC<RehearsalPanelProps> = ({ lang, form, edit
             <input id="rh-drinks" type="range" min={LIMITS.drinkScale.min} max={LIMITS.drinkScale.max} step={0.1} value={form.drinkScale} disabled={running} onChange={(e) => set('drinkScale', Number(e.target.value))} className="block w-full min-h-[44px]" />
             <span className="text-[11px] font-normal text-[#5E463E]">{tr(`${Math.round(form.drinkScale * 100)}% so với mặc định`, `${Math.round(form.drinkScale * 100)}% of the default`)}</span>
           </label>
+          <label className="inline-flex items-center gap-2 min-h-[44px] text-sm font-semibold text-[#241916]">
+            <input type="checkbox" data-testid="rh-couple" className="w-5 h-5" checked={form.couple} disabled={running} onChange={(e) => set('couple', e.target.checked)} />
+            {tr(`Khoảnh khắc ${staffName('anh')} & ${staffName('son')}`, `${staffName('anh')} & ${staffName('son')} moments`)}
+          </label>
           <Num id="rh-skill-son" label={tr(`${staffName('son')} nấu bếp`, `${staffName('son')} in the kitchen`)} unit={tr('1 = nhanh như công thức, cao hơn = chậm hơn', '1 = as fast as the recipe, higher = slower')} value={form.skill.sonKitchen} min={LIMITS.sonKitchen.min} max={LIMITS.sonKitchen.max} step={0.05} onChange={(v) => set('skill', { sonKitchen: v })} />
         </div>
       </fieldset>

@@ -30,6 +30,8 @@ export interface RolePlayDeps {
   /** Enters full screen; called synchronously inside the Yes click. */
   enterFullscreen: () => void;
   assistSec: number;
+  /** The role-play speed default (4 in Story mode, 8 otherwise, v6 6.1). */
+  roleSpeed?: () => number;
 }
 
 export interface Playing {
@@ -207,7 +209,7 @@ export function useRolePlay(deps: RolePlayDeps, snapshot: SimSnapshot | null, la
       // a new guest is followed as soon as its actor exists (see the retry in the view)
       const ok = p.spawn ? true : h.follow(p.target.id);
       const prevSpeed = prev ? prev.prevSpeed : d.speedByKind.current[d.sessionRef.current];
-      if (!prev) d.changeSpeed(ROLE_DEFAULT_SPEED);
+      if (!prev) d.changeSpeed(d.roleSpeed ? d.roleSpeed() : ROLE_DEFAULT_SPEED);
       const next: Playing = { target: p.target, session: d.sessionRef.current, prevSpeed };
       playingRef.current = next;
       setPlaying(next);

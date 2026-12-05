@@ -1288,6 +1288,8 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
         if (rest !== undefined) {
           coupleBreakPending.delete(tr.staff);
           couple.rest = { staff: tr.staff, until: now + rest };
+          // the rest is taken at the hand-over spot, with a cup (v6 8.7), not offstage
+          p.at = HANDOFF_SLOT;
           emit({ t: now, type: 'staff_break_started', staff: tr.staff, reason: 'couple' });
         } else {
           emit({ t: now, type: tr.kind === 'started' ? 'staff_break_started' : 'staff_break_ended', staff: tr.staff });
