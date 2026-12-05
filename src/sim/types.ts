@@ -460,7 +460,7 @@ export interface SimInputs {
   /** Drink add-ons and the ID check (v6 4). */
   drinks: DrinksInputs;
   /** Tap to move (v6 7.3); used from M20. */
-  roam: { holdSec: number; returnSec: { same: number; near: number; far: number } };
+  roam: { holdSec: number; returnSec: { same: number; near: number; far: number }; /** A walk-in guest the player plays waits outside this long for a tap before walking in on their own (0: joins the line at once). */ arriveHoldSec?: number };
   /** Loan Anh & Sơn moments (v6 8); used from M21. */
   couple: CouplePolicy;
 }
@@ -605,6 +605,8 @@ export type SimEvent =
   | (EventBase & { type: 'banh_mi_layer'; ticketId: string; part: BanhMiPart; value: boolean | number | string })
   | (EventBase & { type: 'banh_mi_built'; ticketId: string; by: 'ai' | 'player' | 'assist'; spec: BanhMiSpec; mismatches: BanhMiPart[]; accuracy: number })
   | (EventBase & { type: 'guest_reacted'; guestId: string; ticketId: string; verdict: 'perfect' | 'minor' | 'wrong'; mismatches: BanhMiPart[]; delta: number })
+  | (EventBase & { type: 'player_moved'; target: ControlTarget; to: RoamTarget })
+  | (EventBase & { type: 'roam_ended'; target: ControlTarget; reason: 'player' | 'work' | 'phase' })
   | (EventBase & {
       type: 'auto_assist';
       target: ControlTarget;
@@ -839,6 +841,8 @@ export interface PlayerReport {
   /** Player-paced bánh mì builds (v6 5.6): how many, and the mean accuracy over them. */
   builds?: number;
   buildAccuracy?: number | null;
+  /** Accepted `move_to` commands (tap to move, v6 7). */
+  moves?: number;
 }
 
 export interface SimReport {

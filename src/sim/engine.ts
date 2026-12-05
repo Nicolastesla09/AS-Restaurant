@@ -34,6 +34,7 @@ import {
   type PromptSource,
   type ScopeKind,
 } from './player.ts';
+import { checkTarget, holdExpired, returnSecFor, roundPoint, zoneOfSlot } from './roam.ts';
 import { createRotation, isReserved, noteOpened, requestCommand, updateRotation, type RotationState } from './rotation.ts';
 import {
   addBreak,
@@ -58,6 +59,8 @@ import type {
   GuestsContent,
   Lang,
   ControlTarget,
+  RoamTarget,
+  WalkZone,
   LimitingResourceId,
   PlayerAction,
   PlayerPrompt,
@@ -262,6 +265,22 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
   let nextJob = 1;
   /** The played character (one per session) and the run-wide totals of the player's work. */
   let control: ControlState | null = null;
+  // tap to move (v6 7.3): player-only state; nothing here exists in a run without a `move_to`
+  interface RoamRec {
+    target: RoamTarget;
+    since: number;
+    /** Game-second the oldest held task started waiting (hold bookkeeping), or null. */
+    heldSince: number | null;
+    /** A walk-in guest outside: the game-second they walk in (null until they tap into the floor zone). */
+    joinAt?: number | null;
+    /** A take-away guest: the game-second the bag was first ready. */
+    readySince?: number | null;
+  }
+  const roams = new Map<string, RoamRec>();
+  const queuedMove = new Map<StaffId, RoamTarget>();
+  /** The zone a staff member left behind when roaming ended: the first task afterwards pays the way back. */
+  const returnFrom = new Map<StaffId, WalkZone>();
+  let playerMoves = 0;
   let controlPrompts: SnapshotPlayer['prompts'] = [];
   const playerTotals = { used: false, ...emptyStats() };
 
@@ -423,6 +442,8 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       const g = guests.get(t.guestId)!;
       // the first service step waits until every drink add-on is ready: one bag, one tray (v6 4.2)
       if (ts.phase === 'service' && t.companions.some((id) => tickets.get(id)?.status !== 'ready')) continue;
+      // a take-away guest who is wandering gets the bag when they are back (v6 7.3)
+      if (ts.phase === 'service' && ts.step.name === 'hand_off' && roams.has(g.id)) continue;
       // food is carried out only to a guest who has a table
       if (g.channel === 'dine_in' && ts.phase === 'service' && ts.step.name === 'run' && g.seatId === null) continue;
       if (g.channel === 'drive_thru' && ts.phase === 'service' && ts.step.station === 'window') {
@@ -557,7 +578,15 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     emit({ t: now, type: 'id_checked', guestId: g.id, staff: who, ok, drinkId: g.order.drinkId ?? '' });
   }
 
-  function startAssignment(a: Assignment<EngineTask>, unitChosen: number | null, now: number, open = false) {
+  function startAssignment(a0: Assignment<EngineTask>, unitChosen: number | null, now: number, open = false) {
+    let a = a0;
+    const from = returnFrom.get(a.staff);
+    if (from) {
+      // coming back from a walk (v6 7.3): the first task pays the way back
+      returnFrom.delete(a.staff);
+      const ret = returnSecFor(from, zoneOfSlot(slotFor(a.task), areaOfTable) ?? from, inputs.roam);
+      if (ret > 0) a = { ...a, handsSec: a.handsSec + ret };
+    }
     const task = a.task;
     const person = staff[a.staff];
     person.busyUntil = open ? now + OPEN_END : now + a.handsSec;
@@ -1038,6 +1067,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
 
     // 5b. The played character: prompts, idle time, auto-assist (before the scheduler so assist wins its own scope).
     if (openBuilds.size > 0) for (const t of [...openBuilds]) if (t.build && controlledStaffId() !== t.build.staff) finishBuild(t, 'assist', now);
+    updateRoam(now);
     updatePlayer(now);
 
     // 6. Scheduling. Work that takes no time (instant steps) can unlock more work in the same tick.
@@ -1237,7 +1267,14 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     const k = scopeKindOf(task);
     // while a cashier is played, the drinks wait for the player (the AI cook does not take them), until the assist makes them
     if (k === 'drink_step' && roleOfStaff(who) === 'cashier' && staff[who].present && !staff[who].onBreak) return true;
-    return who === id && k !== null && inScope(roleOfStaff(id), k);
+    const mine = who === id && k !== null && inScope(roleOfStaff(id), k);
+    const away = who === id ? roams.get(id) : undefined;
+    if (away) {
+      // a roaming person takes no AI work: what is out of their scope is held (at most `roam.holdSec`), what is theirs waits for the player
+      if (!mine) away.heldSince = Math.min(away.heldSince ?? Infinity, Math.max(task.waitingSince, away.since));
+      return true;
+    }
+    return mine;
   };
 
   function promptSources(id: StaffId): { source: PromptSource; task: EngineTask | null }[] {
@@ -1367,6 +1404,10 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
         if (car) lane.setManual(car.id, false);
       }
     }
+    if (control.target.kind === 'staff') {
+      queuedMove.delete(control.target.id);
+      if (roams.has(control.target.id)) endRoam(control.target.id, 'player', now);
+    } else roams.delete(control.target.id);
     emit({ t: now, type: 'control_released', target: control.target, reason });
     control = null;
     controlPrompts = [];
@@ -1427,6 +1468,9 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     if (channel === 'drive_thru') {
       const car = lane.spawn(`PC${pad(nextPlayerGuest - 1)}`, id, now, true);
       g.vehicleId = car.id;
+    } else if ((inputs.roam.arriveHoldSec ?? 0) > 0) {
+      // stays outside until the player taps into the floor zone (or the hold runs out); the render walks the guest to the door
+      g.phase = 'arriving';
     } else {
       g.phase = 'waiting_order';
       g.readyToOrderAt = now;
@@ -1475,6 +1519,11 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
         }
         return null;
       }
+      case 'move_to': {
+        const bad = checkTarget('guest_walk', action.target);
+        if (bad) return bad;
+        return g.phase === 'arriving' || (g.channel === 'walk_up' && g.phase === 'waiting_food') ? null : 'not_ready';
+      }
       case 'pay': {
         if (!car || car.state !== 'window' || g.dishId === '') return 'not_ready';
         return g.paid ? 'already_done' : null;
@@ -1506,6 +1555,16 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
   function guestPerform(g: GuestRecord, action: PlayerAction, now: number) {
     const car = carOf(g);
     switch (action.kind) {
+      case 'move_to': {
+        const to: RoamTarget = { zone: action.target.zone, x: roundPoint(action.target.x), z: roundPoint(action.target.z) };
+        playerMoves += 1;
+        const prev = roams.get(g.id);
+        // outside before the line: walking into the floor zone (the door or inside) brings the guest in after `returnSec.near`
+        const joinAt = g.phase === 'arriving' && to.zone === 'floor' ? now + inputs.roam.returnSec.near : null;
+        roams.set(g.id, { target: to, since: now, heldSince: null, joinAt, readySince: prev?.readySince ?? null });
+        emit({ t: now, type: 'player_moved', target: { kind: 'guest', id: g.id }, to });
+        break;
+      }
       case 'choose_order':
         g.dishId = action.dishId;
         if (!car) g.channel = action.dineIn ? 'dine_in' : 'walk_up';
@@ -1605,6 +1664,91 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     return true;
   }
 
+  // ---------- tap to move (v6 7.3) ----------
+
+  const areaOfTable = (n: number): 'indoor' | 'patio' => tables[n - 1]?.area ?? 'indoor';
+
+  function startRoam(id: StaffId, target: RoamTarget, now: number) {
+    roams.set(id, { target, since: now, heldSince: null });
+    emit({ t: now, type: 'player_moved', target: { kind: 'staff', id }, to: target });
+  }
+
+  /** Roaming ends: the zone left behind is remembered, so the first task afterwards pays `returnSec`. */
+  function endRoam(id: StaffId, reason: 'player' | 'work' | 'phase', now: number) {
+    const r = roams.get(id);
+    if (!r) return;
+    roams.delete(id);
+    returnFrom.set(id, r.target.zone);
+    emit({ t: now, type: 'roam_ended', target: { kind: 'staff', id }, reason });
+  }
+
+  /** A job the player's action started without going through `startAssignment` (greeting, ID check): the way back goes on it now. */
+  function settleReturn(id: StaffId, now: number) {
+    const from = returnFrom.get(id);
+    if (!from || staff[id].busyUntil <= now || staff[id].busyUntil >= OPEN_END / 2) return;
+    returnFrom.delete(id);
+    const ret = returnSecFor(from, zoneOfSlot(staff[id].at, areaOfTable) ?? from, inputs.roam);
+    if (ret <= 0) return;
+    staff[id].busyUntil += ret;
+    staff[id].busySec += ret;
+    for (let i = jobs.length - 1; i >= 0; i--) {
+      const j = jobs[i];
+      if ('staff' in j && j.staff === id) {
+        j.finishAt += ret;
+        break;
+      }
+    }
+  }
+
+  function updateRoam(now: number) {
+    if (!control) return;
+    if (control.target.kind === 'staff') {
+      const id = control.target.id;
+      const queued = queuedMove.get(id);
+      if (queued && staffIdle(id, now) && !staff[id].reserved && ![...openBuilds].some((t) => t.build?.staff === id)) {
+        queuedMove.delete(id);
+        startRoam(id, queued, now);
+      }
+      const r = roams.get(id);
+      if (r && (!staff[id].present || staff[id].onBreak || staff[id].reserved || holdExpired(r.heldSince, now, inputs.roam))) endRoam(id, 'work', now);
+      return;
+    }
+    const g = guests.get(control.target.id);
+    if (!g) return;
+    const r = roams.get(g.id);
+    if (g.phase === 'arriving' && g.channel !== 'drive_thru') {
+      const hold = inputs.roam.arriveHoldSec ?? 0;
+      const idleSince = r ? r.since : g.arrivedAt;
+      const walkIn = (r?.joinAt ?? null) !== null && now >= (r!.joinAt as number);
+      const idle = now - idleSince >= (r ? inputs.assistAfterSec : hold);
+      if (walkIn || idle) {
+        if (idle && !walkIn && r && control) {
+          control.stats.autoAssists += 1;
+          playerTotals.autoAssists += 1;
+          emit({ t: now, type: 'auto_assist', target: control.target, task: 'enter', ticketId: null, guestId: g.id, tableId: null });
+        }
+        g.phase = 'waiting_order';
+        g.readyToOrderAt = now;
+        if (r) {
+          roams.delete(g.id);
+          emit({ t: now, type: 'roam_ended', target: control.target, reason: 'phase' });
+        }
+      }
+      return;
+    }
+    if (r && g.channel === 'walk_up' && g.phase === 'waiting_food') {
+      const ticket = g.ticketId ? tickets.get(g.ticketId) : undefined;
+      if (ticket && ticket.status === 'ready' && r.readySince == null) r.readySince = now;
+      if (r.readySince != null && now - r.readySince >= inputs.roam.holdSec) {
+        roams.delete(g.id);
+        emit({ t: now, type: 'roam_ended', target: control.target, reason: 'phase' });
+      }
+    } else if (r && g.phase !== 'waiting_food' && g.phase !== 'arriving') {
+      roams.delete(g.id);
+      emit({ t: now, type: 'roam_ended', target: control.target, reason: 'phase' });
+    }
+  }
+
   function updatePlayer(now: number) {
     if (!control) return;
     const id = controlledStaffId();
@@ -1646,6 +1790,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       const task = entry.task;
       const plan = planStart(task, id, now);
       if (!plan) continue;
+      endRoam(id, 'player', now); // an assist ends a walk like any work (v6 7.3)
       control.stats.autoAssists += 1;
       playerTotals.autoAssists += 1;
       emit({
@@ -1718,6 +1863,11 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       control!.stats.actions += 1;
       playerTotals.actions += 1;
       emit({ t: now, type: 'player_action', action });
+      // any work ends a walk (v6 7.3); the way back is added to the job that starts next
+      if (action.kind !== 'move_to' && id !== null) {
+        queuedMove.delete(id);
+        endRoam(id, 'player', now);
+      }
     };
     if (control.target.kind === 'guest') {
       const g = guests.get(control.target.id);
@@ -1736,6 +1886,20 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       !task.station || task.ticket?.held?.station === task.station || freeUnit(task.station, now) >= 0;
 
     switch (action.kind) {
+      case 'move_to': {
+        const bad = checkTarget(role, action.target);
+        if (bad) return refuse(bad);
+        const p = staff[id];
+        if (p.onBreak) return refuse('on_break');
+        if (p.reserved || (p.busyUntil > now && p.task === 'rotate')) return refuse('rotating');
+        if ([...openBuilds].some((t) => t.build?.staff === id)) return refuse('busy');
+        const to: RoamTarget = { zone: action.target.zone, x: roundPoint(action.target.x), z: roundPoint(action.target.z) };
+        accept();
+        playerMoves += 1;
+        if (p.busyUntil > now) queuedMove.set(id, to); // starts when the job ends (only the latest is kept)
+        else startRoam(id, to, now);
+        return;
+      }
       case 'cook_step':
       case 'drink_step':
       case 'build_start':
@@ -1938,6 +2102,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       autoAssists: playerTotals.autoAssists,
       builds: buildStats.n,
       buildAccuracy: buildStats.n > 0 ? Math.round((buildStats.sum / buildStats.n) * 1000) / 1000 : null,
+      moves: playerMoves,
     };
   }
 
@@ -2018,9 +2183,12 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       case 'release_control':
         releaseControl('player', now);
         break;
-      case 'player':
+      case 'player': {
+        const who = controlledStaffId();
         playerAction(cmd.action, now);
+        if (who !== null) settleReturn(who, now);
         break;
+      }
     }
     endGuestControlIfOver(now);
     if (control) refreshPrompts(now);
@@ -2042,7 +2210,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       ticketId: busy ? p.taskTicket : null,
       reserved: p.reserved,
       rotating: busy && p.task === 'rotate',
-      roam: null,
+      roam: roams.get(id)?.target ?? null,
       building: [...openBuilds].find((t) => t.build?.staff === id)?.id ?? null,
       resting: false,
       home: false,
@@ -2107,7 +2275,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
           eaten: g.phase === 'eating' ? round3(Math.max(0, Math.min(1, (now - (g.arrivedAt + (g.waitSec ?? 0))) / Math.max(1, g.eatSec)))) : null,
           order: orderSpoken(g) ? { dishId: g.order.dishId, spec: g.order.spec, drinkId: g.order.drinkId } : null,
           idCheck: orderSpoken(g) ? g.idCheck : 'none',
-          roam: null,
+          roam: roams.get(g.id)?.target ?? null,
           reaction: g.reaction,
         })),
       seats,
