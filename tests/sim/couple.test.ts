@@ -1,5 +1,7 @@
 // Loan Anh & Sơn moments (v6 8, v6.1 2.2): content validation, each trigger in isolation with scripted states, rate limits,
 // the player's replies, the closing walk home, and "the default scenario knows nothing about any of it".
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { coupleContent } from '../../src/content/index.ts';
@@ -375,4 +377,17 @@ test('replay: a run with a couple reply replays to the same log from its command
   }
   again.step(sim.snapshot().now - at);
   assert.equal(JSON.stringify(again.eventLog()), JSON.stringify(sim.eventLog()));
+});
+
+test('golden: the story (ambient) scenario with couple moments matches its own fixture, closing walk home included', () => {
+  const sim = runScenario(content, ambientInputs(), SEED, { closeAtSec: 7200 });
+  sim.step(900); // the closing moment waits for an idle shop, then the walk home takes walkHomeSec
+  const log = sim.eventLog();
+  const kinds = new Set(log.map((e) => e.type));
+  assert.ok(kinds.has('couple_moment'), 'a moment happens in two game hours');
+  assert.ok(kinds.has('went_home'), 'the day ends with the walk home');
+  const path = new URL('./fixtures/story-log.sha256', import.meta.url);
+  const actual = createHash('sha256').update(JSON.stringify(log)).digest('hex');
+  if (!existsSync(path)) writeFileSync(path, `${actual}\n`);
+  assert.equal(actual, readFileSync(path, 'utf8').trim());
 });
