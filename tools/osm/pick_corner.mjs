@@ -6,7 +6,7 @@
 // Candidates are the junctions of an east-west street with light rail in it (Washington St, Jefferson St) and a north-south street.
 // The lot prefab (tools/osm/corner.layout.json) sits north-east of its junction: main street (east-west) south of the lot, side street
 // (north-south) west of it, so the lot must fit in the north-east quadrant block of the real junction.
-// Hard rules: rail runs in the main street at the junction; no named civic landmark and no building above 40 m on the lot block; the lot
+// Hard rules: both streets run straight (within 6 m) across the span of the hand-built slab, so the real streets continue the layout's; rail runs in the main street at the junction; no named civic landmark and no building above 40 m on the lot block; the lot
 // parcel fits the block (a small overshoot over the far streets is tolerated, those buildings and roads are cut); the junction is at
 // least 400 m from the edge of the export (the city must continue in every direction).
 // Soft score: nearness to Central Ave, real road widths close to the layout's (main 18 m, side 10 m), few and low buildings to replace on the
@@ -131,6 +131,29 @@ const LANDMARK_BUILDING = new Set(['civic', 'government', 'cathedral', 'church',
 const CIVIC = /(City Hall|Calvin C\. Goode|Symphony Hall|Convention Center|Administration Building|Luhrs|Courthouse|Cathedral|Stadium|Arena)/i;
 const isLandmark = (t) => !!(t.historic || t.tourism === 'museum' || t.tourism === 'attraction' || LANDMARK_AMENITY.has(t.amenity) || LANDMARK_BUILDING.has(t.building) || (t.name && CIVIC.test(t.name)));
 
+/** Largest sideways drift of a street (all ways with its name) from the straight line through the junction, over the slab span the hand-built streets cover. */
+function drift(f, axis) {
+  const slab = layout.slab; // layout metres around the lot reference point; the junction sits at (sideX, mainY)
+  const from = axis === 'EW' ? slab.min[0] - sideX : slab.min[1] - mainY;
+  const to = axis === 'EW' ? slab.max[0] - sideX : slab.max[1] - mainY;
+  const base = (n) => (n ?? '').replace(/^(North|South|East|West) /, '');
+  const name = base((axis === 'EW' ? f.ew : f.ns).t.name);
+  const mine = roads.filter((r) => base(r.t.name) === name).flatMap((r) => segs(r)).filter(axis === 'EW' ? isEW : isNS);
+  let worst = 0;
+  let gap = false;
+  for (let d = from; d <= to; d += 6) {
+    const at = axis === 'EW' ? f.x + d : f.y + d;
+    const hit = mine.filter((sg) => {
+      const k = axis === 'EW' ? 0 : 1;
+      return at >= Math.min(sg[0][k], sg[1][k]) && at <= Math.max(sg[0][k], sg[1][k]);
+    });
+    const dev = hit.map((sg) => Math.abs((axis === 'EW' ? yAt(sg, at) - f.y : xAt(sg, at) - f.x)));
+    if (!dev.length) gap = true;
+    else worst = Math.max(worst, Math.min(...dev));
+  }
+  return { worst, gap };
+}
+
 const rows = [];
 for (const f of found) {
   const reasons = [];
@@ -150,6 +173,10 @@ for (const f of found) {
   const slackN = blockH - 7 - need.y1 - 3;
   if (slackE < -12) reject.push(`block too narrow (${Math.round(blockW)} m, lot needs ${need.x1 + 10})`);
   if (slackN < -12) reject.push(`block too shallow (${Math.round(blockH)} m, lot needs ${need.y1 + 10})`);
+  const dE = drift(f, 'EW');
+  const dN = drift(f, 'NS');
+  if (dE.worst > 6 || dE.gap) reject.push(`${mainName} is not straight across the hand-built slab (drifts ${dE.worst.toFixed(0)} m${dE.gap ? ', gap' : ''})`);
+  if (dN.worst > 6 || dN.gap) reject.push(`${sideName} is not straight across the hand-built slab (drifts ${dN.worst.toFixed(0)} m${dN.gap ? ', gap' : ''})`);
   // buildings of the lot block
   const bx0 = f.x + halfSide + 3;
   const bx1 = eastX - 7;
@@ -191,6 +218,7 @@ for (const f of found) {
     `lot block ${Math.round(blockW)} x ${Math.round(blockH)} m (lot needs ${Math.round(need.x1 + 10)} x ${Math.round(need.y1 + 10)}; slack E ${Math.round(slackE)} N ${Math.round(slackN)} m)`,
     `lot block holds ${inBlock.length} buildings, none above 40 m, no civic landmark` + (inBlock.length ? ` (tallest ${Math.round(Math.max(...inBlock.map((x) => x.h)))} m)` : ''),
     `${hit.length} building(s) / ${Math.round(hitArea)} m2 overlap the lot parcel and are replaced`,
+    `both streets run straight across the hand-built slab (drift main ${dE.worst.toFixed(1)} m, side ${dN.worst.toFixed(1)} m)`,
     `road widths: main about ${mainW.toFixed(0)} m (layout ${layout.streets.main.width}), side about ${sideW.toFixed(0)} m (layout ${layout.streets.side.width}); rail ${near.length} points within 60 m`,
     `${skyline} towers above 40 m between 150 and 450 m away; ${Math.round(edge)} m from the export edge`,
   );
@@ -198,14 +226,14 @@ for (const f of found) {
 }
 
 const ok = rows.filter((r) => r.reject.length === 0).sort((a, c) => c.score - a.score);
+// the top three: the junctions that pass every hard rule first, then the near misses (fewest failed rules, then score)
+const ranked = [...ok, ...rows.filter((r) => r.reject.length).sort((a, c) => a.reject.length - c.reject.length || c.score - a.score)];
 console.log(`${found.length} junctions of Washington/Jefferson Street with a north-south street; ${rows.length} with a block to the north-east; ${ok.length} pass every hard rule.\n`);
-ok.slice(0, 3).forEach((r, i) => {
-  console.log(`#${i + 1}  score ${r.score.toFixed(1)}  (${r.f.x.toFixed(0)}, ${r.f.y.toFixed(0)}) in export metres`);
-  r.reasons.forEach((s) => console.log(`    - ${s}`));
+ranked.slice(0, 3).forEach((r, i) => {
+  console.log(`#${i + 1}  ${r.reject.length ? 'NEAR MISS' : 'PASSES EVERY RULE'}  score ${r.score.toFixed(1)}  (${r.f.x.toFixed(0)}, ${r.f.y.toFixed(0)}) in export metres`);
+  r.reasons.forEach((t) => console.log(`    - ${t}`));
+  r.reject.forEach((t) => console.log(`    ! ${t}`));
 });
-const rej = rows.filter((r) => r.reject.length).sort((a, c) => c.score - a.score).slice(0, 6);
-console.log('\nnearest rejected junctions:');
-rej.forEach((r) => console.log(`  ${r.mainName} x ${r.sideName}: ${r.reject.join('; ')}`));
 
 if (args.includes('--write') && ok.length) {
   const w = ok[0];
