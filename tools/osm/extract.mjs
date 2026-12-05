@@ -58,6 +58,14 @@ export function parseOsm(xml) {
     const lon = attr(m[0], 'lon');
     if (id !== undefined && lat !== undefined && lon !== undefined) nodes.set(id, [+lat, +lon]);
   }
+  // street trees: nodes tagged natural=tree (their tags sit inside a <node ...> ... </node> element)
+  const trees = [];
+  for (const m of xml.matchAll(/<node\b([^>]*[^/])>((?:(?!<\/node>)[\s\S])*?)<\/node>/g)) {
+    if (!/<tag\s+k="natural"\s+v="tree"\s*\/>/.test(m[2])) continue;
+    const id = attr(m[1], 'id');
+    const n = id !== undefined ? nodes.get(id) : undefined;
+    if (n) trees.push({ id, lat: n[0], lon: n[1] });
+  }
   const ways = new Map();
   for (const m of xml.matchAll(/<way\b[^>]*>([\s\S]*?)<\/way>/g)) {
     const id = attr(m[0].slice(0, m[0].indexOf('>') + 1), 'id');
@@ -71,7 +79,7 @@ export function parseOsm(xml) {
     const members = [...m[1].matchAll(/<member\s+type="way"\s+ref="(\d+)"\s+role="([^"]*)"\s*\/>/g)].map((r) => ({ ref: r[1], role: r[2] }));
     relations.push({ id, members, tags: tagsOf(m[1]) });
   }
-  return { bounds, nodes, ways, relations };
+  return { bounds, nodes, ways, relations, trees };
 }
 
 // ---------------------------------------------------------------------------------------------- geometry helpers
@@ -295,6 +303,18 @@ export function extractDowntown(osm, opts = {}) {
   const cy0 = q(clampWin(gy, H, ext.minY, ext.maxY));
   const core = { x0: cx0, y0: cy0, x1: cx0 + W, y1: cy0 + H };
 
+  // ---- trees: integer metres, sorted for a stable output, thinned so two never share a metre cell
+  const seen = new Set();
+  const treePts = [];
+  for (const t of [...(osm.trees ?? [])].sort((a, c) => +a.id - +c.id)) {
+    const [x, y] = P.project(t.lat, t.lon);
+    const key = `${q(x / 2)},${q(y / 2)}`;
+    if (!inside(x, y) || seen.has(key)) continue;
+    seen.add(key);
+    treePts.push([q(x), q(y)]);
+  }
+  treePts.sort((a, c) => a[0] - c[0] || a[1] - c[1]);
+
   // ---- names
   const names = [];
   const nameIdx = (n) => {
@@ -367,6 +387,7 @@ export function extractDowntown(osm, opts = {}) {
     buildings: buildingsOut,
     roads: roadsOut.map((r) => ({ c: r.c, n: r.n, p: deltaFlat(r.pts) })),
     rail: railOut.map((r) => deltaFlat(r)),
+    trees: deltaFlat(treePts),
     labels,
     landmarks,
   };
@@ -404,7 +425,7 @@ function main() {
   mkdirSync(dirname(output), { recursive: true });
   const text = JSON.stringify(doc) + '\n';
   writeFileSync(output, text);
-  console.log(`${output}: ${(text.length / 1024).toFixed(1)} KB, ${doc.buildings.length} buildings, ${doc.roads.length} road ways, ${doc.rail.length} rail ways, ${doc.labels.length} labels, ${doc.landmarks.length} landmarks`);
+  console.log(`${output}: ${(text.length / 1024).toFixed(1)} KB, ${doc.buildings.length} buildings, ${doc.roads.length} road ways, ${doc.rail.length} rail ways, ${doc.labels.length} labels, ${doc.landmarks.length} landmarks, ${doc.trees.length / 2} trees`);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main();

@@ -39,7 +39,7 @@ import { createTargetRing, type TargetRing } from './feedback/targetRing.ts';
 import { createFeedbackLayer, type FeedbackLayer, type ScreenPoint, type TapHint, type WorldPoint } from './feedback/layer.ts';
 import { createPost, type Post } from './post.ts';
 import { ceilingFor, createQuality, isPhoneLike, PHONE_FPS_CAP, deviceHints, loadAutoTier, pixelRatioFor, saveAutoTier, startTierFor, TIER_ORDER, type QualityController, type QualitySettings, type QualityTier } from './quality.ts';
-import { attachControls, CAMERA_PITCH_DEG, CAMERA_YAW_DEG, createCameraRig, presetBounds, type CameraRig, type ControlTarget, type PresetName } from './camera.ts';
+import { attachControls, CAMERA_PITCH_DEG, CAMERA_YAW_DEG, createCameraRig, fitBounds, presetBounds, type CameraRig, type ControlTarget, type PresetName } from './camera.ts';
 import { createViews, type Views, type ViewMode } from './views.ts';
 import { createCutaway, cutawayOpacityForZoom, type Cutaway } from './cutaway.ts';
 import { loadScene, type LoadedScene } from './loaders.ts';
@@ -51,6 +51,7 @@ import { createShopFx, hitTest, type HotspotId, type ShopFx } from './shopFx.ts'
 import { createVisualRng } from './visualRng.ts';
 import { createRain, type RainFx } from './weather/rain.ts';
 import { createCity, type CityFx } from './city/build.ts';
+import { createDowntown, downtownPlacement, loadDowntownDoc, type DowntownDoc, type DowntownFx, type DowntownTier } from './city/downtown.ts';
 import { city as cityData, type StoreKind } from '../story/city.ts';
 import { flashEnvelope, FLASH_COLOR, newLightning, stepLightning, type LightningState } from './weather/lightning.ts';
 import { weatherLook, type FlashMode, type WeatherLook } from './weather/look.ts';
@@ -128,6 +129,8 @@ export interface MiniPhoenixOptions {
   onStatus?: (status: SceneStatus) => void;
   /** Fired after camera presets, zoom buttons and gestures. */
   onCamera?: (info: { zoom: number }) => void;
+  /** Fired when the OpenStreetMap downtown backdrop enters or leaves the camera's view (the host shows the credit while it is in view). */
+  onDowntownView?: (inView: boolean) => void;
   /** Fired when the view switches between the overview and the inside of the restaurant (also by the door hot spot). */
   onView?: (view: ViewMode) => void;
   baseUrl?: string;
@@ -187,6 +190,8 @@ export interface MiniPhoenix {
   focusCity(id?: StoreKind): void;
   /** Moves the camera to the airport on the north-east horizon. */
   focusAirport(): void;
+  /** Frames the OpenStreetMap downtown backdrop (street names on); false when it did not load. */
+  focusDowntown(): boolean;
   /** A plane rolls down the runway now (UI and render only; the sim is not told). */
   bonusTakeoff(): void;
   /** Phone mode (v6 11.4): at most 6 full labels (Saver 4) and 3 bubbles (Saver 2). */
@@ -392,6 +397,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     applyNameTags();
     cityFx?.setVisible(q.cityDetail);
     cityFx?.setPlaneCap(!q.cityDetail ? 0 : q.tier === 'high' ? 3 : 2);
+    downtownFx?.setTier(downtownTierOf(q.tier));
     applyWeather();
     options.onQuality?.(q);
   };
@@ -403,6 +409,32 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
   container.appendChild(veil);
   let rain: RainFx | null = null;
   let cityFx: CityFx | null = null;
+  // OpenStreetMap downtown backdrop: loaded next to the scene, static, culled as one block (src/diorama/city/downtown.ts)
+  let downtownFx: DowntownFx | null = null;
+  let downtownInView = false;
+  let downtownLabels = false;
+  const downtownTierOf = (t: QualityTier): DowntownTier => (t === 'saver' ? 'saver' : t === 'low' ? 'low' : 'full');
+  const downtownFrustum = new Frustum();
+  const downtownMat = new Matrix4();
+  const checkDowntownView = () => {
+    const cam = rig?.camera;
+    if (!downtownFx || !cam) return;
+    cam.updateMatrixWorld(true);
+    downtownMat.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    downtownFrustum.setFromProjectionMatrix(downtownMat);
+    const inView = views?.mode !== 'interior' && downtownFrustum.intersectsBox(downtownFx.box());
+    if (inView !== downtownInView) {
+      downtownInView = inView;
+      options.onDowntownView?.(inView);
+    }
+    // street names show while the camera is centred over the downtown block (the Downtown view), not while it only peeks in
+    const e = downtownFx.extent();
+    const over = inView && rig!.target.x >= e.minX && rig!.target.x <= e.maxX && rig!.target.z >= e.minZ && rig!.target.z <= e.maxZ;
+    if (over !== downtownLabels) {
+      downtownLabels = over;
+      downtownFx.setLabels(over);
+    }
+  };
   let speedNow = 15;
   let weatherSnap: SnapshotWeather | null = null;
   let flashMode: FlashMode = 'soft';
@@ -531,6 +563,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     lastSkySec = sec;
     const state = sky.setLocalSec(sec);
     cityFx?.setLights(sec, nightAmount);
+    downtownFx?.setNight(nightAmount);
     if (cityFx && quality.settings.cityDetail && active === 'story') cityFx.setClock(sec, weatherSnap?.id ?? 'clear', speedNow, reduced);
     noteSun();
     hemiBase.copy(hemi.color);
@@ -1060,8 +1093,15 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     },
   });
 
+  // the OpenStreetMap downtown file is fetched alongside the scene; a missing file only means no backdrop
+  const downtownDoc: Promise<DowntownDoc | null> = loadDowntownDoc(options.baseUrl ?? `${import.meta.env.BASE_URL}models/`, abort.signal).catch(() => null);
   const ready = loadScene({ baseUrl: options.baseUrl, signal: abort.signal })
-    .then((scene3d) => {
+    .then(async (scene3d) => {
+      if (disposed) {
+        scene3d.dispose();
+        return;
+      }
+      const osmDoc = await downtownDoc;
       if (disposed) {
         scene3d.dispose();
         return;
@@ -1075,9 +1115,19 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       const ce = cityFx.extent();
       scene3d.bounds.expandByPoint(new Vector3(ce.minX, 0, ce.minZ));
       scene3d.bounds.expandByPoint(new Vector3(ce.maxX, 0, ce.maxZ));
+      if (osmDoc) {
+        downtownFx = createDowntown(osmDoc, scene3d.factory.gradientMap, downtownPlacement);
+        downtownFx.setTier(downtownTierOf(quality.settings.tier));
+        scene.add(downtownFx.object);
+        const de = downtownFx.extent();
+        // the towers rise on screen, so the pan limit reaches further north than the ground slab does
+        scene3d.bounds.expandByPoint(new Vector3(de.minX, 0, de.minZ - downtownFx.box().max.y * 0.9));
+        scene3d.bounds.expandByPoint(new Vector3(de.maxX, 0, de.maxZ));
+      }
       const b = scene3d.bounds;
       rig = createCameraRig(scene3d.spots, scene3d.paths, { minX: b.min.x, maxX: b.max.x, minZ: b.min.z, maxZ: b.max.z }, () => {
         options.onCamera?.({ zoom: rig?.zoom ?? 1 });
+        checkDowntownView();
         requestRender();
       });
       cutaway = createCutaway(scene3d.markers.cutaway, scene3d.factory);
@@ -1282,6 +1332,16 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       rig.focusOn(p.x, p.z, 1.3);
       requestRender();
     },
+    focusDowntown() {
+      if (!rig || !downtownFx) return false;
+      const e = downtownFx.box();
+      const aspect = Math.max(0.5, container.clientWidth / Math.max(1, container.clientHeight));
+      const fit = fitBounds({ minX: e.min.x, maxX: e.max.x, minZ: e.min.z, maxZ: e.max.z, height: e.max.y }, aspect);
+      rig.cutTo(fit.x, fit.z, fit.halfH);
+      checkDowntownView();
+      requestRender();
+      return true;
+    },
     bonusTakeoff() {
       cityFx?.bonusTakeoff(performance.now(), reduced);
       requestRender();
@@ -1459,6 +1519,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointerup', onPointerUp);
       cityFx?.dispose();
+      downtownFx?.dispose();
       rain?.dispose();
       veil.remove();
       flashEl.remove();

@@ -137,6 +137,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff,
   const [weatherOpen, setWeatherOpen] = useState(false);
   const [streetOpen, setStreetOpen] = useState(false);
   const [boardOpen, setBoardOpen] = useState(false);
+  const [downtownInView, setDowntownInView] = useState(false);
   const [flyHome, setFlyHome] = useState<'vn' | 'syd' | null>(null);
   const [placesFor_, setPlacesFor] = useState<string | null>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
@@ -446,6 +447,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff,
         onActorTap: (id) => actorTapRef.current(id),
         onGroundTap: (tap) => groundTapRef.current(tap),
         onFollowEnd: (info) => followEndRef.current(info),
+        onDowntownView: (inView) => setDowntownInView(inView),
         onView: (view) => {
           setInside(view === 'interior');
           announce(view === 'interior' ? 'interior' : 'exterior');
@@ -828,6 +830,10 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff,
       setStreetOpen(true);
       h.focusCity();
       announce(key);
+      return;
+    }
+    if (key === 'downtown') {
+      if (h.focusDowntown()) announce(key);
       return;
     }
     if (key === 'airport') {
@@ -1241,6 +1247,11 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff,
 
   const canvasChildren = (
     <>
+      {downtownInView && (
+        <p data-testid="osm-credit" className="pointer-events-none absolute bottom-0.5 right-1 z-[5] select-none rounded bg-[#FFFDF9]/75 px-1 text-[9px] leading-4 text-[#5E463E] sm:text-[10px]">
+          © OpenStreetMap contributors
+        </p>
+      )}
       {tapRing && (
         <span
           key={tapRing.key}
