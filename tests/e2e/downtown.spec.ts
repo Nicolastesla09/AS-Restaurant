@@ -8,7 +8,9 @@ const SHOTS = process.env.SHOTS_DIR;
 const shot = async (page: Page, name: string) => {
   if (!SHOTS) return;
   mkdirSync(SHOTS, { recursive: true });
-  await page.getByTestId('mini-phoenix-canvas').screenshot({ path: `${SHOTS}/${name}.png` });
+  // a clip of the page, not an element screenshot: that waits for a stable box, which a 1 fps software GL page rarely gives
+  const b = (await page.getByTestId('mini-phoenix-canvas').boundingBox())!;
+  await page.screenshot({ path: `${SHOTS}/${name}.png`, clip: { x: Math.max(0, b.x), y: Math.max(0, b.y), width: b.width, height: Math.min(b.height, page.viewportSize()!.height - Math.max(0, b.y)) } });
 };
 
 /** Meshes of the downtown group that are switched on (each one is one draw call while the block is in view). */
@@ -188,5 +190,70 @@ test('phone landscape 844x390 (phone mode): the camera list has Phố Downtown, 
     expect(hit, `HUD button ${await el.getAttribute('data-testid')} under the credit`).toBe(false);
   }
   await expect(page.getByRole('log')).toContainText('OpenStreetMap');
+  await ctx.close();
+});
+
+// ---- the opening establishing shot (render and camera only)
+const DEFAULT_VIEW = { x: -4.75, z: -3.28 }; // the 'center' preset's target
+const introState = (page: Page) => hook<string>(page, 'm.debug.intro()');
+const camNow = (page: Page) => hook<{ x: number; z: number; zoom: number }>(page, '({ x: m.debug.rig.target.x, z: m.debug.rig.target.z, zoom: m.zoom })');
+
+for (const [name, viewport] of [['desktop 1280x720', { width: 1280, height: 720 }], ['phone landscape 844x390', { width: 844, height: 390 }]] as const) {
+  test(`intro, ${name}: starts north over the ridge with the skyline on screen, holds, eases to the default view and stops there`, async ({ page }) => {
+    test.setTimeout(300_000);
+    await page.setViewportSize(viewport);
+    await openScene(page, 'opening=skip&introhold=3000000', { quality: 'medium', intro: true });
+    expect(await introState(page)).toBe('easing');
+    const first = await camNow(page);
+    expect(first.z, 'framed north of the shop').toBeLessThan(-30);
+    expect(first.zoom).toBeLessThan(1);
+    expect((await skyline(page))!.inView, 'the skyline is in the first frame').toBe(true);
+    await expect(page.getByTestId('osm-credit')).toHaveText('© OpenStreetMap contributors');
+    await shot(page, `intro-first-${viewport.width}`);
+    // software GL runs a few frames a second and the hold is long here: step the camera past the hold and the ease in one go
+    await hook(page, 'm.debug.rig.tick(3000000 + 2500)');
+    await expect.poll(() => introState(page), { timeout: 60_000 }).toBe('done');
+    const end = await camNow(page);
+    expect(end.x).toBeCloseTo(DEFAULT_VIEW.x, 1);
+    expect(end.z).toBeCloseTo(DEFAULT_VIEW.z, 1);
+    expect(end.zoom).toBeGreaterThan(1.5);
+    expect((await skyline(page))!.inView).toBe(false);
+    await expect(page.getByTestId('osm-credit')).toHaveCount(0);
+    await settle(page, 1500);
+    await shot(page, `intro-end-${viewport.width}`);
+  });
+}
+
+for (const input of ['key', 'pointer'] as const) {
+  test(`intro: a ${input} input cancels it at once and leaves the normal default view`, async ({ page }) => {
+    test.setTimeout(300_000);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await openScene(page, 'opening=skip&introhold=3000000', { quality: 'medium', intro: true });
+    expect(await introState(page)).toBe('easing');
+    if (input === 'key') await page.keyboard.press('Shift');
+    else {
+      const b = (await page.getByTestId('mini-phoenix-canvas').boundingBox())!;
+      await page.mouse.move(b.x + b.width / 2, b.y + 40);
+      await page.mouse.down();
+      await page.mouse.up();
+    }
+    expect(await introState(page)).toBe('cancelled');
+    const c = await camNow(page);
+    expect(c.x).toBeCloseTo(DEFAULT_VIEW.x, 1);
+    expect(c.z).toBeCloseTo(DEFAULT_VIEW.z, 1);
+    expect(c.zoom).toBeGreaterThan(1.5);
+  });
+}
+
+test('intro: not on Battery saver and not with reduced motion', async ({ page, browser }) => {
+  test.setTimeout(300_000);
+  await openScene(page, 'opening=skip', { quality: 'saver', intro: true });
+  expect(['off', 'cancelled']).toContain(await introState(page)); // never runs, or is dropped the moment the Saver tier applies
+  expect((await camNow(page)).z).toBeCloseTo(DEFAULT_VIEW.z, 1);
+  const ctx = await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 1280, height: 720 } });
+  const p2 = await ctx.newPage();
+  await openScene(p2, 'opening=skip', { quality: 'medium', intro: true });
+  expect(await introState(p2)).toBe('off');
+  expect((await camNow(p2)).z).toBeCloseTo(DEFAULT_VIEW.z, 1);
   await ctx.close();
 });

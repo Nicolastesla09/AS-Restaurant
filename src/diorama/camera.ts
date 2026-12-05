@@ -189,7 +189,7 @@ export interface CameraRig {
   /** Ground-plane half extents of the current view (metres). */
   viewHalfExtents(): { x: number; z: number };
   /** Slowly eases to a preset (the golden-hour wide shot). Any manual camera input cancels it. Returns false when unknown. */
-  easeToPreset(name: PresetName, durationMs: number): boolean;
+  easeToPreset(name: PresetName, durationMs: number, holdMs?: number): boolean;
   /** Scripted shot: glides toward a ground point and a view half-height (metres) with an exponential ease (`rate` per second). Call again each frame to follow a moving subject. */
   glideTo(x: number, z: number, halfHeightM: number, rate: number): void;
   /** Scripted shot without any motion (reduced motion). */
@@ -236,6 +236,7 @@ export function createCameraRig(spots: SpotsFile, paths: PathsFile, sceneBounds:
     onChange();
   };
 
+  // `t` starts at -holdMs: the camera stays where it is while t < 0, then eases
   let ease: { from: { zoom: number; x: number; z: number }; to: { zoom: number; x: number; z: number }; t: number; dur: number } | null = null;
   let glide: { x: number; z: number; zoom: number; rate: number } | null = null;
   const scriptedZoom = (halfHeightM: number) => Math.min(SCRIPTED_ZOOM_MAX, Math.max(ZOOM_MIN, baseHalfH / Math.max(0.5, halfHeightM)));
@@ -252,10 +253,10 @@ export function createCameraRig(spots: SpotsFile, paths: PathsFile, sceneBounds:
     get easing() {
       return ease !== null;
     },
-    easeToPreset(name, durationMs) {
+    easeToPreset(name, durationMs, holdMs = 0) {
       const fit = fitFor(name);
       if (!fit) return false;
-      ease = { from: { zoom, x: target.x, z: target.z }, to: { zoom: clampZoom(baseHalfH / fit.halfH), x: fit.x, z: fit.z }, t: 0, dur: Math.max(1, durationMs) };
+      ease = { from: { zoom, x: target.x, z: target.z }, to: { zoom: clampZoom(baseHalfH / fit.halfH), x: fit.x, z: fit.z }, t: -Math.max(0, holdMs), dur: Math.max(1, durationMs) };
       return true;
     },
     glideTo(x, z, halfHeightM, rate) {
@@ -289,6 +290,7 @@ export function createCameraRig(spots: SpotsFile, paths: PathsFile, sceneBounds:
       }
       if (!ease) return false;
       ease.t = Math.min(ease.dur, ease.t + dtMs);
+      if (ease.t < 0) return true; // still holding
       const k = ease.t / ease.dur;
       const e = k * k * (3 - 2 * k);
       zoom = ease.from.zoom + (ease.to.zoom - ease.from.zoom) * e;
