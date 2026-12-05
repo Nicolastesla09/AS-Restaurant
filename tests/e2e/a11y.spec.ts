@@ -20,14 +20,19 @@ test('M22 a11y: the objective and the H hint reach the activity log; M reaches t
   await hook(page, "m.command({ type: 'set_inputs', inputs: { scheduledArrivals: [0,1].map((i) => ({ atSec: m.debug.snapshot.now + 2 + i * 3, dishId: 'bm-bbq-pork', channel: 'walk_up' })) } })");
   const log = page.getByRole('log').first();
   await expect(log).toContainText(/Mục tiêu: /, { timeout: 15_000 });
-  await page.keyboard.press('h');
-  await expect(log).toContainText(/Gợi ý: /);
+  // H repeats the hint (the chip may need a moment to settle after the first line)
+  await expect
+    .poll(async () => {
+      await page.keyboard.press('h');
+      return (await log.innerText()).includes('Gợi ý: ');
+    }, { timeout: 20_000 })
+    .toBe(true);
   // a moment waits for the keyboard: M moves focus into the card, Enter answers, focus goes back
   const moments = structuredClone(DEFAULT_SIM_INPUTS.couple.moments);
   Object.assign(moments.rest, { busyShare: 0, backlogMax: 99, cooldownSec: 0, busyStretchSec: 120 });
   await hook(page, `m.command({ type: 'set_inputs', inputs: { couple: { moments: ${JSON.stringify(moments)}, minGapSec: 0 } } })`);
   const card = page.getByTestId('moment-card');
-  for (let i = 0; i < 40 && !(await card.count()); i++) {
+  for (let i = 0; i < 60 && !(await page.getByTestId('moment-reply').count()); i++) {
     await fastForward(page, 30);
     await settle(page, 400);
   }

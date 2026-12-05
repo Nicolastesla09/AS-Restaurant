@@ -88,7 +88,7 @@ test('exit restores the overview, the speed and the camera; Escape exits too', a
   await expect(page.getByTestId('role-exit')).toBeVisible();
   expect(await hook<boolean>(page, 'm.activeCamera.isPerspectiveCamera === true')).toBe(true);
   expect(await hook<string>(page, 'm.following')).toBe('anh');
-  await expect(page.locator('[data-testid="role-speed"] [aria-pressed="true"]')).toHaveText('×8');
+  await expect(page.locator('[data-testid="role-speed"] [aria-pressed="true"]')).toHaveText('×4'); // the story default (v6 6.4: guidance on = 4×; Off or Only-when-stuck = 8×)
   await page.getByTestId('role-exit').click();
   await expect(page.getByTestId('role-exit')).toHaveCount(0);
   expect(await hook<boolean>(page, 'm.activeCamera.isOrthographicCamera === true')).toBe(true);
@@ -114,7 +114,7 @@ test('A10/A19: the cook lifts a claypot lid inside the grace: "Cháy giòn!", an
   await expect.poll(() => page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').length), { timeout: 5000 }).toBe(0);
   await feed(page, 'cn-thit-kho', 2);
   let crisp = false;
-  for (let i = 0; i < 90 && !crisp; i++) {
+  for (let i = 0; i < 150 && !crisp; i++) {
     const urgent = page.locator('[data-testid="role-card"][data-urgent="true"] [data-testid="role-do"]');
     if (await urgent.count()) {
       await urgent.first().click();

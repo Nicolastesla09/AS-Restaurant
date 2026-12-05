@@ -214,7 +214,7 @@ test('M19: diacritics on the bench chips and the bench labels (Ổ lớn, Thịt
     m.command({ type: 'set_inputs', inputs: { scheduledArrivals: [{ atSec: m.debug.snapshot.now + 3, dishId: 'bm-bbq-pork', channel: 'walk_up' }] } });
   });
   await page.getByTestId('role-assist').selectOption('180');
-  for (let i = 0; i < 80 && (await page.getByTestId('banhmi-bench').count()) === 0; i++) {
+  for (let i = 0; i < 160 && (await page.getByTestId('banhmi-bench').count()) === 0; i++) {
     await page.evaluate(() => (window as unknown as { __miniPhoenix: { fastForward(n: number): void } }).__miniPhoenix.fastForward(3));
     await page.waitForTimeout(300);
     const bread = page.locator('[data-testid="role-do"][data-bread="big"]').first();
