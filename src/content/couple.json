@@ -92,7 +92,7 @@
    "speaker": "son",
    "vi": "Để anh cho, em nghỉ tay xíu.",
    "en": "Let me take this one, love.",
-   "mix": "Để anh cho, em relax xíu nha."
+   "mix": "Để anh cho, em nghỉ xíu đi."
   },
   {
    "id": "help-son-open-2",
@@ -110,7 +110,7 @@
    "speaker": "son",
    "vi": "Để anh phụ một tay nè.",
    "en": "Let me give you a hand.",
-   "mix": "Để anh help một tay nè."
+   "mix": "Để anh phụ một tay nè, em lo order đi."
   },
   {
    "id": "help-son-reply-1",
@@ -120,7 +120,7 @@
    "accept": true,
    "vi": "Có em đỡ ghê.",
    "en": "I'm glad you're here.",
-   "mix": "Có em đỡ ghê, thank you."
+   "mix": "Có em đỡ ghê, ok luôn."
   },
   {
    "id": "help-son-reply-2",
@@ -130,7 +130,7 @@
    "accept": true,
    "vi": "Thương em ghê.",
    "en": "Love you for this.",
-   "mix": "Thương em ghê, thank you nha."
+   "mix": "Thương em ghê nha."
   },
   {
    "id": "help-son-reply-3",
@@ -140,7 +140,7 @@
    "accept": true,
    "vi": "Cảm ơn vợ nha.",
    "en": "Thanks, love.",
-   "mix": "Cảm ơn vợ nha, good job!"
+   "mix": "Cảm ơn vợ nha, giỏi ghê."
   },
   {
    "id": "help-anh-open-1",
@@ -149,7 +149,7 @@
    "speaker": "anh",
    "vi": "Để em phụ anh một tay!",
    "en": "Let me help you out!",
-   "mix": "Để em help anh một tay!"
+   "mix": "Để em phụ anh một tay nha!"
   },
   {
    "id": "help-anh-open-2",
@@ -167,7 +167,7 @@
    "speaker": "anh",
    "vi": "Em làm phần này cho anh nha.",
    "en": "I'll do this part for you.",
-   "mix": "Em làm phần này cho anh nha, okay?"
+   "mix": "Em làm phần này cho anh, ok không?"
   },
   {
    "id": "help-anh-reply-1",
@@ -177,7 +177,7 @@
    "accept": true,
    "vi": "Thương ghê!",
    "en": "Aww, you're the best.",
-   "mix": "Thương ghê, thank you nha!"
+   "mix": "Thương ghê, ok em làm đi!"
   },
   {
    "id": "help-anh-reply-2",
@@ -187,7 +187,7 @@
    "accept": true,
    "vi": "Anh giỏi quá à.",
    "en": "You're amazing.",
-   "mix": "Anh giỏi quá à, so sweet."
+   "mix": "Anh giỏi quá à, cưng ghê."
   },
   {
    "id": "help-anh-reply-3",
@@ -215,7 +215,7 @@
    "speaker": "son",
    "vi": "Ngồi uống miếng nước đi em.",
    "en": "Sit down and have some water, love.",
-   "mix": "Ngồi uống miếng water đi em."
+   "mix": "Ngồi uống miếng nước đi em, anh lo order cho."
   },
   {
    "id": "rest-son-open-3",
@@ -224,7 +224,7 @@
    "speaker": "son",
    "vi": "Mệt rồi phải không, nghỉ chút nha.",
    "en": "You look tired, rest a bit.",
-   "mix": "Mệt rồi phải không, rest chút nha."
+   "mix": "Mệt rồi phải không, break chút nha em."
   },
   {
    "id": "rest-son-reply-1",
@@ -244,7 +244,7 @@
    "accept": true,
    "vi": "Thương em ghê.",
    "en": "Love you for this.",
-   "mix": "Thương em ghê, thank you."
+   "mix": "Thương em ghê."
   },
   {
    "id": "rest-son-reply-3",
@@ -254,7 +254,7 @@
    "accept": true,
    "vi": "Cảm ơn em nha.",
    "en": "Thank you, love.",
-   "mix": "Cảm ơn em nha, so sweet."
+   "mix": "Cảm ơn em nha, ok anh nghỉ xíu."
   },
   {
    "id": "rest-son-decline-1",
@@ -263,7 +263,7 @@
    "speaker": "son",
    "vi": "Không sao, anh còn khoẻ mà.",
    "en": "I'm fine, really.",
-   "mix": "Không sao, anh còn fine mà."
+   "mix": "Không sao, anh còn khoẻ mà."
   },
   {
    "id": "rest-son-decline-2",
@@ -272,7 +272,7 @@
    "speaker": "son",
    "vi": "Xong mẻ này anh nghỉ nha.",
    "en": "I'll rest after this batch.",
-   "mix": "Xong mẻ này anh nghỉ nha em."
+   "mix": "Xong rush này anh nghỉ nha em."
   },
   {
    "id": "rest-anh-open-1",
@@ -281,7 +281,7 @@
    "speaker": "anh",
    "vi": "Anh nghỉ xíu đi, uống nước nè.",
    "en": "Take a little break, here's some water.",
-   "mix": "Anh nghỉ xíu đi, uống water nè."
+   "mix": "Anh nghỉ xíu đi, uống nước nè."
   },
   {
    "id": "rest-anh-open-2",
@@ -299,7 +299,7 @@
    "speaker": "anh",
    "vi": "Đứng bếp lâu rồi, anh nghỉ chút nha.",
    "en": "You've stood at the stove so long, rest a bit.",
-   "mix": "Đứng bếp lâu rồi, anh rest chút nha."
+   "mix": "Đứng bếp lâu rồi, anh break chút nha."
   },
   {
    "id": "rest-anh-reply-1",
@@ -319,7 +319,7 @@
    "accept": true,
    "vi": "Thương anh ghê.",
    "en": "Love you for this.",
-   "mix": "Thương anh ghê, thank you."
+   "mix": "Thương anh ghê."
   },
   {
    "id": "rest-anh-reply-3",
@@ -329,7 +329,7 @@
    "accept": true,
    "vi": "Dạ, cảm ơn anh.",
    "en": "Thank you, love.",
-   "mix": "Dạ, thank you anh."
+   "mix": "Dạ, cảm ơn anh, ok em nghỉ xíu."
   },
   {
    "id": "rest-anh-decline-1",
@@ -338,7 +338,7 @@
    "speaker": "anh",
    "vi": "Không sao, em còn khoẻ mà.",
    "en": "I'm fine, really.",
-   "mix": "Không sao, em còn fine mà."
+   "mix": "Không sao, em còn khoẻ mà."
   },
   {
    "id": "rest-anh-decline-2",
@@ -347,7 +347,7 @@
    "speaker": "anh",
    "vi": "Xong mẻ này em nghỉ nha.",
    "en": "I'll rest after this batch.",
-   "mix": "Xong mẻ này em nghỉ nha anh."
+   "mix": "Xong rush này em nghỉ nha anh."
   },
   {
    "id": "handoff-son-open-1",
@@ -356,7 +356,7 @@
    "speaker": "son",
    "vi": "Bếp giao em nè, nóng lắm, nhớ uống nước.",
    "en": "The kitchen's yours, it's hot, drink water.",
-   "mix": "Bếp giao em nè, hot lắm, nhớ uống water."
+   "mix": "Bếp giao em nè, nóng lắm, nhớ uống nước nha."
   },
   {
    "id": "handoff-son-open-2",
@@ -413,7 +413,7 @@
    "speaker": "anh",
    "vi": "Ra quầy cười nhiều lên nha anh.",
    "en": "Smile a lot at the counter, love.",
-   "mix": "Ra quầy smile nhiều lên nha anh."
+   "mix": "Ra quầy cười nhiều lên nha anh."
   },
   {
    "id": "handoff-anh-open-2",
@@ -441,7 +441,7 @@
    "accept": true,
    "vi": "Dạ, em nhận bếp nè.",
    "en": "Got it, I'll take the kitchen.",
-   "mix": "Dạ, em nhận bếp nè, okay."
+   "mix": "Dạ, em nhận bếp nè, ok anh."
   },
   {
    "id": "handoff-anh-reply-2",
@@ -488,7 +488,7 @@
    "speaker": "son",
    "vi": "Uống chung với anh ly nước nha.",
    "en": "Share a drink with me.",
-   "mix": "Share với anh ly nước nha."
+   "mix": "Uống chung với anh ly nước nha."
   },
   {
    "id": "quiet-son-reply-1",
@@ -518,7 +518,7 @@
    "accept": true,
    "vi": "Cạn ly nha em.",
    "en": "Cheers, love.",
-   "mix": "Cheers nha em."
+   "mix": "Cạn ly nha em."
   },
   {
    "id": "quiet-anh-open-1",
@@ -527,7 +527,7 @@
    "speaker": "anh",
    "vi": "Anh ơi, cà phê nè, uống chung nha.",
    "en": "Love, coffee, let's share.",
-   "mix": "Anh ơi, cà phê nè, share nha."
+   "mix": "Anh ơi, cà phê nè, uống chung nha."
   },
   {
    "id": "quiet-anh-open-2",
@@ -575,7 +575,7 @@
    "accept": true,
    "vi": "Cạn ly nha anh.",
    "en": "Cheers, love.",
-   "mix": "Cheers nha anh."
+   "mix": "Cạn ly nha anh."
   },
   {
    "id": "compliment-son-open-1",
@@ -716,7 +716,7 @@
    "speaker": "son",
    "vi": "Mai mình lại mở cửa, giờ về nghỉ thôi em.",
    "en": "We open again tomorrow. Let's rest.",
-   "mix": "Mai mình lại open, giờ về nghỉ thôi em."
+   "mix": "Mai mình lại mở cửa, giờ về nghỉ thôi em."
   },
   {
    "id": "closing-son-reply-1",
