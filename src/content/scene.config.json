@@ -1,1 +1,21 @@
-{ "lat": 33.4484, "lon": -112.0740, "radius_m": 120, "rotation_deg": 0, "name": "placeholder" }
+{
+  "lat": 33.447117,
+  "lon": -112.072552,
+  "radius_m": 120,
+  "rotation_deg": 0,
+  "name": "Downtown Phoenix corner (OpenStreetMap)",
+  "corner": {
+    "main": "Jefferson Street (east-west, light rail)",
+    "side": "1st Street (north-south)",
+    "quadrant": "north-east of the junction (the lot is north of the main street and east of the side street)",
+    "junction_export_m": {
+      "x": 139.4,
+      "y": 311.1
+    },
+    "export_origin": {
+      "lat0": 33.44432,
+      "lon0": -112.074055
+    },
+    "attribution": "© OpenStreetMap contributors"
+  }
+}
