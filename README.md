@@ -47,6 +47,15 @@ Seven weather states (`clear`, `hot`, `cloudy`, `light_rain`, `monsoon`, `dust`,
 
 East of the lot: **Sunbeam Jewelers**, **Bright Box** (a generic phone store) and **Night Star Cinema** (invented films); west: **Windgate Pub** with a patio that closes in the rain. The **Thành phố / City** camera button opens the store cards (hours, open or closed, a line about each). On the north-east horizon the **Phoenix airport** has a runway, terminal, tower, hangars and planes; the **Sân bay / Airport** button opens the departures board (fictional connections to Ho Chi Minh City, Hanoi and Sydney, held in a storm or dust) and the small **Về Việt Nam / Bay đi Sydney** card, which is UI and render only (no sim command, the event log does not change). No brand names or logos anywhere (`tests/story/noBrands.test.ts`); the city is built once from `src/content/city.json` as three merged meshes and is drawn on Medium and High only.
 
+## Downtown Phoenix từ OpenStreetMap / Downtown from OpenStreetMap
+
+A small piece of real downtown Phoenix (Central Ave, Washington St, Jefferson St and Van Buren St, the Valley Metro light-rail line and about 120 buildings) stands as a toy backdrop north of the mountain ridge. The **Phố Downtown / Downtown** camera button (also in the phone camera list and the ≡ menu) frames it and shows the four street names. The default view does not show it; zoom out and pan north, or use the button.
+
+- **Data:** `tools/osm/extract.mjs` turns an OpenStreetMap export into `public/models/osm_downtown.json` (about 70 KB: integer metres, footprints simplified, heights from `height`, else `building:levels` x 3.5 m, else a default by area; no business names). The raw export (about 10 MB) is not committed: put it at `tools/osm/raw/downtown_phoenix.osm` (git-ignored) and run `node tools/osm/extract.mjs`. The output is deterministic.
+- **Look:** built at load (no Blender step) by `src/diorama/city/downtown.ts` with the placement and scale in `src/content/downtown.json`: 2 draw calls on Medium, High and Low (walls with a window tile map that lights up at night, and the flat parts), 1 on Battery saver (the tallest 20 towers on a slab), plus 1 for the street names at the Downtown view. Nothing is drawn, and nothing costs anything, while the block is out of the camera's view.
+- **Credit:** **© OpenStreetMap contributors** shows at the bottom of the scene while the backdrop is in view; ODbL 1.0, https://www.openstreetmap.org/copyright (also in `CREDITS.md`). OpenStreetMap is the only map source; nothing comes from Google.
+- Tests: `tests/diorama/osmExtract.test.ts`, `tests/diorama/downtownGeo.test.ts`, `tests/e2e/downtown.spec.ts`.
+
 ## Buổi đóng cửa / The closing beat (v6.1)
 
 After the last guest the camera eases in to a close, warm framing for the hug and the cheek kiss, follows the walk home and hands the view back at the day-end card (reduced motion: cuts instead of eases).

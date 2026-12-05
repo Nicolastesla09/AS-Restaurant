@@ -268,7 +268,7 @@ export const PhoneLayer: React.FC<PhoneLayerProps> = (p) => {
   return (
     <PhoneHud layout={p.layout} topLeft={topLeft} topCenter={<>{topCenter}{toast}</>} topRight={topRight} bottomLeft={bottomLeft} bottomRight={bottomRight}>
       {camList && (
-        <div role="group" aria-label={t.phone.cameraList} data-testid="phone-camera-list" className="pointer-events-auto absolute right-2 bottom-16 z-40 w-56 rounded-2xl border border-[#5E463E]/20 bg-[#FFFDF9] p-2 flex flex-col gap-1.5" style={{ right: 'max(8px, var(--sa-r))' }}>
+        <div role="group" aria-label={t.phone.cameraList} data-testid="phone-camera-list" className="pointer-events-auto absolute right-2 bottom-16 z-40 w-56 max-h-[calc(100%-4.5rem)] overflow-y-auto rounded-2xl border border-[#5E463E]/20 bg-[#FFFDF9] p-2 flex flex-col gap-1.5" style={{ right: 'max(8px, var(--sa-r))' }}>
           {CAMERA_ORDER.filter((k) => k !== 'interior').map((key) => (
             <button
               key={key}

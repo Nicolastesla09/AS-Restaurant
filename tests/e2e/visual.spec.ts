@@ -9,7 +9,9 @@ for (const [name, viewport] of [['phone', { width: 390, height: 844 }], ['deskto
     await openScene(page, 'opening=skip');
     // software GL is slow, so the adaptive quality would keep walking down while this test runs: pin the tier the baselines were taken on
     await hook(page, "m.setQuality('low')");
-    await page.getByRole('button', { name: 'Về giữa' }).click();
+    // the same preset as the "Về giữa" button, without clicking it: the click scrolls the page to the camera bar, which leaves the
+    // canvas partly off screen on a phone, pauses the draw loop and makes the actors' state depend on the layout below the canvas
+    await hook(page, "m.setPreset('center')");
     // The shop opens at 11:00. Advance in small steps so the actors see every arrival, then freeze the sim at noon.
     for (let i = 0; i < 8; i++) {
       await fastForward(page, 450);

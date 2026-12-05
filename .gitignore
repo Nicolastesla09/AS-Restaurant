@@ -39,3 +39,6 @@ __pycache__/
 test-results/
 playwright-report/
 tools/perf/results/
+
+# raw OSM export (large; the compact public/models/osm_downtown.json is committed instead)
+tools/osm/raw/
