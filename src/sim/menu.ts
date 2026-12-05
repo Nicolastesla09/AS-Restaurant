@@ -1,6 +1,7 @@
 // Game menu (v6 2.1): menu.json merged with src/data/menuData.ts. Pure. Prices of menuData items are read from menuData.ts and
 // never copied into JSON; g- items carry their own (placeholder) prices.
 import { MENU_ITEMS } from '../data/menuData.ts';
+import type { MenuTag } from './weather.ts';
 import type { MenuContent, MenuItemKind, PortionKey } from './types.ts';
 
 export interface GameMenuItem {
@@ -19,6 +20,8 @@ export interface GameMenuItem {
   board: boolean;
   mix: number;
   weight: number;
+  tags: MenuTag[];
+  weatherWeight: number;
 }
 
 const BY_ID = new Map(MENU_ITEMS.map((m) => [m.id, m]));
@@ -46,6 +49,8 @@ export function gameMenu(content: MenuContent): GameMenuItem[] {
       board: it.board,
       mix: it.mix ?? 0,
       weight: it.weight ?? 0,
+      tags: it.tags ? [...it.tags] : [],
+      weatherWeight: it.weatherWeight ?? 0,
     };
   });
 }

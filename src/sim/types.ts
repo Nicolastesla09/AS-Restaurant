@@ -1,5 +1,6 @@
 // Entity and content types for the Mini Phoenix simulation (plan 6.3).
 // Interfaces and unions only: this file must stay free of runtime code.
+import type { MenuTag, WeatherCommand, WeatherId, WeatherInput } from './weather.ts';
 
 export type Lang = 'vi' | 'en' | 'mix';
 export type Channel = 'drive_thru' | 'walk_up' | 'dine_in';
@@ -204,6 +205,8 @@ export interface RecipesContent {
     checkTable: RecipeStep[];
     /** Looking at a guest's ID before an alcoholic drink (v6 4.3); absent: no ID check. */
     checkId?: RecipeStep[];
+    /** v6.1 4.6: the cooler restock beat in hot weather. */
+    restock?: RecipeStep[];
     /** Clearing a table after guests leave. */
     bus: RecipeStep[];
   };
@@ -447,17 +450,20 @@ export interface StaffProfile {
 }
 
 /** What `set_inputs` and `mergeInputs` accept: nested policy and profiles may be partial. */
-export type SimInputsPatch = Omit<Partial<SimInputs>, 'rotation' | 'staffProfiles' | 'tables' | 'drinks' | 'roam' | 'couple'> & {
+export type SimInputsPatch = Omit<Partial<SimInputs>, 'rotation' | 'staffProfiles' | 'tables' | 'drinks' | 'roam' | 'couple' | 'weather'> & {
   drinks?: Partial<DrinksInputs>;
   roam?: Partial<Omit<SimInputs['roam'], 'returnSec'>> & { returnSec?: Partial<SimInputs['roam']['returnSec']> };
   couple?: Partial<CouplePolicy>;
   /** Old seat-count lists are accepted and become patio tables. */
   tables?: ReadonlyArray<number | TableSpec>;
   rotation?: Partial<RotationPolicy>;
+  weather?: Partial<WeatherInput>;
   staffProfiles?: { [K in StaffId]?: { owner?: boolean; skill?: Partial<Record<PostId, number>> } };
 };
 
 export interface SimInputs {
+  /** Weather of the run (v6.1 3.2): the default is fixed clear, which changes nothing. Live and chosen weather arrive as `set_weather` commands. */
+  weather: WeatherInput;
   startLocalSec: number;
   staffProfiles: Record<StaffId, StaffProfile>;
   rotation: RotationPolicy;
@@ -537,7 +543,9 @@ export type PlayerAction =
   | { kind: 'build_done'; ticketId: string }
   | { kind: 'move_to'; target: RoamTarget }
   | { kind: 'couple_say'; momentId: string; lineId: string }
-  | { kind: 'help_partner' };
+  | { kind: 'help_partner' }
+  /** v6.1 4.6: the cashier restocks the drinks cooler in the heat. */
+  | { kind: 'restock' };
 
 export type PlayerActionKind = PlayerAction['kind'];
 
@@ -563,7 +571,8 @@ export type RejectReason =
   | 'invalid_part'
   | 'not_walkable'
   | 'no_moment'
-  | 'nothing_to_help';
+  | 'nothing_to_help'
+  | 'nothing_to_restock';
 
 // ---------- Events ----------
 
@@ -668,6 +677,11 @@ export type SimEvent =
   | (EventBase & { type: 'couple_closed'; momentId: string; kind: CoupleKind; reason: 'no_reply' })
   | (EventBase & { type: 'couple_help'; momentId: string; helper: StaffId; to: StaffId; task: string; ticketId: string | null })
   | (EventBase & { type: 'went_home'; staff: StaffId[] })
+  | (EventBase & { type: 'weather_changed'; from: WeatherId; to: WeatherId; intensity: number; tempF: number; rampSec: number; cause: WeatherCause })
+  | (EventBase & { type: 'patio_closed' })
+  | (EventBase & { type: 'patio_opened' })
+  | (EventBase & { type: 'restock_started'; staff: StaffId })
+  | (EventBase & { type: 'restock_done'; staff: StaffId; by: 'ai' | 'player' | 'assist' })
   | (EventBase & { type: 'roam_ended'; target: ControlTarget; reason: 'player' | 'work' | 'phase' })
   | (EventBase & {
       type: 'auto_assist';
@@ -678,6 +692,7 @@ export type SimEvent =
       tableId: string | null;
     });
 
+export type WeatherCause = 'timeline' | 'seasonal' | 'player' | 'live';
 export type SimEventType = SimEvent['type'];
 
 // ---------- Commands ----------
@@ -687,6 +702,8 @@ export type SimCommand =
   | { type: 'close_shop' }
   | { type: 'lift_lid'; ticketId?: string }
   | { type: 'set_inputs'; inputs: SimInputsPatch }
+  /** v6.1 4.2: the player's pick, a live observation, a season day or a scripted timeline. Recorded in the command log. */
+  | { type: 'set_weather'; weather: WeatherCommand }
   | { type: 'start_break'; staff: StaffId; durationSec: number }
   | { type: 'end_break'; staff: StaffId }
   | { type: 'rotate_now' }
@@ -856,6 +873,23 @@ export interface SimSnapshot {
     /** What the played character may start with a tap right now (v6 8.5). */
     offers: { help: boolean; rest: boolean; home: boolean };
   };
+  /** Weather (v6.1 4.8). */
+  weather: SnapshotWeather;
+}
+
+export interface SnapshotWeather {
+  id: WeatherId;
+  /** The state a ramp comes from while one is running. */
+  from: WeatherId | null;
+  /** Ramp progress 0..1. */
+  t: number;
+  intensity: number;
+  tempF: number;
+  cause: 'start' | WeatherCause;
+  wetness: number;
+  patioOpen: boolean;
+  next: { atSec: number; id: WeatherId } | null;
+  restockOpen: boolean;
 }
 
 // ---------- Report ----------
@@ -962,6 +996,16 @@ export interface SimReport {
   menu: MenuReport;
   banhMi: BanhMiReport;
   couple: CoupleReport;
+  weather: WeatherReport;
+}
+
+export interface WeatherReport {
+  timeline: { atSec: number; id: WeatherId; cause: string }[];
+  secondsBy: Partial<Record<WeatherId, number>>;
+  patioClosedSec: number;
+  restocks: number;
+  drinksByTag: { iced: number; juice: number; hot_drink: number; beer: number };
+  soups: number;
 }
 
 export interface MenuReport {
@@ -1012,6 +1056,10 @@ export interface MenuItemDef {
   board: boolean;
   mix?: number;
   weight?: number;
+  /** v6.1 4.4: what the weather tag scales act on. */
+  tags?: MenuTag[];
+  /** Base weight a zero-weight item (a hot drink) gets from the weather's `weightBy`. */
+  weatherWeight?: number;
 }
 
 export interface MenuContent {

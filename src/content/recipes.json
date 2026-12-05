@@ -786,6 +786,47 @@
           }
         }
       ]
+    },
+    "g-ca-phe-sua-nong": {
+      "steps": [
+        {
+          "name": "brew",
+          "role": "any",
+          "station": "drinks",
+          "handsSec": 30,
+          "stationSec": 240,
+          "label": {
+            "vi": "Pha phin nóng",
+            "en": "Brew the hot phin"
+          }
+        },
+        {
+          "name": "finish",
+          "role": "any",
+          "station": "drinks",
+          "handsSec": 30,
+          "stationSec": 0,
+          "label": {
+            "vi": "Thêm sữa nóng",
+            "en": "Add hot milk"
+          }
+        }
+      ]
+    },
+    "g-tra-nong": {
+      "steps": [
+        {
+          "name": "pour",
+          "role": "any",
+          "station": "bar",
+          "handsSec": 15,
+          "stationSec": 60,
+          "label": {
+            "vi": "Pha ấm trà nóng",
+            "en": "Pour the pot of hot tea"
+          }
+        }
+      ]
     }
   },
   "service": {
@@ -925,6 +966,19 @@
         "label": {
           "vi": "Xem ID",
           "en": "Check ID"
+        }
+      }
+    ],
+    "restock": [
+      {
+        "name": "restock",
+        "role": "window",
+        "station": null,
+        "handsSec": 45,
+        "stationSec": 0,
+        "label": {
+          "vi": "Bổ sung đá & nước",
+          "en": "Restock ice & drinks"
         }
       }
     ]

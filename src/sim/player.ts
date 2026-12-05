@@ -12,12 +12,12 @@ import type {
 } from './types.ts';
 
 /** What kind of work a task is, for scoping (the engine maps its tasks to these). */
-export type ScopeKind = 'cook_step' | 'drink_step' | 'take_order' | 'pack_handoff' | 'run' | 'seat' | 'check' | 'bus';
+export type ScopeKind = 'cook_step' | 'drink_step' | 'take_order' | 'pack_handoff' | 'run' | 'seat' | 'check' | 'bus' | 'restock';
 
 /** Tasks that wait for the player instead of being given to the controlled person by the scheduler. */
 export const ROLE_SCOPE: Record<RoleId, ReadonlySet<ScopeKind>> = {
   cook: new Set<ScopeKind>(['cook_step']),
-  cashier: new Set<ScopeKind>(['take_order', 'pack_handoff', 'drink_step']),
+  cashier: new Set<ScopeKind>(['take_order', 'pack_handoff', 'drink_step', 'restock']),
   owner: new Set<ScopeKind>(['seat', 'run', 'check', 'bus']),
   guest_walk: new Set<ScopeKind>(),
   guest_car: new Set<ScopeKind>(),
@@ -45,6 +45,7 @@ export const ACTION_ROLES: Record<PlayerActionKind, readonly RoleId[]> = {
   move_to: ['cook', 'cashier', 'owner', 'guest_walk'],
   couple_say: ['cook', 'cashier', 'owner'],
   help_partner: ['cook', 'cashier', 'owner'],
+  restock: ['cashier'],
 };
 
 /** The prompt (action) kind that a scoped task becomes. */
@@ -57,6 +58,7 @@ export const PROMPT_KIND: Record<ScopeKind, PlayerActionKind> = {
   seat: 'seat',
   check: 'check_table',
   bus: 'bus',
+  restock: 'restock',
 };
 
 export const roleOfStaffRole = (role: StaffRole): RoleId => role;

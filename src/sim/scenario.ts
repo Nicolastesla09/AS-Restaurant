@@ -1,5 +1,6 @@
 // Default scenario (the "v3 default scenario": two people, two burners, six-car lane, lunch rush).
 import { normalizeTables } from './tables.ts';
+import { DEFAULT_WEATHER_INPUT } from './weather.ts';
 import type { Channel, RotationPolicy, SimInputs, SimInputsPatch, StaffProfile, StationId } from './types.ts';
 
 export const DEFAULT_STATION_CAPACITY: Record<StationId, number> = {
@@ -49,6 +50,7 @@ function coupleJsonPolicy(): Omit<SimInputs['couple'], 'enabled'> {
 }
 
 export const DEFAULT_SIM_INPUTS: SimInputs = {
+  weather: DEFAULT_WEATHER_INPUT,
   startLocalSec: 11 * 3600,
   staffProfiles: DEFAULT_STAFF_PROFILES,
   rotation: DEFAULT_ROTATION,
@@ -127,6 +129,7 @@ export function mergeInputs(base: SimInputs, patch: SimInputsPatch): SimInputs {
     drinks: { ...base.drinks, ...(patch.drinks ?? {}) },
     roam: { ...base.roam, ...(patch.roam ?? {}), returnSec: { ...base.roam.returnSec, ...(patch.roam?.returnSec ?? {}) } },
     couple: { ...base.couple, ...(patch.couple ?? {}) },
+    weather: { ...base.weather, ...(patch.weather ?? {}) },
     rotation: { ...base.rotation, ...(patch.rotation ?? {}) },
     staffProfiles: {
       anh: mergeProfile(base.staffProfiles.anh, patch.staffProfiles?.anh),

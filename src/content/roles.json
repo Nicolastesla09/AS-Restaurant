@@ -202,6 +202,10 @@
     "nothing_to_help": {
       "vi": "Bạn đồng nghiệp đang rảnh tay.",
       "en": "Your partner has nothing to help with."
+    },
+    "nothing_to_restock": {
+      "vi": "Tủ nước chưa cần bổ sung.",
+      "en": "The drinks cooler does not need restocking yet."
     }
   }
 }

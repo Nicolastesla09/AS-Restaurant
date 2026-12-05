@@ -42,7 +42,9 @@ export function drinkWant(
   channel: Channel,
   mainIsDrink: boolean,
   menu: readonly GameMenuItem[],
-  inputs: DrinksInputs
+  inputs: DrinksInputs,
+  /** Weather weights (v6.1 4.4); the plain item weight without it. */
+  weightOf: (m: GameMenuItem) => number = (m) => m.weight
 ): DrinkWant {
   if (!inputs.enabled || mainIsDrink) return NO_DRINK;
   const chance = Math.min(1, (archetype.drinkChance ?? DEFAULT_DRINK_CHANCE) * inputs.addOnScale);
@@ -53,10 +55,10 @@ export function drinkWant(
   const picked = pickWeighted(classes, (c) => (c === 'beer_wine' && channel !== 'dine_in' ? 0 : mix[c] ?? 0), cls);
   if (picked === null) return NO_DRINK;
   const drinks = menu.filter((m) => m.kind === 'drink' && m.class === picked);
-  const chosen = pickWeighted(drinks, (m) => m.weight, item);
+  const chosen = pickWeighted(drinks, weightOf, item);
   if (!chosen) return NO_DRINK;
   if (chosen.alcohol && forgot < inputs.forgotIdShare) {
-    const safe = pickWeighted(menu.filter((m) => m.kind === 'drink' && m.class === 'tea_juice'), (m) => m.weight, item);
+    const safe = pickWeighted(menu.filter((m) => m.kind === 'drink' && m.class === 'tea_juice'), weightOf, item);
     return { drinkId: chosen.id, alcoholFallback: safe?.id ?? null };
   }
   return { drinkId: chosen.id, alcoholFallback: null };

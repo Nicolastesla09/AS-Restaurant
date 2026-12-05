@@ -1,0 +1,482 @@
+{
+ "version": 1,
+ "note": "Weather (v6.1 3, 4). Every number is editable. `clear` is the identity: its modifiers are all neutral, so the default run is unchanged. Seasons are written in fractions of the horizon; each generation draws exactly `draws` numbers from the weather stream (3 per segment: start jitter, intensity, gate).",
+ "states": {
+  "clear": {
+   "vi": "Trời quang",
+   "en": "Clear",
+   "patio": "open",
+   "defaultTempF": 85,
+   "defaultIntensity": 0,
+   "arrivalScale": 1,
+   "channelScale": {
+    "drive_thru": 1,
+    "walk_up": 1,
+    "dine_in": 1
+   },
+   "indoorShift": 0,
+   "tagScale": {},
+   "weightBy": {
+    "hot_drink": 0
+   },
+   "drinkChanceScale": 1,
+   "restockEvery": 0
+  },
+  "hot": {
+   "vi": "Nắng gắt",
+   "en": "Scorching",
+   "patio": "open",
+   "defaultTempF": 106,
+   "defaultIntensity": 0.7,
+   "arrivalScale": 0.9,
+   "channelScale": {
+    "drive_thru": 1.25,
+    "walk_up": 0.8,
+    "dine_in": 0.95
+   },
+   "indoorShift": 0.25,
+   "tagScale": {
+    "iced": 2.0,
+    "juice": 2.0,
+    "beer": 1.6,
+    "soup": 0.6,
+    "light": 1.2
+   },
+   "weightBy": {
+    "hot_drink": 0
+   },
+   "drinkChanceScale": 1.5,
+   "restockEvery": 8
+  },
+  "cloudy": {
+   "vi": "Nhiều mây",
+   "en": "Cloudy",
+   "patio": "open",
+   "defaultTempF": 90,
+   "defaultIntensity": 0.7,
+   "arrivalScale": 1,
+   "channelScale": {
+    "drive_thru": 1,
+    "walk_up": 1,
+    "dine_in": 1.05
+   },
+   "indoorShift": 0,
+   "tagScale": {
+    "soup": 1.15
+   },
+   "weightBy": {
+    "hot_drink": 0.3
+   },
+   "drinkChanceScale": 1,
+   "restockEvery": 0
+  },
+  "light_rain": {
+   "vi": "Mưa nhẹ",
+   "en": "Light rain",
+   "patio": "closed",
+   "defaultTempF": 78,
+   "defaultIntensity": 0.7,
+   "arrivalScale": 0.9,
+   "channelScale": {
+    "drive_thru": 1.3,
+    "walk_up": 0.75,
+    "dine_in": 0.95
+   },
+   "indoorShift": 0.3,
+   "tagScale": {
+    "soup": 1.6,
+    "hearty": 1.15,
+    "iced": 0.8
+   },
+   "weightBy": {
+    "hot_drink": 0.8
+   },
+   "drinkChanceScale": 1.05,
+   "restockEvery": 0
+  },
+  "monsoon": {
+   "vi": "Giông mùa mưa",
+   "en": "Monsoon storm",
+   "patio": "closed",
+   "defaultTempF": 88,
+   "defaultIntensity": 0.7,
+   "arrivalScale": 0.75,
+   "channelScale": {
+    "drive_thru": 1.45,
+    "walk_up": 0.55,
+    "dine_in": 0.85
+   },
+   "indoorShift": 0.5,
+   "tagScale": {
+    "soup": 1.9,
+    "hearty": 1.2,
+    "iced": 0.7,
+    "beer": 0.8
+   },
+   "weightBy": {
+    "hot_drink": 1.2
+   },
+   "drinkChanceScale": 1,
+   "restockEvery": 0
+  },
+  "dust": {
+   "vi": "Bão bụi",
+   "en": "Dust storm",
+   "patio": "closed",
+   "defaultTempF": 98,
+   "defaultIntensity": 0.7,
+   "arrivalScale": 0.55,
+   "channelScale": {
+    "drive_thru": 1.15,
+    "walk_up": 0.4,
+    "dine_in": 0.5
+   },
+   "indoorShift": 0.5,
+   "tagScale": {
+    "iced": 1.1,
+    "juice": 1.2
+   },
+   "weightBy": {
+    "hot_drink": 0
+   },
+   "drinkChanceScale": 1,
+   "restockEvery": 0
+  },
+  "cool": {
+   "vi": "Se lạnh",
+   "en": "Cool morning",
+   "patio": "open",
+   "defaultTempF": 52,
+   "defaultIntensity": 0.7,
+   "arrivalScale": 1,
+   "channelScale": {
+    "drive_thru": 0.95,
+    "walk_up": 1.05,
+    "dine_in": 1.1
+   },
+   "indoorShift": -0.1,
+   "tagScale": {
+    "soup": 1.5,
+    "hearty": 1.2,
+    "iced": 0.6,
+    "juice": 0.8,
+    "beer": 0.8
+   },
+   "weightBy": {
+    "hot_drink": 1.0
+   },
+   "drinkChanceScale": 1.1,
+   "restockEvery": 0
+  }
+ },
+ "live": {
+  "hotF": 100,
+  "hotOffF": 97,
+  "coolF": 60,
+  "coolOffF": 63,
+  "dustWindMph": 30,
+  "dustHumidityPct": 30
+ },
+ "wetness": {
+  "riseSec": 300,
+  "fallSec": 1200,
+  "lightCap": 0.6,
+  "monsoonCap": 1,
+  "patioReopenBelow": 0.3
+ },
+ "rampSec": {
+  "player": 60,
+  "live": 300
+ },
+ "seasons": {
+  "summer_monsoon": {
+   "vi": "Mùa mưa hè",
+   "en": "Monsoon summer",
+   "segments": [
+    {
+     "id": "hot",
+     "at": [
+      0,
+      0
+     ],
+     "intensity": [
+      0.7,
+      1
+     ],
+     "tempF": [
+      104,
+      110
+     ]
+    },
+    {
+     "id": "cloudy",
+     "at": [
+      0.4,
+      0.5
+     ],
+     "intensity": [
+      0.5,
+      0.8
+     ],
+     "tempF": [
+      98,
+      102
+     ]
+    },
+    {
+     "id": "dust",
+     "at": [
+      0.55,
+      0.65
+     ],
+     "intensity": [
+      0.5,
+      1
+     ],
+     "tempF": [
+      96,
+      100
+     ],
+     "gate": 0.6
+    },
+    {
+     "id": "monsoon",
+     "at": [
+      0.66,
+      0.72
+     ],
+     "intensity": [
+      0.7,
+      1
+     ],
+     "tempF": [
+      88,
+      94
+     ]
+    },
+    {
+     "id": "light_rain",
+     "at": [
+      0.82,
+      0.88
+     ],
+     "intensity": [
+      0.3,
+      0.6
+     ],
+     "tempF": [
+      84,
+      88
+     ]
+    },
+    {
+     "id": "clear",
+     "at": [
+      0.92,
+      0.96
+     ],
+     "intensity": [
+      0,
+      0
+     ],
+     "tempF": [
+      86,
+      90
+     ]
+    }
+   ],
+   "draws": 18,
+   "rampSec": 300
+  },
+  "summer_dry": {
+   "vi": "Hè khô",
+   "en": "Dry summer",
+   "segments": [
+    {
+     "id": "hot",
+     "at": [
+      0,
+      0
+     ],
+     "intensity": [
+      0.7,
+      1
+     ],
+     "tempF": [
+      104,
+      112
+     ]
+    },
+    {
+     "id": "cloudy",
+     "at": [
+      0.5,
+      0.55
+     ],
+     "intensity": [
+      0.3,
+      0.5
+     ],
+     "tempF": [
+      100,
+      104
+     ]
+    },
+    {
+     "id": "hot",
+     "at": [
+      0.62,
+      0.68
+     ],
+     "intensity": [
+      0.6,
+      0.9
+     ],
+     "tempF": [
+      104,
+      110
+     ]
+    }
+   ],
+   "draws": 9,
+   "rampSec": 300
+  },
+  "winter": {
+   "vi": "Đông",
+   "en": "Winter",
+   "segments": [
+    {
+     "id": "cool",
+     "at": [
+      0,
+      0
+     ],
+     "intensity": [
+      0.5,
+      0.9
+     ],
+     "tempF": [
+      48,
+      56
+     ]
+    },
+    {
+     "id": "clear",
+     "at": [
+      0.28,
+      0.34
+     ],
+     "intensity": [
+      0,
+      0
+     ],
+     "tempF": [
+      62,
+      68
+     ]
+    },
+    {
+     "id": "cloudy",
+     "at": [
+      0.55,
+      0.62
+     ],
+     "intensity": [
+      0.4,
+      0.7
+     ],
+     "tempF": [
+      58,
+      62
+     ]
+    },
+    {
+     "id": "light_rain",
+     "at": [
+      0.75,
+      0.8
+     ],
+     "intensity": [
+      0.3,
+      0.6
+     ],
+     "tempF": [
+      52,
+      56
+     ],
+     "gate": 0.35
+    },
+    {
+     "id": "clear",
+     "at": [
+      0.9,
+      0.94
+     ],
+     "intensity": [
+      0,
+      0
+     ],
+     "tempF": [
+      58,
+      62
+     ]
+    }
+   ],
+   "draws": 15,
+   "rampSec": 300
+  },
+  "spring": {
+   "vi": "Xuân",
+   "en": "Spring",
+   "segments": [
+    {
+     "id": "clear",
+     "at": [
+      0,
+      0
+     ],
+     "intensity": [
+      0,
+      0
+     ],
+     "tempF": [
+      85,
+      92
+     ]
+    },
+    {
+     "id": "cloudy",
+     "at": [
+      0.5,
+      0.55
+     ],
+     "intensity": [
+      0.3,
+      0.5
+     ],
+     "tempF": [
+      84,
+      88
+     ]
+    },
+    {
+     "id": "clear",
+     "at": [
+      0.65,
+      0.7
+     ],
+     "intensity": [
+      0,
+      0
+     ],
+     "tempF": [
+      85,
+      90
+     ]
+    }
+   ],
+   "draws": 9,
+   "rampSec": 300
+  }
+ }
+}

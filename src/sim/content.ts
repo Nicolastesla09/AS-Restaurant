@@ -35,6 +35,7 @@ import type {
   StationId,
   StepRole,
 } from './types.ts';
+import { MENU_TAGS, SEASON_IDS, WEATHER_IDS, type MenuTag, type SeasonDef, type SeasonId, type WeatherContent, type WeatherId, type WeatherStateDef } from './weather.ts';
 
 const LANGS: readonly Lang[] = ['vi', 'en', 'mix'];
 const CHANNELS: readonly Channel[] = ['drive_thru', 'walk_up', 'dine_in'];
@@ -152,6 +153,7 @@ export function parseRecipes(raw: unknown): RecipesContent {
       checkTable: parseSteps(svc.checkTable, 'recipes.service.checkTable'),
       patioRun: parseSteps(svc.patioRun, 'recipes.service.patioRun'),
       bus: parseSteps(svc.bus, 'recipes.service.bus'),
+      ...(svc.restock !== undefined ? { restock: parseSteps(svc.restock, 'recipes.service.restock') } : {}),
       ...(svc.checkId !== undefined ? { checkId: parseSteps(svc.checkId, 'recipes.service.checkId') } : {}),
     },
   };
@@ -296,7 +298,7 @@ export const ROLE_UI_KEYS: readonly RoleUiKey[] = [
 export const REJECT_REASONS: readonly RejectReason[] = [
   'no_control', 'wrong_role', 'unknown_target', 'not_ready', 'busy', 'rotating', 'station_busy', 'already_done', 'wrong_dish',
   'table_dirty', 'table_occupied', 'table_too_small', 'invalid_line', 'on_break',
-  'wrong_option', 'id_needed', 'no_alcohol', 'not_building', 'invalid_part', 'not_walkable', 'no_moment', 'nothing_to_help',
+  'wrong_option', 'id_needed', 'no_alcohol', 'not_building', 'invalid_part', 'not_walkable', 'no_moment', 'nothing_to_help', 'nothing_to_restock',
 ];
 
 const PORTION_KEYS: readonly PortionKey[] = ['baguettes', 'claypotPortions', 'porkPortions', 'drinkPortions', 'chickenPortions', 'noodlePortions', 'barUnits'];
@@ -353,6 +355,10 @@ export function parseMenu(raw: unknown, knownIds: ReadonlySet<string>): MenuCont
       if (r.alcohol && cls !== 'beer_wine') fail(`${p}.alcohol`, 'is only allowed in class beer_wine');
       if (r.alcohol) item.alcohol = true;
     }
+    if (r.tags !== undefined) {
+      item.tags = arr(r.tags, `${p}.tags`).map((x, j) => oneOf(x, MENU_TAGS, `${p}.tags[${j}]`));
+    }
+    if (r.weatherWeight !== undefined) item.weatherWeight = num(r.weatherWeight, `${p}.weatherWeight`);
     if (r.signature === true) item.signature = true;
     if (r.mix !== undefined) {
       if (kind !== 'main') fail(`${p}.mix`, 'is only for mains');
@@ -543,4 +549,97 @@ export function parseCouple(raw: unknown): CoupleContent {
   const day = obj(o.dayEnd, 'couple.dayEnd');
   const dayEnd = { title: bilingual(day.title, 'couple.dayEnd.title'), newDay: bilingual(day.newDay, 'couple.dayEnd.newDay'), report: bilingual(day.report, 'couple.dayEnd.report'), stay: bilingual(day.stay, 'couple.dayEnd.stay') };
   return { version: num(o.version, 'couple.version'), note: typeof o.note === 'string' ? o.note : undefined, policy, moments, lines, dayEnd };
+}
+
+// ---------- weather (v6.1 3, 4) ----------
+
+const rangePair = (v: unknown, path: string, lo: number, hi: number): [number, number] => {
+  const a = arr(v, path);
+  if (a.length !== 2) fail(path, 'must be [min, max]');
+  const x = num(a[0], `${path}[0]`, lo);
+  const y = num(a[1], `${path}[1]`, lo);
+  if (x > y || y > hi) fail(path, `must be ascending and at most ${hi}`);
+  return [x, y];
+};
+
+function tagMap(v: unknown, path: string): Partial<Record<MenuTag, number>> {
+  const o = obj(v, path);
+  const out: Partial<Record<MenuTag, number>> = {};
+  for (const k of Object.keys(o)) out[oneOf(k, MENU_TAGS, `${path}.${k}`)] = num(o[k], `${path}.${k}`);
+  return out;
+}
+
+export function parseWeather(raw: unknown): WeatherContent {
+  const o = obj(raw, 'weather');
+  const statesRaw = obj(o.states, 'weather.states');
+  const states = {} as Record<WeatherId, WeatherStateDef>;
+  for (const id of WEATHER_IDS) {
+    const p = `weather.states.${id}`;
+    const r = obj(statesRaw[id], p);
+    states[id] = {
+      vi: str(r.vi, `${p}.vi`),
+      en: str(r.en, `${p}.en`),
+      patio: oneOf(r.patio, ['open', 'closed'] as const, `${p}.patio`),
+      defaultTempF: num(r.defaultTempF, `${p}.defaultTempF`, -20),
+      defaultIntensity: num(r.defaultIntensity, `${p}.defaultIntensity`),
+      arrivalScale: num(r.arrivalScale, `${p}.arrivalScale`),
+      channelScale: weights(r.channelScale, CHANNELS, `${p}.channelScale`),
+      indoorShift: (() => {
+        const n = r.indoorShift;
+        if (typeof n !== 'number' || !Number.isFinite(n) || n < -1 || n > 1) fail(`${p}.indoorShift`, 'must be a number between -1 and 1');
+        return n;
+      })(),
+      tagScale: tagMap(r.tagScale, `${p}.tagScale`),
+      weightBy: tagMap(r.weightBy, `${p}.weightBy`),
+      drinkChanceScale: num(r.drinkChanceScale, `${p}.drinkChanceScale`),
+      restockEvery: Math.round(num(r.restockEvery, `${p}.restockEvery`)),
+    };
+  }
+  if (states.clear.patio !== 'open') fail('weather.states.clear.patio', 'must be open');
+  const live = obj(o.live, 'weather.live');
+  const wet = obj(o.wetness, 'weather.wetness');
+  const ramp = obj(o.rampSec, 'weather.rampSec');
+  const seasonsRaw = obj(o.seasons, 'weather.seasons');
+  const seasons = {} as Record<SeasonId, SeasonDef>;
+  for (const id of SEASON_IDS) {
+    const p = `weather.seasons.${id}`;
+    const r = obj(seasonsRaw[id], p);
+    const segments = arr(r.segments, `${p}.segments`).map((sg, i) => {
+      const q = `${p}.segments[${i}]`;
+      const sr = obj(sg, q);
+      const seg: SeasonDef['segments'][number] = {
+        id: oneOf(sr.id, WEATHER_IDS, `${q}.id`),
+        at: rangePair(sr.at, `${q}.at`, 0, 1),
+        intensity: rangePair(sr.intensity, `${q}.intensity`, 0, 1),
+        tempF: rangePair(sr.tempF, `${q}.tempF`, -20, 140),
+      };
+      if (sr.gate !== undefined) seg.gate = num(sr.gate, `${q}.gate`);
+      return seg;
+    });
+    if (segments.length === 0) fail(`${p}.segments`, 'must not be empty');
+    const draws = Math.round(num(r.draws, `${p}.draws`));
+    if (draws !== 3 * segments.length) fail(`${p}.draws`, `must be 3 per segment (${3 * segments.length})`);
+    seasons[id] = { vi: str(r.vi, `${p}.vi`), en: str(r.en, `${p}.en`), draws, rampSec: num(r.rampSec, `${p}.rampSec`, 1), segments };
+  }
+  return {
+    version: num(o.version, 'weather.version'),
+    states,
+    live: {
+      hotF: num(live.hotF, 'weather.live.hotF'),
+      hotOffF: num(live.hotOffF, 'weather.live.hotOffF'),
+      coolF: num(live.coolF, 'weather.live.coolF'),
+      coolOffF: num(live.coolOffF, 'weather.live.coolOffF'),
+      dustWindMph: num(live.dustWindMph, 'weather.live.dustWindMph'),
+      dustHumidityPct: num(live.dustHumidityPct, 'weather.live.dustHumidityPct'),
+    },
+    wetness: {
+      riseSec: num(wet.riseSec, 'weather.wetness.riseSec', 1),
+      fallSec: num(wet.fallSec, 'weather.wetness.fallSec', 1),
+      lightCap: num(wet.lightCap, 'weather.wetness.lightCap'),
+      monsoonCap: num(wet.monsoonCap, 'weather.wetness.monsoonCap'),
+      patioReopenBelow: num(wet.patioReopenBelow, 'weather.wetness.patioReopenBelow'),
+    },
+    rampSec: { player: num(ramp.player, 'weather.rampSec.player', 1), live: num(ramp.live, 'weather.rampSec.live', 1) },
+    seasons,
+  };
 }

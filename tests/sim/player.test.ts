@@ -318,11 +318,11 @@ test('owner: a party that does not fit is table_too_small', () => {
 test('scope: each role is offered only its own kinds of prompts, the rest stays with the AI', () => {
   const allowed: Record<string, Set<string>> = {
     cook: new Set(['cook_step', 'build_start']),
-    cashier: new Set(['greet', 'take_order', 'service_step', 'drink_step']),
+    cashier: new Set(['greet', 'take_order', 'service_step', 'drink_step', 'restock']),
     owner: new Set(['greet', 'seat', 'service_step', 'check_table', 'bus']),
   };
   assert.deepEqual([...ROLE_SCOPE.cook], ['cook_step']);
-  assert.deepEqual([...ROLE_SCOPE.cashier].sort(), ['drink_step', 'pack_handoff', 'take_order']);
+  assert.deepEqual([...ROLE_SCOPE.cashier].sort(), ['drink_step', 'pack_handoff', 'restock', 'take_order']);
   assert.ok(!ACTION_ROLES.take_order.includes('owner'));
   for (const [role, who, ownerFront] of [['cook', 'anh', false], ['cashier', 'son', false], ['owner', 'anh', true]] as const) {
     const sim = createSim(content, { ...DEFAULT_SIM_INPUTS, rotation: { ...DEFAULT_SIM_INPUTS.rotation, firstCook: ownerFront ? 'son' : 'anh' } }, SEED);

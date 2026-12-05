@@ -113,7 +113,10 @@
         "claypotPortions"
       ],
       "board": true,
-      "mix": 0.06
+      "mix": 0.06,
+      "tags": [
+        "hearty"
+      ]
     },
     {
       "id": "cn-shaking-beef",
@@ -123,7 +126,10 @@
         "claypotPortions"
       ],
       "board": false,
-      "mix": 0.04
+      "mix": 0.04,
+      "tags": [
+        "hearty"
+      ]
     },
     {
       "id": "cn-ca-kho-to",
@@ -133,7 +139,10 @@
         "claypotPortions"
       ],
       "board": false,
-      "mix": 0.03
+      "mix": 0.03,
+      "tags": [
+        "hearty"
+      ]
     },
     {
       "id": "cn-mushroom-tofu",
@@ -143,7 +152,10 @@
         "claypotPortions"
       ],
       "board": false,
-      "mix": 0.02
+      "mix": 0.02,
+      "tags": [
+        "hearty"
+      ]
     },
     {
       "id": "g-com-tam",
@@ -157,7 +169,10 @@
         "porkPortions"
       ],
       "board": false,
-      "mix": 0.05
+      "mix": 0.05,
+      "tags": [
+        "hearty"
+      ]
     },
     {
       "id": "g-pho-bo",
@@ -171,7 +186,10 @@
         "noodlePortions"
       ],
       "board": true,
-      "mix": 0.05
+      "mix": 0.05,
+      "tags": [
+        "soup"
+      ]
     },
     {
       "id": "g-bun-bo-hue",
@@ -185,7 +203,10 @@
         "noodlePortions"
       ],
       "board": true,
-      "mix": 0.04
+      "mix": 0.04,
+      "tags": [
+        "soup"
+      ]
     },
     {
       "id": "fav-bun-thit-nuong",
@@ -196,7 +217,10 @@
         "porkPortions"
       ],
       "board": false,
-      "mix": 0.06
+      "mix": 0.06,
+      "tags": [
+        "light"
+      ]
     },
     {
       "id": "fav-goi-cuon",
@@ -206,7 +230,10 @@
         "porkPortions"
       ],
       "board": false,
-      "mix": 0.05
+      "mix": 0.05,
+      "tags": [
+        "light"
+      ]
     },
     {
       "id": "fav-cha-gio",
@@ -236,7 +263,10 @@
         "drinkPortions"
       ],
       "board": true,
-      "weight": 4
+      "weight": 4,
+      "tags": [
+        "iced"
+      ]
     },
     {
       "id": "g-ca-phe-den-da",
@@ -250,7 +280,10 @@
         "drinkPortions"
       ],
       "board": false,
-      "weight": 2
+      "weight": 2,
+      "tags": [
+        "iced"
+      ]
     },
     {
       "id": "g-bac-xiu",
@@ -264,7 +297,28 @@
         "drinkPortions"
       ],
       "board": false,
-      "weight": 3
+      "weight": 3,
+      "tags": [
+        "iced"
+      ]
+    },
+    {
+      "id": "g-ca-phe-sua-nong",
+      "kind": "drink",
+      "class": "coffee",
+      "nameVi": "Cà Phê Sữa Nóng",
+      "nameEn": "Hot Vietnamese milk coffee",
+      "priceUsd": 5.25,
+      "placeholder": true,
+      "portions": [
+        "drinkPortions"
+      ],
+      "board": false,
+      "weight": 0,
+      "weatherWeight": 3,
+      "tags": [
+        "hot_drink"
+      ]
     },
     {
       "id": "g-ca-phe-muoi",
@@ -278,7 +332,10 @@
         "drinkPortions"
       ],
       "board": true,
-      "weight": 2
+      "weight": 2,
+      "tags": [
+        "iced"
+      ]
     },
     {
       "id": "g-tra-da",
@@ -292,7 +349,10 @@
         "drinkPortions"
       ],
       "board": false,
-      "weight": 4
+      "weight": 4,
+      "tags": [
+        "iced"
+      ]
     },
     {
       "id": "g-tra-tac",
@@ -306,7 +366,10 @@
         "drinkPortions"
       ],
       "board": true,
-      "weight": 3
+      "weight": 3,
+      "tags": [
+        "iced"
+      ]
     },
     {
       "id": "g-nuoc-ep-cam",
@@ -320,7 +383,10 @@
         "drinkPortions"
       ],
       "board": true,
-      "weight": 3
+      "weight": 3,
+      "tags": [
+        "juice"
+      ]
     },
     {
       "id": "g-nuoc-ep-thom",
@@ -334,7 +400,10 @@
         "drinkPortions"
       ],
       "board": false,
-      "weight": 2
+      "weight": 2,
+      "tags": [
+        "juice"
+      ]
     },
     {
       "id": "g-nuoc-mia",
@@ -348,7 +417,28 @@
         "drinkPortions"
       ],
       "board": false,
-      "weight": 2
+      "weight": 2,
+      "tags": [
+        "iced"
+      ]
+    },
+    {
+      "id": "g-tra-nong",
+      "kind": "drink",
+      "class": "tea_juice",
+      "nameVi": "Trà Nóng",
+      "nameEn": "Hot tea (pot)",
+      "priceUsd": 2.0,
+      "placeholder": true,
+      "portions": [
+        "drinkPortions"
+      ],
+      "board": false,
+      "weight": 0,
+      "weatherWeight": 3,
+      "tags": [
+        "hot_drink"
+      ]
     },
     {
       "id": "g-sinh-to-bo",
@@ -362,7 +452,10 @@
         "drinkPortions"
       ],
       "board": false,
-      "weight": 2
+      "weight": 2,
+      "tags": [
+        "iced"
+      ]
     },
     {
       "id": "g-bia-lon",
@@ -377,7 +470,10 @@
         "barUnits"
       ],
       "board": false,
-      "weight": 4
+      "weight": 4,
+      "tags": [
+        "beer"
+      ]
     },
     {
       "id": "g-bia-tuoi",
@@ -392,7 +488,10 @@
         "barUnits"
       ],
       "board": false,
-      "weight": 3
+      "weight": 3,
+      "tags": [
+        "beer"
+      ]
     },
     {
       "id": "g-vang-do",

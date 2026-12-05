@@ -50,6 +50,9 @@ import {
   type StaffState,
 } from './staff.ts';
 import type {
+  SnapshotWeather,
+  WeatherCause,
+  WeatherReport,
   CoupleContent,
   BanhMiContent,
   BanhMiPart,
@@ -91,7 +94,26 @@ import type {
   VehicleState,
 } from './types.ts';
 
+import {
+  blendMods,
+  currentWeather,
+  fromObservation,
+  isIdentity,
+  modsFor,
+  rampProgress,
+  seasonalTimeline,
+  wetnessStep,
+  type WeatherCommand,
+  type WeatherId,
+  type WeatherContent,
+  type WeatherMods,
+  type WeatherPoint,
+  type WeatherRun,
+} from './weather.ts';
+
 export interface SimContent {
+  /** Weather content (v6.1); without it the weather stays clear whatever the inputs say. */
+  weather?: WeatherContent;
   recipes: RecipesContent;
   dialogue: DialogueContent;
   guests: GuestsContent;
@@ -173,13 +195,14 @@ type Job =
   | { id: number; kind: 'step'; finishAt: number; staff: StaffId | null; ticket: TicketRec; stepIndex: number; unit: number | null }
   | { id: number; kind: 'take_order'; finishAt: number; staff: StaffId; guestId: string }
   | { id: number; kind: 'bus'; finishAt: number; staff: StaffId; tableIndex: number }
+  | { id: number; kind: 'restock'; finishAt: number; staff: StaffId; by: 'ai' | 'player' | 'assist' }
   | { id: number; kind: 'seat'; finishAt: number; staff: StaffId; guestId: string; tableIndex: number }
   | { id: number; kind: 'check'; finishAt: number; staff: StaffId; guestId: string; tableIndex: number }
   | { id: number; kind: 'greet'; finishAt: number; staff: StaffId; guestId: string }
   | { id: number; kind: 'check_id'; finishAt: number; staff: StaffId; guestId: string };
 
 type EngineTask = SchedTask & {
-  kind: 'step' | 'take_order' | 'bus' | 'seat' | 'check';
+  kind: 'step' | 'take_order' | 'bus' | 'seat' | 'check' | 'restock';
   waitingSince: number;
   ticket?: TicketRec;
   guestId?: string;
@@ -257,6 +280,36 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
   const tables: TableRec[] = createTables(inputs.tables);
 
   const guests = new Map<string, GuestRecord>();
+
+  // ---------- weather (v6.1 3, 4) ----------
+  // `clear` is the identity: wMods stays null, so every helper below returns its input and the default run is unchanged.
+  const wc: WeatherContent | null = content.weather ?? null;
+  const restockStep = book.service.restock?.[0] ?? null;
+  let wRun: WeatherRun = {
+    from: null,
+    to: { id: inputs.weather.start.id, intensity: inputs.weather.start.intensity, tempF: inputs.weather.start.tempF },
+    rampStart: 0,
+    rampSec: 0,
+  };
+  let wCause: SnapshotWeather['cause'] = 'start';
+  let wSchedule: WeatherPoint[] = [];
+  let wScheduleCause: WeatherCause = 'timeline';
+  let wScheduleRamp = inputs.weather.rampSec;
+  let wetness = 0;
+  let patioOpen = true;
+  let wMods: WeatherMods | null = null;
+  const wSteady = new Map<WeatherId, WeatherMods | null>();
+  const wTimeline: { atSec: number; id: WeatherId; cause: string }[] = [{ atSec: 0, id: inputs.weather.start.id, cause: 'start' }];
+  const wSecondsBy: Partial<Record<WeatherId, number>> = {};
+  let patioClosedSec = 0;
+  let restocksDone = 0;
+  let restockOpen = false;
+  let restockBusy = false;
+  let restockSince = 0;
+  let restockCounter = 0;
+  let restockMark: 'player' | null = null;
+  const drinksByTag = { iced: 0, juice: 0, hot_drink: 0, beer: 0 };
+  let soups = 0;
   const tickets = new Map<string, TicketRec>();
   const jobs: Job[] = [];
   const inventory = { ...inputs.inventory };
@@ -403,11 +456,170 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     if (car) applyLaneNotices(lane.leave(car.id, now), now);
   }
 
+  // ---------- weather ----------
+
+  /** The blended modifiers now, or null when they are neutral. Steady states are cached; ramps blend per tick. */
+  function weatherMods(now: number): WeatherMods | null {
+    if (!wc) return null;
+    const t = rampProgress(wRun, now);
+    if (wRun.from === null || t >= 1) {
+      const id = wRun.to.id;
+      if (!wSteady.has(id)) {
+        const m = modsFor(wc, id);
+        wSteady.set(id, isIdentity(m) ? null : m);
+      }
+      return wSteady.get(id) ?? null;
+    }
+    const m = blendMods(modsFor(wc, wRun.from.id), modsFor(wc, wRun.to.id), t);
+    return isIdentity(m) ? null : m;
+  }
+
+  function changeWeather(look: { id: WeatherId; intensity: number; tempF: number }, rampSec: number, cause: WeatherCause, now: number) {
+    if (!wc) return;
+    const cur = currentWeather(wRun, now);
+    if (cur.id === look.id && cur.from === null && Math.abs(cur.intensity - look.intensity) < 1e-9 && cur.tempF === look.tempF) return; // identical: silent
+    const source = cur.t >= 0.5 || !wRun.from ? { id: wRun.to.id, intensity: cur.intensity, tempF: cur.tempF } : { id: wRun.from.id, intensity: cur.intensity, tempF: cur.tempF };
+    emit({ t: now, type: 'weather_changed', from: cur.id, to: look.id, intensity: look.intensity, tempF: look.tempF, rampSec, cause });
+    wRun = { from: source, to: look, rampStart: now, rampSec };
+    wCause = cause;
+    wTimeline.push({ atSec: now, id: look.id, cause });
+    wMods = weatherMods(now);
+  }
+
+  function applyDuePoints(now: number) {
+    while (wSchedule.length > 0 && wSchedule[0].atSec <= now) {
+      const p = wSchedule.shift()!;
+      changeWeather({ id: p.id, intensity: p.intensity, tempF: p.tempF }, wScheduleRamp, wScheduleCause, now);
+    }
+  }
+
+  /** Tick step 3a: the schedule, the ramp, wetness and the patio. */
+  function updateWeather(now: number) {
+    if (!wc) return;
+    applyDuePoints(now);
+    const id = wRun.to.id;
+    wSecondsBy[id] = (wSecondsBy[id] ?? 0) + 1;
+    wetness = wetnessStep(wetness, id, 1, wc.wetness);
+    const wantClosed = wc.states[id].patio === 'closed';
+    if (patioOpen && wantClosed) {
+      patioOpen = false;
+      emit({ t: now, type: 'patio_closed' });
+    } else if (!patioOpen && !wantClosed && wetness < wc.wetness.patioReopenBelow) {
+      patioOpen = true;
+      emit({ t: now, type: 'patio_opened' });
+    }
+    if (!patioOpen) patioClosedSec += 1;
+    wMods = weatherMods(now);
+  }
+
+  function setWeather(cmd: WeatherCommand, now: number) {
+    if (!wc) return;
+    switch (cmd.kind) {
+      case 'fixed': {
+        const def = wc.states[cmd.id];
+        wSchedule = [];
+        changeWeather({ id: cmd.id, intensity: cmd.intensity ?? def.defaultIntensity, tempF: Math.round(cmd.tempF ?? def.defaultTempF) }, cmd.rampSec ?? wc.rampSec.player, 'player', now);
+        break;
+      }
+      case 'live': {
+        const mapped = fromObservation(cmd.obs, wRun.to.id, wc.live);
+        wSchedule = [];
+        changeWeather({ id: mapped.id, intensity: mapped.intensity, tempF: Math.round(cmd.obs.tempF) }, cmd.rampSec ?? wc.rampSec.live, 'live', now);
+        break;
+      }
+      case 'seasonal': {
+        const tpl = wc.seasons[cmd.season];
+        wSchedule = seasonalTimeline(tpl, streams.weather, now, cmd.horizonSec ?? inputs.weather.horizonSec);
+        wScheduleCause = 'seasonal';
+        wScheduleRamp = tpl.rampSec;
+        applyDuePoints(now);
+        break;
+      }
+      case 'timeline':
+        wSchedule = [...cmd.points].sort((a, b) => a.atSec - b.atSec);
+        wScheduleCause = 'timeline';
+        wScheduleRamp = inputs.weather.rampSec;
+        applyDuePoints(now);
+        break;
+    }
+    wMods = weatherMods(now);
+  }
+
+  /** What the run starts with: a fixed state, a scripted timeline or a season day (which draws from the `weather` stream here). */
+  function initWeather() {
+    if (!wc) return;
+    const w = inputs.weather;
+    if (w.mode === 'timeline') {
+      wSchedule = [...w.timeline].sort((a, b) => a.atSec - b.atSec);
+      wScheduleCause = 'timeline';
+    } else if (w.mode === 'seasonal' && w.season) {
+      const tpl = wc.seasons[w.season];
+      const pts = seasonalTimeline(tpl, streams.weather, 0, w.horizonSec);
+      const first = pts.shift();
+      if (first) {
+        wRun = { from: null, to: { id: first.id, intensity: first.intensity, tempF: first.tempF }, rampStart: 0, rampSec: 0 };
+        wTimeline[0] = { atSec: 0, id: first.id, cause: 'seasonal' };
+        wCause = 'seasonal';
+      }
+      wSchedule = pts;
+      wScheduleCause = 'seasonal';
+      wScheduleRamp = tpl.rampSec;
+    }
+    wMods = weatherMods(0);
+  }
+  initWeather();
+
+  /** The tables the AI may offer: the patio is closed to new parties in rain, storms and dust. */
+  const offerable = (list: readonly TableRec[]): readonly TableRec[] => (patioOpen ? list : list.filter((t) => t.area !== 'patio'));
+
+  /** A served order counts toward the weather report, and iced / juice / beer drinks toward the cooler restock (v6.1 4.6). */
+  function noteWeatherOrder(g: GuestRecord, now: number) {
+    const ids = [g.order.drinkId, menuById.get(g.dishId)?.kind === 'drink' ? g.dishId : null];
+    for (const id of ids) {
+      const it = id ? menuById.get(id) : undefined;
+      if (!it) continue;
+      let cools = false;
+      for (const tag of it.tags) {
+        if (tag === 'iced' || tag === 'juice' || tag === 'hot_drink' || tag === 'beer') drinksByTag[tag] += 1;
+        if (tag === 'iced' || tag === 'juice' || tag === 'beer') cools = true;
+      }
+      if (cools && wMods && wMods.restockEvery > 0 && restockStep) {
+        restockCounter += 1;
+        if (restockCounter >= wMods.restockEvery && !restockOpen && !restockBusy) {
+          restockOpen = true;
+          restockSince = now;
+          restockCounter = 0;
+        }
+      }
+    }
+    if (menuById.get(g.dishId)?.tags.includes('soup')) soups += 1;
+  }
+
+  function weatherReport(): WeatherReport {
+    return { timeline: wTimeline.map((x) => ({ ...x })), secondsBy: { ...wSecondsBy }, patioClosedSec, restocks: restocksDone, drinksByTag: { ...drinksByTag }, soups };
+  }
+
+  function snapshotWeather(now: number): SnapshotWeather {
+    const cur = currentWeather(wRun, now);
+    return {
+      id: cur.id,
+      from: cur.from,
+      t: Math.round(cur.t * 1000) / 1000,
+      intensity: cur.intensity,
+      tempF: cur.tempF,
+      cause: wCause,
+      wetness: Math.round(wetness * 1000) / 1000,
+      patioOpen,
+      next: wSchedule.length > 0 ? { atSec: wSchedule[0].atSec, id: wSchedule[0].id } : null,
+      restockOpen: restockOpen || restockBusy,
+    };
+  }
+
   // ---------- arrivals ----------
 
   function spawnGuest(now: number, scheduled?: ScheduledArrival) {
     const id = `G${pad(nextGuest++)}`;
-    const g = createGuest({ guests: content.guests, dishIds, inputs, streams, banhmi: content.banhmi, menu }, id, now, scheduled);
+    const g = createGuest({ guests: content.guests, dishIds, inputs, streams, banhmi: content.banhmi, menu, weather: wMods }, id, now, scheduled);
     guests.set(id, g);
     counts.arrived += 1;
     emit({
@@ -503,7 +715,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     if (waitingSeat.length > 1) waitingSeat.sort((a, b) => a.arrivedAt - b.arrivedAt || (a.id < b.id ? -1 : 1));
     for (const g of waitingSeat) {
       const table = chooseTable(
-        tables.filter((t) => !claimedTables.has(t.id)),
+        offerable(tables).filter((t) => !claimedTables.has(t.id)),
         g.partySize,
         g.prefersArea
       );
@@ -559,6 +771,20 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
         step: busStep,
       });
     });
+    // the cooler restock beat of hot weather: one open task, the lowest priority (v6.1 4.6)
+    if (restockOpen && !restockBusy && restockStep) {
+      out.push({
+        key: 'restock',
+        kind: 'restock',
+        priority: 4,
+        since: restockSince,
+        waitingSince: restockSince,
+        role: restockStep.role,
+        handsSec: restockStep.handsSec,
+        station: null,
+        step: restockStep,
+      });
+    }
     return out;
   }
 
@@ -575,6 +801,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       // cars are served at the window, everyone on foot at the cashier counter (dine-in guests order inside from M12)
       return g.channel === 'drive_thru' ? 'SPOT_window' : 'SPOT_counter_staff';
     }
+    if (task.kind === 'restock') return SLOT_FOR_STATION.bar;
     if (task.kind === 'seat') return 'SPOT_host';
     if (task.kind === 'check' || task.kind === 'bus') return `SPOT_table_${task.tableIndex! + 1}`;
     // carrying food out: to the table the guest sits at
@@ -639,6 +866,15 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       tb.checked = true;
       emit({ t: now, type: 'step_started', ticketId: null, guestId: g.id, step: task.step.name, staff: a.staff, station: null, unit: null, handsSec: a.handsSec, penalized: a.penalized });
       jobs.push({ id: nextJob++, kind: 'check', finishAt: now + a.handsSec, staff: a.staff, guestId: g.id, tableIndex: task.tableIndex! });
+      return;
+    }
+    if (task.kind === 'restock') {
+      restockBusy = true;
+      restockOpen = false;
+      const by = restockMark ?? (controlledStaffId() === a.staff ? 'assist' : 'ai');
+      restockMark = null;
+      emit({ t: now, type: 'restock_started', staff: a.staff });
+      jobs.push({ id: nextJob++, kind: 'restock', finishAt: now + a.handsSec, staff: a.staff, by });
       return;
     }
     if (task.kind === 'bus') {
@@ -873,6 +1109,12 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       emit({ t: now, type: 'table_checked', tableId: tb.id, guestId: g.id, staff: job.staff });
       return;
     }
+    if (job.kind === 'restock') {
+      restockBusy = false;
+      restocksDone += 1;
+      emit({ t: now, type: 'restock_done', staff: job.staff, by: job.by });
+      return;
+    }
     if (job.kind === 'bus') {
       const tb = tables[job.tableIndex];
       tb.dirty = false;
@@ -932,6 +1174,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
         emit({ t: now, type: 'guest_reacted', guestId: g.id, ticketId: t.id, verdict: v, mismatches: miss, delta });
       }
       counts.served += 1;
+      noteWeatherOrder(g, now);
       const car = carOf(g);
       if (car) lane.markHandedOff(car.id);
       if (g.channel === 'dine_in') {
@@ -1301,9 +1544,12 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     // 2b. Rotation: request, reserve, swap.
     updateRotationState(now);
 
+    // 3a. Weather: the schedule, the ramp, wetness and the patio (v6.1 4.3).
+    updateWeather(now);
+
     // 3. Arrivals.
     if (open) {
-      for (const a of decideArrival(inputs, streams.arrivals, now, cursor)) spawnGuest(now, a.scheduled);
+      for (const a of decideArrival(inputs, streams.arrivals, now, cursor, wMods?.arrivalScale)) spawnGuest(now, a.scheduled);
     }
 
     // 4. Lane.
@@ -1426,6 +1672,8 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
         ? `${task.ticket.id} (${task.ticket.dishId}) step ${task.step.name}`
         : task.kind === 'seat'
           ? `${task.guestId} being seated`
+          : task.kind === 'restock'
+            ? 'restocking the drinks cooler'
           : task.kind === 'check'
             ? `table ${task.tableIndex! + 1} check`
             : task.guestId
@@ -1441,7 +1689,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     }
     for (const g of guests.values()) {
       // a waiting guest is limited by seats only when no table fits the party (a free one is offered as soon as the front is free)
-      if (g.phase === 'waiting_seat' && chooseTable(tables, g.partySize, g.prefersArea) === null) {
+      if (g.phase === 'waiting_seat' && chooseTable(offerable(tables), g.partySize, g.prefersArea) === null) {
         const sameArea = tables.filter((t) => t.area === g.prefersArea && t.seats.length >= g.partySize).length === 0;
         const where = sameArea ? 'any table' : g.prefersArea === 'indoor' ? 'any indoor or patio table' : 'any patio or indoor table';
         collector.blocked({
@@ -1497,6 +1745,8 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
         return 'check';
       case 'bus':
         return 'bus';
+      case 'restock':
+        return 'restock';
       default: {
         const t = task.ticket!;
         const ts = t.steps[t.cursor];
@@ -2337,6 +2587,17 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
         tryStart(task, id, now);
         return;
       }
+      case 'restock': {
+        if (!restockOpen || restockBusy) return refuse('nothing_to_restock');
+        const task = buildTasks().find((x) => x.key === 'restock');
+        if (!task) return refuse('nothing_to_restock');
+        const block = actorBlock(id, now, skilledHands(task.handsSec, task.role, staff[id], skillTable()));
+        if (block) return refuse(block);
+        accept();
+        restockMark = 'player';
+        tryStart(task, id, now);
+        return;
+      }
       case 'couple_say':
       case 'help_partner': {
         const why = coupleAction(action, id, now);
@@ -2429,6 +2690,9 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       }
       case 'set_inputs':
         applyInputs(cmd.inputs, now);
+        break;
+      case 'set_weather':
+        setWeather(cmd.weather, now);
         break;
       case 'start_break':
         addBreak(staff[cmd.staff], { staff: cmd.staff, startSec: now, durationSec: cmd.durationSec });
@@ -2576,6 +2840,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
         rest: couple.rest && staff[couple.rest.staff].onBreak ? { ...couple.rest } : null,
         offers: { ...coupleOffers, home: homeOffer() },
       },
+      weather: snapshotWeather(now),
     };
   }
 
@@ -2608,7 +2873,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     eventLog: () => log,
     command,
     commandLog: () => cmdLog,
-    report: () => ({ ...collector.build(clock.now), remainingInventory: { ...inventory }, player: playerReport() }),
+    report: () => ({ ...collector.build(clock.now), remainingInventory: { ...inventory }, player: playerReport(), weather: weatherReport() }),
     isIdle() {
       return (
         jobs.length === 0 &&

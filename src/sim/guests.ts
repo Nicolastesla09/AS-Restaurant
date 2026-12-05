@@ -3,6 +3,7 @@ import { createRng, type Rng, type Streams } from './rng.ts';
 import { BANHMI_DRAWS, defaultSpec, prefsFromDraws, profileFor } from './banhmi.ts';
 import { DRINK_DRAWS, drinkWant, NO_DRINK } from './drinks.ts';
 import type { GameMenuItem } from './menu.ts';
+import { weatherWeight, type WeatherMods } from './weather.ts';
 import type {
   ArrivalRate,
   BanhMiContent,
@@ -81,7 +82,9 @@ export function decideArrival(
   inputs: Pick<SimInputs, 'arrivalRates' | 'scheduledArrivals'>,
   arrivals: Rng,
   now: number,
-  scheduledCursor: { index: number }
+  scheduledCursor: { index: number },
+  /** Weather (v6.1 4.4): arrivals per hour are scaled; undefined (clear) leaves the arithmetic untouched. */
+  arrivalScale?: number
 ): ArrivalOutcome[] {
   if (inputs.scheduledArrivals) {
     const out: ArrivalOutcome[] = [];
@@ -92,7 +95,7 @@ export function decideArrival(
     }
     return out;
   }
-  const perHour = rateAt(inputs.arrivalRates, now);
+  const perHour = arrivalScale === undefined ? rateAt(inputs.arrivalRates, now) : rateAt(inputs.arrivalRates, now) * arrivalScale;
   const u = arrivals.next();
   return u < perHour / 3600 ? [{ arrives: true }] : [];
 }
@@ -104,6 +107,8 @@ export interface GuestFactoryContext {
   streams: Streams;
   banhmi: BanhMiContent;
   menu: readonly GameMenuItem[];
+  /** Current weather modifiers, or null / absent when they are neutral (v6.1 4.4). */
+  weather?: WeatherMods | null;
 }
 
 /** The guest's own bánh mì for a dish, or null for a dish that is not a bánh mì. */
@@ -148,12 +153,13 @@ export function createGuest(
 
   let archetype: GuestArchetypeDef;
   let channel: Channel;
+  const wx = ctx.weather ?? null;
   if (ctx.inputs.channelSplit) {
-    channel = CHANNELS[orders.weighted(CHANNELS.map((c) => ctx.inputs.channelSplit![c]))];
+    channel = CHANNELS[orders.weighted(CHANNELS.map((c) => (wx ? ctx.inputs.channelSplit![c] * wx.channelScale[c] : ctx.inputs.channelSplit![c])))];
     archetype = pickArchetype(archetypes, channel, orders);
   } else {
     archetype = archetypes[orders.weighted(archetypes.map(() => 1))];
-    channel = CHANNELS[orders.weighted(CHANNELS.map((c) => archetype.channelWeights[c]))];
+    channel = CHANNELS[orders.weighted(CHANNELS.map((c) => (wx ? archetype.channelWeights[c] * wx.channelScale[c] : archetype.channelWeights[c])))];
   }
   const language = LANGS[orders.weighted(LANGS.map((l) => archetype.langWeights[l]))];
   // v6: with drinks on, the default mix of main dishes comes from menu.json (`mix`); before that every recipe weighs the same
@@ -161,7 +167,15 @@ export function createGuest(
     const it = ctx.menu.find((m) => m.id === d);
     return it ? it.mix : 1;
   };
-  const dishIndex = orders.weighted(ctx.dishIds.map((d) => ctx.inputs.dishMix?.[d] ?? (ctx.inputs.dishMix ? 0 : ctx.inputs.drinks.enabled ? menuWeight(d) : 1)));
+  const baseWeight = (d: string): number => ctx.inputs.dishMix?.[d] ?? (ctx.inputs.dishMix ? 0 : ctx.inputs.drinks.enabled ? menuWeight(d) : 1);
+  // weather: tag scales on the base weight of a dish (a no-op without weather)
+  const dishWeight = (d: string): number => {
+    const base = baseWeight(d);
+    if (!wx) return base;
+    const it = ctx.menu.find((m) => m.id === d);
+    return it ? weatherWeight(base, it.kind === 'drink' ? it.weatherWeight / 100 : 0, it.tags, wx) : base;
+  };
+  const dishIndex = orders.weighted(ctx.dishIds.map(dishWeight));
   const party = archetype.partySize;
   const partySize = party.min + orders.int(party.max - party.min + 1);
   const eatSec = Math.max(60, Math.round(ctx.inputs.eatSec.base + orders.range(-1, 1) * ctx.inputs.eatSec.spread));
@@ -171,7 +185,8 @@ export function createGuest(
   );
   const rolls = { compliment: dialogue.next(), line: dialogue.next() };
   // one draw per guest, whatever the channel, so the other streams never shift
-  const prefersArea: TableArea = seating.next() < ctx.inputs.indoorShare ? 'indoor' : 'patio';
+  const indoorShare = wx ? Math.min(1, Math.max(0, ctx.inputs.indoorShare + wx.indoorShift)) : ctx.inputs.indoorShare;
+  const prefersArea: TableArea = seating.next() < indoorShare ? 'indoor' : 'patio';
   // v6: exactly ten and four draws for every AI guest, whatever the dish or the channel
   const banhmiDraws = Array.from({ length: BANHMI_DRAWS }, () => ctx.streams.banhmi.next());
   const drinkDraws = Array.from({ length: DRINK_DRAWS }, () => ctx.streams.drinks.next());
@@ -186,7 +201,8 @@ export function createGuest(
 
   const dishId = scheduled?.dishId ?? ctx.dishIds[dishIndex];
   const main = ctx.menu.find((m) => m.id === dishId);
-  const want = main ? drinkWant(drinkDraws, archetype, channel, main.kind === 'drink', ctx.menu, ctx.inputs.drinks) : NO_DRINK;
+  const drinksIn = wx ? { ...ctx.inputs.drinks, addOnScale: ctx.inputs.drinks.addOnScale * wx.drinkChanceScale } : ctx.inputs.drinks;
+  const want = main ? drinkWant(drinkDraws, archetype, channel, main.kind === 'drink', ctx.menu, drinksIn, wx ? (m) => weatherWeight(m.weight, m.weatherWeight, m.tags, wx) : undefined) : NO_DRINK;
   const wantItem = want.drinkId ? ctx.menu.find((m) => m.id === want.drinkId) : undefined;
   const order: GuestOrder = {
     dishId,
