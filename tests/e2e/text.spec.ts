@@ -20,7 +20,8 @@ test('Vietnamese diacritics render in every UI font (no tofu: widths match a ref
   }, DIACRITICS);
   expect(bad.missing).toEqual([]);
   expect(bad.replacement).toBe(false);
-  await expect(page.getByText('Một góc phố Phoenix, nơi Loan Anh và Sơn thay nhau nấu và phục vụ')).toBeVisible();
+  // the scene header no longer shows the Mini Phoenix title and subtitle (Son's request)
+  await expect(page.getByText('Một góc phố Phoenix, nơi Loan Anh và Sơn thay nhau nấu và phục vụ')).toHaveCount(0);
 });
 
 test('English toggle covers the HUD and the rehearsal panel and report', async ({ page }) => {
