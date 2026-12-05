@@ -3,6 +3,11 @@
 
 import type {
   BilingualText,
+  CoupleContent,
+  CoupleEffect,
+  CoupleKind,
+  CoupleLine,
+  CoupleMomentCfg,
   Channel,
   DialogueContent,
   DialogueLine,
@@ -465,4 +470,77 @@ export function parseBanhMi(raw: unknown): BanhMiContent {
       perLayerSec: num(sc.perLayerSec, 'banhmi.scoring.perLayerSec'),
     },
   };
+}
+
+// ---------- couple.json (v6 8.3) ----------
+
+const COUPLE_KINDS: readonly CoupleKind[] = ['help', 'rest', 'handoff', 'quiet', 'compliment', 'closing'];
+const COUPLE_EFFECTS: readonly CoupleEffect[] = ['help', 'rest', 'none', 'share_drink', 'walk_home'];
+/** The numbers each kind needs besides `cooldownSec`, `effect` and `emote`. */
+const COUPLE_NUMBERS: Record<CoupleKind, readonly (keyof CoupleMomentCfg)[]> = {
+  help: ['backlog', 'busySec', 'idleSec'],
+  rest: ['busyStretchSec', 'busyShare', 'backlogMax', 'breakSec', 'acceptShare'],
+  handoff: ['chance'],
+  quiet: ['emptySec', 'shareSec'],
+  compliment: ['chance'],
+  closing: ['walkHomeSec', 'reofferSec'],
+};
+
+export function parseCouple(raw: unknown): CoupleContent {
+  const o = obj(raw, 'couple');
+  const pol = obj(o.policy, 'couple.policy');
+  const weights = obj(pol.langWeights, 'couple.policy.langWeights');
+  const policy: CoupleContent['policy'] = {
+    minGapSec: num(pol.minGapSec, 'couple.policy.minGapSec', 1),
+    maxPerDay: num(pol.maxPerDay, 'couple.policy.maxPerDay', 1),
+    replyWindowSec: num(pol.replyWindowSec, 'couple.policy.replyWindowSec', 1),
+    replyDelaySec: num(pol.replyDelaySec, 'couple.policy.replyDelaySec', 0),
+    langWeights: { vi: num(weights.vi, 'couple.policy.langWeights.vi'), mix: num(weights.mix, 'couple.policy.langWeights.mix') },
+  };
+  const rawMoments = obj(o.moments, 'couple.moments');
+  const moments = {} as CoupleContent['moments'];
+  for (const k of COUPLE_KINDS) {
+    const p = `couple.moments.${k}`;
+    const m = obj(rawMoments[k], p);
+    const cfg: CoupleMomentCfg = {
+      cooldownSec: num(m.cooldownSec, `${p}.cooldownSec`),
+      effect: oneOf(m.effect, COUPLE_EFFECTS, `${p}.effect`),
+      emote: oneOf(m.emote, ['heart', 'cup'] as const, `${p}.emote`),
+    };
+    for (const key of COUPLE_NUMBERS[k]) (cfg as unknown as Record<string, number>)[key] = num(m[key], `${p}.${key}`);
+    if (typeof m.clip === 'string') cfg.clip = m.clip;
+    if (Array.isArray(m.clips)) cfg.clips = m.clips.map((c, i) => str(c, `${p}.clips.${i}`));
+    if (m.noReplyWindow === true) cfg.noReplyWindow = true;
+    moments[k] = cfg;
+  }
+  const seen = new Set<string>();
+  const lines: CoupleLine[] = arr(o.lines, 'couple.lines').map((raw, i) => {
+    const p = `couple.lines.${i}`;
+    const l = obj(raw, p);
+    const id = str(l.id, `${p}.id`);
+    if (seen.has(id)) fail(`${p}.id`, `"${id}" is used twice`);
+    seen.add(id);
+    const line: CoupleLine = {
+      id,
+      moment: oneOf(l.moment, COUPLE_KINDS, `${p}.moment`),
+      part: oneOf(l.part, ['open', 'reply', 'decline'] as const, `${p}.part`),
+      speaker: oneOf(l.speaker, STAFF_IDS, `${p}.speaker`),
+      vi: str(l.vi, `${p}.vi`),
+      en: str(l.en, `${p}.en`),
+      mix: str(l.mix, `${p}.mix`),
+    };
+    if (l.accept === true) line.accept = true;
+    return line;
+  });
+  const count = (kind: CoupleKind, part: string, who: StaffId) => lines.filter((l) => l.moment === kind && l.part === part && l.speaker === who).length;
+  for (const k of COUPLE_KINDS) {
+    for (const who of STAFF_IDS) {
+      if (count(k, 'open', who) < 3) fail(`couple.lines`, `${k} needs at least 3 open lines for ${who}`);
+      if (count(k, 'reply', who) < 3) fail(`couple.lines`, `${k} needs at least 3 reply lines for ${who}`);
+      if ((k === 'rest' || k === 'closing') && count(k, 'decline', who) < 2) fail(`couple.lines`, `${k} needs at least 2 decline lines for ${who}`);
+    }
+  }
+  const day = obj(o.dayEnd, 'couple.dayEnd');
+  const dayEnd = { title: bilingual(day.title, 'couple.dayEnd.title'), newDay: bilingual(day.newDay, 'couple.dayEnd.newDay'), report: bilingual(day.report, 'couple.dayEnd.report'), stay: bilingual(day.stay, 'couple.dayEnd.stay') };
+  return { version: num(o.version, 'couple.version'), note: typeof o.note === 'string' ? o.note : undefined, policy, moments, lines, dayEnd };
 }

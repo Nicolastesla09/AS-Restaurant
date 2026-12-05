@@ -107,13 +107,57 @@ export interface RoamTarget {
   z: number;
 }
 export type CoupleKind = 'help' | 'rest' | 'handoff' | 'quiet' | 'compliment' | 'closing';
-/** Loan Anh & Sơn moments (v6 8): the fields exist from M18, the logic arrives in M21. `enabled` is false by default. */
+export type CoupleEffect = 'help' | 'rest' | 'none' | 'share_drink' | 'walk_home';
+/** One kind of moment from couple.json `moments`; the numbers each kind uses are validated by parseCouple. */
+export interface CoupleMomentCfg {
+  cooldownSec: number;
+  effect: CoupleEffect;
+  clip?: string;
+  clips?: string[];
+  emote: 'heart' | 'cup';
+  backlog?: number;
+  busySec?: number;
+  idleSec?: number;
+  busyStretchSec?: number;
+  busyShare?: number;
+  backlogMax?: number;
+  breakSec?: number;
+  acceptShare?: number;
+  chance?: number;
+  emptySec?: number;
+  shareSec?: number;
+  walkHomeSec?: number;
+  reofferSec?: number;
+  noReplyWindow?: boolean;
+}
+/** Loan Anh & Sơn moments (v6 8). `enabled` is false in DEFAULT_SIM_INPUTS (the default golden is unchanged), true in the story shop and the rehearsal form. */
 export interface CouplePolicy {
   enabled: boolean;
   minGapSec: number;
   maxPerDay: number;
   replyWindowSec: number;
   replyDelaySec: number;
+  langWeights: { vi: number; mix: number };
+  moments: Record<CoupleKind, CoupleMomentCfg>;
+}
+export type CoupleLinePart = 'open' | 'reply' | 'decline';
+export interface CoupleLine {
+  id: string;
+  moment: CoupleKind;
+  part: CoupleLinePart;
+  speaker: StaffId;
+  accept?: boolean;
+  vi: string;
+  en: string;
+  mix: string;
+}
+export interface CoupleContent {
+  version: number;
+  note?: string;
+  policy: Omit<CouplePolicy, 'enabled' | 'moments'>;
+  moments: Record<CoupleKind, CoupleMomentCfg>;
+  lines: CoupleLine[];
+  dayEnd: { title: BilingualText; newDay: BilingualText; report: BilingualText; stay: BilingualText };
 }
 
 // ---------- Content (src/content/*.json) ----------
@@ -587,7 +631,7 @@ export type SimEvent =
   | (EventBase & { type: 'guest_finished'; guestId: string; satisfaction: number; waitSec: number })
   | (EventBase & { type: 'compliment'; guestId: string; lineId: string; lang: Lang })
   | (EventBase & { type: 'guest_abandoned'; guestId: string; reason: AbandonReason })
-  | (EventBase & { type: 'staff_break_started'; staff: StaffId })
+  | (EventBase & { type: 'staff_break_started'; staff: StaffId; reason?: 'couple' })
   | (EventBase & { type: 'staff_break_ended'; staff: StaffId })
   | (EventBase & { type: 'rotation_requested'; reason: RotationReason })
   | (EventBase & { type: 'rotation_deferred'; untilSec: number })
@@ -606,6 +650,24 @@ export type SimEvent =
   | (EventBase & { type: 'banh_mi_built'; ticketId: string; by: 'ai' | 'player' | 'assist'; spec: BanhMiSpec; mismatches: BanhMiPart[]; accuracy: number })
   | (EventBase & { type: 'guest_reacted'; guestId: string; ticketId: string; verdict: 'perfect' | 'minor' | 'wrong'; mismatches: BanhMiPart[]; delta: number })
   | (EventBase & { type: 'player_moved'; target: ControlTarget; to: RoamTarget })
+  /** v6 8: a moment between Loan Anh and Sơn. `lineId` is the open line; `awaitPlayer` when the played person is addressed. */
+  | (EventBase & {
+      type: 'couple_moment';
+      momentId: string;
+      kind: CoupleKind;
+      speaker: StaffId;
+      to: StaffId;
+      lineId: string;
+      lang: Lang;
+      effect: CoupleEffect;
+      awaitPlayer: boolean;
+      /** The played character started it with a tap (help_partner or an offer). */
+      byPlayer: boolean;
+    })
+  | (EventBase & { type: 'couple_reply'; momentId: string; kind: CoupleKind; staff: StaffId; lineId: string; lang: Lang; accept: boolean; by: 'ai' | 'player' })
+  | (EventBase & { type: 'couple_closed'; momentId: string; kind: CoupleKind; reason: 'no_reply' })
+  | (EventBase & { type: 'couple_help'; momentId: string; helper: StaffId; to: StaffId; task: string; ticketId: string | null })
+  | (EventBase & { type: 'went_home'; staff: StaffId[] })
   | (EventBase & { type: 'roam_ended'; target: ControlTarget; reason: 'player' | 'work' | 'phase' })
   | (EventBase & {
       type: 'auto_assist';
@@ -786,7 +848,14 @@ export interface SimSnapshot {
   player: SnapshotPlayer | null;
   counts: { arrived: number; served: number; balked: number; abandoned: number; compliments: number };
   /** Moments of Loan Anh & Sơn (M21); empty until then. */
-  couple: { open: { id: string; kind: CoupleKind; speaker: StaffId; to: StaffId; awaitPlayer: boolean; until: number | null } | null; count: number };
+  couple: {
+    open: { id: string; kind: CoupleKind; speaker: StaffId; to: StaffId; lineId: string; lang: Lang; awaitPlayer: boolean; until: number | null } | null;
+    count: number;
+    /** A rest taken because of a moment: who and until when (game-seconds). */
+    rest: { staff: StaffId; until: number } | null;
+    /** What the played character may start with a tap right now (v6 8.5). */
+    offers: { help: boolean; rest: boolean; home: boolean };
+  };
 }
 
 // ---------- Report ----------
@@ -845,6 +914,16 @@ export interface PlayerReport {
   moves?: number;
 }
 
+export interface CoupleReport {
+  moments: number;
+  byKind: Record<CoupleKind, number>;
+  helps: number;
+  /** Rests that started because of a moment ("nghỉ xíu"). */
+  rests: number;
+  declined: number;
+  wentHome: number;
+}
+
 export interface SimReport {
   durationSec: number;
   quotedWindowSec: number;
@@ -882,6 +961,7 @@ export interface SimReport {
   remainingInventory: Inventory;
   menu: MenuReport;
   banhMi: BanhMiReport;
+  couple: CoupleReport;
 }
 
 export interface MenuReport {

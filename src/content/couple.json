@@ -1,0 +1,845 @@
+{
+ "version": 1,
+ "note": "Loan Anh & Son moments (v6 8, v6.1 2.2). speaker/to are staff code keys, never shown. Lines are original and tasteful; Son and Loan Anh may rewrite any. Sơn speaks as anh to em, Loan Anh as em to anh.",
+ "policy": {
+  "minGapSec": 600,
+  "maxPerDay": 8,
+  "replyWindowSec": 20,
+  "replyDelaySec": 3,
+  "langWeights": {
+   "vi": 0.7,
+   "mix": 0.3
+  }
+ },
+ "moments": {
+  "help": {
+   "cooldownSec": 900,
+   "backlog": 4,
+   "busySec": 60,
+   "idleSec": 20,
+   "effect": "help",
+   "clip": "pat_shoulder",
+   "emote": "heart"
+  },
+  "rest": {
+   "cooldownSec": 2700,
+   "busyStretchSec": 1500,
+   "busyShare": 0.75,
+   "backlogMax": 1,
+   "breakSec": 120,
+   "acceptShare": 0.7,
+   "effect": "rest",
+   "clip": "pat_shoulder",
+   "emote": "heart"
+  },
+  "handoff": {
+   "cooldownSec": 0,
+   "chance": 0.5,
+   "effect": "none",
+   "clip": "high_five",
+   "emote": "heart"
+  },
+  "quiet": {
+   "cooldownSec": 1800,
+   "emptySec": 300,
+   "shareSec": 20,
+   "effect": "share_drink",
+   "clip": "cheers_cup",
+   "emote": "cup"
+  },
+  "compliment": {
+   "cooldownSec": 1200,
+   "chance": 0.5,
+   "effect": "none",
+   "emote": "heart"
+  },
+  "closing": {
+   "cooldownSec": 0,
+   "effect": "walk_home",
+   "clips": [
+    "hug",
+    "cheek_kiss"
+   ],
+   "emote": "heart",
+   "walkHomeSec": 60,
+   "reofferSec": 600,
+   "noReplyWindow": true
+  }
+ },
+ "dayEnd": {
+  "title": {
+   "vi": "Hết một ngày ở AS · Ngủ ngon nha",
+   "en": "Another day at AS · Good night"
+  },
+  "newDay": {
+   "vi": "Ngày mới",
+   "en": "New day"
+  },
+  "report": {
+   "vi": "Xem báo cáo",
+   "en": "Day report"
+  },
+  "stay": {
+   "vi": "Ở lại ngắm phố đêm",
+   "en": "Stay for the night street"
+  }
+ },
+ "lines": [
+  {
+   "id": "help-son-open-1",
+   "moment": "help",
+   "part": "open",
+   "speaker": "son",
+   "vi": "Để anh cho, em nghỉ tay xíu.",
+   "en": "Let me take this one, love.",
+   "mix": "Để anh cho, em relax xíu nha."
+  },
+  {
+   "id": "help-son-open-2",
+   "moment": "help",
+   "part": "open",
+   "speaker": "son",
+   "vi": "Đưa anh, em lo bên kia đi.",
+   "en": "Hand it over, you take the other side.",
+   "mix": "Đưa anh, em lo bên kia đi nha."
+  },
+  {
+   "id": "help-son-open-3",
+   "moment": "help",
+   "part": "open",
+   "speaker": "son",
+   "vi": "Để anh phụ một tay nè.",
+   "en": "Let me give you a hand.",
+   "mix": "Để anh help một tay nè."
+  },
+  {
+   "id": "help-son-reply-1",
+   "moment": "help",
+   "part": "reply",
+   "speaker": "son",
+   "accept": true,
+   "vi": "Có em đỡ ghê.",
+   "en": "I'm glad you're here.",
+   "mix": "Có em đỡ ghê, thank you."
+  },
+  {
+   "id": "help-son-reply-2",
+   "moment": "help",
+   "part": "reply",
+   "speaker": "son",
+   "accept": true,
+   "vi": "Thương em ghê.",
+   "en": "Love you for this.",
+   "mix": "Thương em ghê, thank you nha."
+  },
+  {
+   "id": "help-son-reply-3",
+   "moment": "help",
+   "part": "reply",
+   "speaker": "son",
+   "accept": true,
+   "vi": "Cảm ơn vợ nha.",
+   "en": "Thanks, love.",
+   "mix": "Cảm ơn vợ nha, good job!"
+  },
+  {
+   "id": "help-anh-open-1",
+   "moment": "help",
+   "part": "open",
+   "speaker": "anh",
+   "vi": "Để em phụ anh một tay!",
+   "en": "Let me help you out!",
+   "mix": "Để em help anh một tay!"
+  },
+  {
+   "id": "help-anh-open-2",
+   "moment": "help",
+   "part": "open",
+   "speaker": "anh",
+   "vi": "Đưa em làm cho, anh lo niêu đi.",
+   "en": "Give it to me, you watch the pots.",
+   "mix": "Đưa em làm cho, anh lo niêu đi nha."
+  },
+  {
+   "id": "help-anh-open-3",
+   "moment": "help",
+   "part": "open",
+   "speaker": "anh",
+   "vi": "Em làm phần này cho anh nha.",
+   "en": "I'll do this part for you.",
+   "mix": "Em làm phần này cho anh nha, okay?"
+  },
+  {
+   "id": "help-anh-reply-1",
+   "moment": "help",
+   "part": "reply",
+   "speaker": "anh",
+   "accept": true,
+   "vi": "Thương ghê!",
+   "en": "Aww, you're the best.",
+   "mix": "Thương ghê, thank you nha!"
+  },
+  {
+   "id": "help-anh-reply-2",
+   "moment": "help",
+   "part": "reply",
+   "speaker": "anh",
+   "accept": true,
+   "vi": "Anh giỏi quá à.",
+   "en": "You're amazing.",
+   "mix": "Anh giỏi quá à, so sweet."
+  },
+  {
+   "id": "help-anh-reply-3",
+   "moment": "help",
+   "part": "reply",
+   "speaker": "anh",
+   "accept": true,
+   "vi": "Có anh là yên tâm.",
+   "en": "With you here I'm calm.",
+   "mix": "Có anh là yên tâm rồi."
+  },
+  {
+   "id": "rest-son-open-1",
+   "moment": "rest",
+   "part": "open",
+   "speaker": "son",
+   "vi": "Em nghỉ xíu đi, để anh lo.",
+   "en": "Take a little break, I've got it.",
+   "mix": "Em nghỉ xíu đi, để anh lo nha."
+  },
+  {
+   "id": "rest-son-open-2",
+   "moment": "rest",
+   "part": "open",
+   "speaker": "son",
+   "vi": "Ngồi uống miếng nước đi em.",
+   "en": "Sit down and have some water, love.",
+   "mix": "Ngồi uống miếng water đi em."
+  },
+  {
+   "id": "rest-son-open-3",
+   "moment": "rest",
+   "part": "open",
+   "speaker": "son",
+   "vi": "Mệt rồi phải không, nghỉ chút nha.",
+   "en": "You look tired, rest a bit.",
+   "mix": "Mệt rồi phải không, rest chút nha."
+  },
+  {
+   "id": "rest-son-reply-1",
+   "moment": "rest",
+   "part": "reply",
+   "speaker": "son",
+   "accept": true,
+   "vi": "Ừ, anh nghỉ chút xíu thôi.",
+   "en": "Okay, just a little while.",
+   "mix": "Ừ, anh nghỉ chút xíu thôi nha."
+  },
+  {
+   "id": "rest-son-reply-2",
+   "moment": "rest",
+   "part": "reply",
+   "speaker": "son",
+   "accept": true,
+   "vi": "Thương em ghê.",
+   "en": "Love you for this.",
+   "mix": "Thương em ghê, thank you."
+  },
+  {
+   "id": "rest-son-reply-3",
+   "moment": "rest",
+   "part": "reply",
+   "speaker": "son",
+   "accept": true,
+   "vi": "Cảm ơn em nha.",
+   "en": "Thank you, love.",
+   "mix": "Cảm ơn em nha, so sweet."
+  },
+  {
+   "id": "rest-son-decline-1",
+   "moment": "rest",
+   "part": "decline",
+   "speaker": "son",
+   "vi": "Không sao, anh còn khoẻ mà.",
+   "en": "I'm fine, really.",
+   "mix": "Không sao, anh còn fine mà."
+  },
+  {
+   "id": "rest-son-decline-2",
+   "moment": "rest",
+   "part": "decline",
+   "speaker": "son",
+   "vi": "Xong mẻ này anh nghỉ nha.",
+   "en": "I'll rest after this batch.",
+   "mix": "Xong mẻ này anh nghỉ nha em."
+  },
+  {
+   "id": "rest-anh-open-1",
+   "moment": "rest",
+   "part": "open",
+   "speaker": "anh",
+   "vi": "Anh nghỉ xíu đi, uống nước nè.",
+   "en": "Take a little break, here's some water.",
+   "mix": "Anh nghỉ xíu đi, uống water nè."
+  },
+  {
+   "id": "rest-anh-open-2",
+   "moment": "rest",
+   "part": "open",
+   "speaker": "anh",
+   "vi": "Anh ngồi chút đi, em trông cho.",
+   "en": "Sit down a bit, I'll watch things.",
+   "mix": "Anh ngồi chút đi, em trông cho nha."
+  },
+  {
+   "id": "rest-anh-open-3",
+   "moment": "rest",
+   "part": "open",
+   "speaker": "anh",
+   "vi": "Đứng bếp lâu rồi, anh nghỉ chút nha.",
+   "en": "You've stood at the stove so long, rest a bit.",
+   "mix": "Đứng bếp lâu rồi, anh rest chút nha."
+  },
+  {
+   "id": "rest-anh-reply-1",
+   "moment": "rest",
+   "part": "reply",
+   "speaker": "anh",
+   "accept": true,
+   "vi": "Ừ, em nghỉ chút xíu thôi.",
+   "en": "Okay, just a little while.",
+   "mix": "Ừ, em nghỉ chút xíu thôi nha."
+  },
+  {
+   "id": "rest-anh-reply-2",
+   "moment": "rest",
+   "part": "reply",
+   "speaker": "anh",
+   "accept": true,
+   "vi": "Thương anh ghê.",
+   "en": "Love you for this.",
+   "mix": "Thương anh ghê, thank you."
+  },
+  {
+   "id": "rest-anh-reply-3",
+   "moment": "rest",
+   "part": "reply",
+   "speaker": "anh",
+   "accept": true,
+   "vi": "Dạ, cảm ơn anh.",
+   "en": "Thank you, love.",
+   "mix": "Dạ, thank you anh."
+  },
+  {
+   "id": "rest-anh-decline-1",
+   "moment": "rest",
+   "part": "decline",
+   "speaker": "anh",
+   "vi": "Không sao, em còn khoẻ mà.",
+   "en": "I'm fine, really.",
+   "mix": "Không sao, em còn fine mà."
+  },
+  {
+   "id": "rest-anh-decline-2",
+   "moment": "rest",
+   "part": "decline",
+   "speaker": "anh",
+   "vi": "Xong mẻ này em nghỉ nha.",
+   "en": "I'll rest after this batch.",
+   "mix": "Xong mẻ này em nghỉ nha anh."
+  },
+  {
+   "id": "handoff-son-open-1",
+   "moment": "handoff",
+   "part": "open",
+   "speaker": "son",
+   "vi": "Bếp giao em nè, nóng lắm, nhớ uống nước.",
+   "en": "The kitchen's yours, it's hot, drink water.",
+   "mix": "Bếp giao em nè, hot lắm, nhớ uống water."
+  },
+  {
+   "id": "handoff-son-open-2",
+   "moment": "handoff",
+   "part": "open",
+   "speaker": "son",
+   "vi": "Đến em rồi, anh để sẵn đồ cho em.",
+   "en": "Your turn, I left everything ready.",
+   "mix": "Đến em rồi, anh để sẵn đồ cho em nha."
+  },
+  {
+   "id": "handoff-son-open-3",
+   "moment": "handoff",
+   "part": "open",
+   "speaker": "son",
+   "vi": "Giữ lửa giúp anh nha em.",
+   "en": "Keep the flame for me, love.",
+   "mix": "Giữ lửa giúp anh nha em."
+  },
+  {
+   "id": "handoff-son-reply-1",
+   "moment": "handoff",
+   "part": "reply",
+   "speaker": "son",
+   "accept": true,
+   "vi": "Ừ, anh nhận quầy nè.",
+   "en": "Okay, I'll take the counter.",
+   "mix": "Ừ, anh nhận quầy nè nha."
+  },
+  {
+   "id": "handoff-son-reply-2",
+   "moment": "handoff",
+   "part": "reply",
+   "speaker": "son",
+   "accept": true,
+   "vi": "Em yên tâm vào bếp đi.",
+   "en": "Don't worry, go to the kitchen.",
+   "mix": "Em yên tâm vào bếp đi nha."
+  },
+  {
+   "id": "handoff-son-reply-3",
+   "moment": "handoff",
+   "part": "reply",
+   "speaker": "son",
+   "accept": true,
+   "vi": "Thương em ghê.",
+   "en": "Love you.",
+   "mix": "Thương em ghê."
+  },
+  {
+   "id": "handoff-anh-open-1",
+   "moment": "handoff",
+   "part": "open",
+   "speaker": "anh",
+   "vi": "Ra quầy cười nhiều lên nha anh.",
+   "en": "Smile a lot at the counter, love.",
+   "mix": "Ra quầy smile nhiều lên nha anh."
+  },
+  {
+   "id": "handoff-anh-open-2",
+   "moment": "handoff",
+   "part": "open",
+   "speaker": "anh",
+   "vi": "Quầy giao anh nè, khách dễ thương lắm.",
+   "en": "The counter's yours, the guests are sweet.",
+   "mix": "Quầy giao anh nè, khách dễ thương lắm."
+  },
+  {
+   "id": "handoff-anh-open-3",
+   "moment": "handoff",
+   "part": "open",
+   "speaker": "anh",
+   "vi": "Em để sẵn tiền lẻ cho anh rồi nha.",
+   "en": "I left change ready for you.",
+   "mix": "Em để sẵn tiền lẻ cho anh rồi nha."
+  },
+  {
+   "id": "handoff-anh-reply-1",
+   "moment": "handoff",
+   "part": "reply",
+   "speaker": "anh",
+   "accept": true,
+   "vi": "Dạ, em nhận bếp nè.",
+   "en": "Got it, I'll take the kitchen.",
+   "mix": "Dạ, em nhận bếp nè, okay."
+  },
+  {
+   "id": "handoff-anh-reply-2",
+   "moment": "handoff",
+   "part": "reply",
+   "speaker": "anh",
+   "accept": true,
+   "vi": "Anh yên tâm ra quầy đi.",
+   "en": "Don't worry, go to the counter.",
+   "mix": "Anh yên tâm ra quầy đi nha."
+  },
+  {
+   "id": "handoff-anh-reply-3",
+   "moment": "handoff",
+   "part": "reply",
+   "speaker": "anh",
+   "accept": true,
+   "vi": "Thương anh ghê.",
+   "en": "Love you.",
+   "mix": "Thương anh ghê."
+  },
+  {
+   "id": "quiet-son-open-1",
+   "moment": "quiet",
+   "part": "open",
+   "speaker": "son",
+   "vi": "Ly cà phê này anh pha cho em nè.",
+   "en": "I made this coffee for you.",
+   "mix": "Ly cà phê này anh pha cho em nè."
+  },
+  {
+   "id": "quiet-son-open-2",
+   "moment": "quiet",
+   "part": "open",
+   "speaker": "son",
+   "vi": "Vắng khách, ngồi với anh xíu.",
+   "en": "It's quiet, sit with me a minute.",
+   "mix": "Vắng khách, ngồi với anh xíu nha."
+  },
+  {
+   "id": "quiet-son-open-3",
+   "moment": "quiet",
+   "part": "open",
+   "speaker": "son",
+   "vi": "Uống chung với anh ly nước nha.",
+   "en": "Share a drink with me.",
+   "mix": "Share với anh ly nước nha."
+  },
+  {
+   "id": "quiet-son-reply-1",
+   "moment": "quiet",
+   "part": "reply",
+   "speaker": "son",
+   "accept": true,
+   "vi": "Ngon quá, thương em ghê.",
+   "en": "So good, love you.",
+   "mix": "Ngon quá, thương em ghê."
+  },
+  {
+   "id": "quiet-son-reply-2",
+   "moment": "quiet",
+   "part": "reply",
+   "speaker": "son",
+   "accept": true,
+   "vi": "Ừ, ngồi với em nè.",
+   "en": "Yes, sitting with you.",
+   "mix": "Ừ, ngồi với em nè."
+  },
+  {
+   "id": "quiet-son-reply-3",
+   "moment": "quiet",
+   "part": "reply",
+   "speaker": "son",
+   "accept": true,
+   "vi": "Cạn ly nha em.",
+   "en": "Cheers, love.",
+   "mix": "Cheers nha em."
+  },
+  {
+   "id": "quiet-anh-open-1",
+   "moment": "quiet",
+   "part": "open",
+   "speaker": "anh",
+   "vi": "Anh ơi, cà phê nè, uống chung nha.",
+   "en": "Love, coffee, let's share.",
+   "mix": "Anh ơi, cà phê nè, share nha."
+  },
+  {
+   "id": "quiet-anh-open-2",
+   "moment": "quiet",
+   "part": "open",
+   "speaker": "anh",
+   "vi": "Nghỉ tay chút, em pha rồi nè.",
+   "en": "Take a breather, I made one.",
+   "mix": "Nghỉ tay chút, em pha rồi nè."
+  },
+  {
+   "id": "quiet-anh-open-3",
+   "moment": "quiet",
+   "part": "open",
+   "speaker": "anh",
+   "vi": "Vắng khách, mình uống chút nha anh.",
+   "en": "It's quiet, let's have a drink.",
+   "mix": "Vắng khách, mình uống chút nha anh."
+  },
+  {
+   "id": "quiet-anh-reply-1",
+   "moment": "quiet",
+   "part": "reply",
+   "speaker": "anh",
+   "accept": true,
+   "vi": "Ngon quá, thương anh ghê.",
+   "en": "So good, love you.",
+   "mix": "Ngon quá, thương anh ghê."
+  },
+  {
+   "id": "quiet-anh-reply-2",
+   "moment": "quiet",
+   "part": "reply",
+   "speaker": "anh",
+   "accept": true,
+   "vi": "Dạ, ngồi với anh nè.",
+   "en": "Yes, sitting with you.",
+   "mix": "Dạ, ngồi với anh nè."
+  },
+  {
+   "id": "quiet-anh-reply-3",
+   "moment": "quiet",
+   "part": "reply",
+   "speaker": "anh",
+   "accept": true,
+   "vi": "Cạn ly nha anh.",
+   "en": "Cheers, love.",
+   "mix": "Cheers nha anh."
+  },
+  {
+   "id": "compliment-son-open-1",
+   "moment": "compliment",
+   "part": "open",
+   "speaker": "son",
+   "vi": "Khách khen bánh mì em làm kìa!",
+   "en": "A guest praised your bánh mì!",
+   "mix": "Khách khen bánh mì em làm kìa!"
+  },
+  {
+   "id": "compliment-son-open-2",
+   "moment": "compliment",
+   "part": "open",
+   "speaker": "son",
+   "vi": "Em nghe không, khách khen món em đó.",
+   "en": "Did you hear? They loved your dish.",
+   "mix": "Em nghe không, khách khen món em đó."
+  },
+  {
+   "id": "compliment-son-open-3",
+   "moment": "compliment",
+   "part": "open",
+   "speaker": "son",
+   "vi": "Có khách khen em nè, giỏi quá.",
+   "en": "A guest complimented you, well done.",
+   "mix": "Có khách khen em nè, giỏi quá."
+  },
+  {
+   "id": "compliment-son-reply-1",
+   "moment": "compliment",
+   "part": "reply",
+   "speaker": "son",
+   "accept": true,
+   "vi": "Nhờ em chọn bánh ngon đó.",
+   "en": "Thanks to you picking good bread.",
+   "mix": "Nhờ em chọn bánh ngon đó."
+  },
+  {
+   "id": "compliment-son-reply-2",
+   "moment": "compliment",
+   "part": "reply",
+   "speaker": "son",
+   "accept": true,
+   "vi": "Ừ, vui ghê.",
+   "en": "That makes me so happy.",
+   "mix": "Ừ, vui ghê."
+  },
+  {
+   "id": "compliment-son-reply-3",
+   "moment": "compliment",
+   "part": "reply",
+   "speaker": "son",
+   "accept": true,
+   "vi": "Thương em ghê.",
+   "en": "Love you.",
+   "mix": "Thương em ghê."
+  },
+  {
+   "id": "compliment-anh-open-1",
+   "moment": "compliment",
+   "part": "open",
+   "speaker": "anh",
+   "vi": "Khách khen cơm cháy của anh kìa!",
+   "en": "A guest praised your crispy rice!",
+   "mix": "Khách khen cơm cháy của anh kìa!"
+  },
+  {
+   "id": "compliment-anh-open-2",
+   "moment": "compliment",
+   "part": "open",
+   "speaker": "anh",
+   "vi": "Anh nghe không, khách khen món anh đó.",
+   "en": "Did you hear? They loved your dish.",
+   "mix": "Anh nghe không, khách khen món anh đó."
+  },
+  {
+   "id": "compliment-anh-open-3",
+   "moment": "compliment",
+   "part": "open",
+   "speaker": "anh",
+   "vi": "Có khách khen anh nè, giỏi quá.",
+   "en": "A guest complimented you, well done.",
+   "mix": "Có khách khen anh nè, giỏi quá."
+  },
+  {
+   "id": "compliment-anh-reply-1",
+   "moment": "compliment",
+   "part": "reply",
+   "speaker": "anh",
+   "accept": true,
+   "vi": "Nhờ anh dạy em đó.",
+   "en": "Thanks to you teaching me.",
+   "mix": "Nhờ anh dạy em đó."
+  },
+  {
+   "id": "compliment-anh-reply-2",
+   "moment": "compliment",
+   "part": "reply",
+   "speaker": "anh",
+   "accept": true,
+   "vi": "Dạ, vui ghê.",
+   "en": "That makes me so happy.",
+   "mix": "Dạ, vui ghê."
+  },
+  {
+   "id": "compliment-anh-reply-3",
+   "moment": "compliment",
+   "part": "reply",
+   "speaker": "anh",
+   "accept": true,
+   "vi": "Thương anh ghê.",
+   "en": "Love you.",
+   "mix": "Thương anh ghê."
+  },
+  {
+   "id": "closing-son-open-1",
+   "moment": "closing",
+   "part": "open",
+   "speaker": "son",
+   "vi": "Hôm nay vất vả rồi, mình về nhà thôi em.",
+   "en": "Long day. Let's go home, love.",
+   "mix": "Hôm nay vất vả rồi, mình về nhà thôi em."
+  },
+  {
+   "id": "closing-son-open-2",
+   "moment": "closing",
+   "part": "open",
+   "speaker": "son",
+   "vi": "Đóng cửa rồi, về với anh nha.",
+   "en": "We're closed. Come home with me.",
+   "mix": "Đóng cửa rồi, về với anh nha."
+  },
+  {
+   "id": "closing-son-open-3",
+   "moment": "closing",
+   "part": "open",
+   "speaker": "son",
+   "vi": "Mai mình lại mở cửa, giờ về nghỉ thôi em.",
+   "en": "We open again tomorrow. Let's rest.",
+   "mix": "Mai mình lại open, giờ về nghỉ thôi em."
+  },
+  {
+   "id": "closing-son-reply-1",
+   "moment": "closing",
+   "part": "reply",
+   "speaker": "son",
+   "accept": true,
+   "vi": "Ừ, về thôi.",
+   "en": "Yes, let's go.",
+   "mix": "Ừ, về thôi."
+  },
+  {
+   "id": "closing-son-reply-2",
+   "moment": "closing",
+   "part": "reply",
+   "speaker": "son",
+   "accept": true,
+   "vi": "Thương em ghê.",
+   "en": "Love you.",
+   "mix": "Thương em ghê."
+  },
+  {
+   "id": "closing-son-reply-3",
+   "moment": "closing",
+   "part": "reply",
+   "speaker": "son",
+   "accept": true,
+   "vi": "Về nhà với em.",
+   "en": "Home with you.",
+   "mix": "Về nhà với em."
+  },
+  {
+   "id": "closing-son-decline-1",
+   "moment": "closing",
+   "part": "decline",
+   "speaker": "son",
+   "vi": "Ở lại thêm chút xíu nha em.",
+   "en": "Let's stay a little longer, love.",
+   "mix": "Ở lại thêm chút xíu nha em."
+  },
+  {
+   "id": "closing-son-decline-2",
+   "moment": "closing",
+   "part": "decline",
+   "speaker": "son",
+   "vi": "Anh dọn thêm chút nữa rồi về.",
+   "en": "I'll tidy a bit more, then we go.",
+   "mix": "Anh dọn thêm chút nữa rồi về nha."
+  },
+  {
+   "id": "closing-anh-open-1",
+   "moment": "closing",
+   "part": "open",
+   "speaker": "anh",
+   "vi": "Về nhà thôi anh, hôm nay vui ghê.",
+   "en": "Let's go home, it was a good day.",
+   "mix": "Về nhà thôi anh, hôm nay vui ghê."
+  },
+  {
+   "id": "closing-anh-open-2",
+   "moment": "closing",
+   "part": "open",
+   "speaker": "anh",
+   "vi": "Tắt đèn rồi, mình về nha anh.",
+   "en": "Lights off. Let's go home.",
+   "mix": "Tắt đèn rồi, mình về nha anh."
+  },
+  {
+   "id": "closing-anh-open-3",
+   "moment": "closing",
+   "part": "open",
+   "speaker": "anh",
+   "vi": "Hôm nay anh giỏi lắm. Về thôi.",
+   "en": "You were great today. Let's go.",
+   "mix": "Hôm nay anh giỏi lắm. Về thôi."
+  },
+  {
+   "id": "closing-anh-reply-1",
+   "moment": "closing",
+   "part": "reply",
+   "speaker": "anh",
+   "accept": true,
+   "vi": "Dạ, về nhà thôi.",
+   "en": "Yes, let's go home.",
+   "mix": "Dạ, về nhà thôi."
+  },
+  {
+   "id": "closing-anh-reply-2",
+   "moment": "closing",
+   "part": "reply",
+   "speaker": "anh",
+   "accept": true,
+   "vi": "Thương anh ghê.",
+   "en": "Love you.",
+   "mix": "Thương anh ghê."
+  },
+  {
+   "id": "closing-anh-reply-3",
+   "moment": "closing",
+   "part": "reply",
+   "speaker": "anh",
+   "accept": true,
+   "vi": "Mình về thôi anh.",
+   "en": "Let's go home, love.",
+   "mix": "Mình về thôi anh."
+  },
+  {
+   "id": "closing-anh-decline-1",
+   "moment": "closing",
+   "part": "decline",
+   "speaker": "anh",
+   "vi": "Ở lại thêm chút xíu nha anh.",
+   "en": "Let's stay a little longer, love.",
+   "mix": "Ở lại thêm chút xíu nha anh."
+  },
+  {
+   "id": "closing-anh-decline-2",
+   "moment": "closing",
+   "part": "decline",
+   "speaker": "anh",
+   "vi": "Em dọn thêm chút nữa rồi về.",
+   "en": "I'll tidy a bit more, then we go.",
+   "mix": "Em dọn thêm chút nữa rồi về nha."
+  }
+ ]
+}

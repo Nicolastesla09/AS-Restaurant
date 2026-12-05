@@ -22,7 +22,7 @@ import {
   Vector3,
   WebGLRenderer,
 } from 'three';
-import { banhMiContent, dialogueContent, guestsContent, menuContent, recipesContent, rolesContent, sceneConfig, staffContent } from '../content/index.ts';
+import { banhMiContent, coupleContent, dialogueContent, guestsContent, menuContent, recipesContent, rolesContent, sceneConfig, staffContent } from '../content/index.ts';
 import { resolveGroundTap, type GroundTap, type SpotPoint } from './walkZones.ts';
 import { labelCandidates, type NameMode } from './labels.ts';
 import { DEFAULT_SIM_INPUTS } from '../sim/scenario.ts';
@@ -734,7 +734,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       if (bridgeOf() === b) director?.onEvents(events);
       options.onEvents?.(events, kind);
     });
-    const content: SimContent = { recipes: spec.recipes ?? recipesContent, dialogue: dialogueContent, guests: guestsContent, banhmi: banhMiContent, menu: menuContent, staff: staffContent };
+    const content: SimContent = { recipes: spec.recipes ?? recipesContent, dialogue: dialogueContent, guests: guestsContent, banhmi: banhMiContent, menu: menuContent, staff: staffContent, couple: coupleContent };
     b.start(content, spec.inputs, spec.seed ?? DEFAULT_SEED, spec.replayLog);
     b.setSpeed(spec.speed ?? 15);
     if (spec.open && !spec.replayLog) b.command({ type: 'open_shop' });

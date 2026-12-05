@@ -23,7 +23,7 @@ test('named streams are independent of each other', () => {
   const s2 = createStreams(2026);
   take(s1.arrivals, 1000);
   assert.deepEqual(take(s1.orders, 5), take(s2.orders, 5));
-  assert.deepEqual([...STREAM_NAMES].sort(), ['arrivals', 'banhmi', 'dialogue', 'drinks', 'orders', 'patience', 'player', 'seating']);
+  assert.deepEqual([...STREAM_NAMES].sort(), ['arrivals', 'banhmi', 'couple', 'dialogue', 'drinks', 'orders', 'patience', 'player', 'seating']);
 });
 
 test('int, range and weighted stay in bounds and weighted follows the weights', () => {

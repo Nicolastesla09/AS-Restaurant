@@ -8,6 +8,7 @@ import type {
   PostId,
   BanhMiPart,
   BanhMiReport,
+  CoupleReport,
   MenuReport,
   SimEvent,
   SimReport,
@@ -112,6 +113,8 @@ export function createReportCollector(opts: {
   const menuBlock: MenuReport = { byDish: {}, drinks: 0, alcohol: 0, idChecks: 0, idForgot: 0, salesUsd: 0, avgTicketUsd: 0 };
   const banhMi: BanhMiReport = { built: 0, byPlayer: 0, perfect: 0, playerPerfect: 0, mismatchByPart: {}, reactions: { perfect: 0, minor: 0, wrong: 0 } };
 
+  const couple: CoupleReport = { moments: 0, byKind: { help: 0, rest: 0, handoff: 0, quiet: 0, compliment: 0, closing: 0 }, helps: 0, rests: 0, declined: 0, wentHome: 0 };
+
   const ticketFor = (id: string): TicketInfo | undefined => tickets.get(id);
 
   const noteLimit = (resource: LimitingResourceId, now: number, detail: string) => {
@@ -123,6 +126,20 @@ export function createReportCollector(opts: {
   const collector: ReportCollector = {
     onEvent(e) {
       switch (e.type) {
+        case 'couple_moment':
+          couple.moments += 1;
+          couple.byKind[e.kind] += 1;
+          break;
+        case 'couple_help':
+          couple.helps += 1;
+          break;
+        case 'couple_reply':
+          if (!e.accept) couple.declined += 1;
+          else if (e.kind === 'rest') couple.rests += 1;
+          break;
+        case 'went_home':
+          couple.wentHome += 1;
+          break;
         case 'guest_arrived':
           guests.set(e.guestId, { arrivedAt: e.t, channel: e.channel, archetype: e.archetype, dishId: e.dishId });
           break;
@@ -373,6 +390,7 @@ export function createReportCollector(opts: {
           salesUsd: Math.round(menuBlock.salesUsd * 100) / 100,
           avgTicketUsd: allWaits.length ? Math.round((menuBlock.salesUsd / allWaits.length) * 100) / 100 : 0,
         },
+        couple: { ...couple, byKind: { ...couple.byKind } },
         banhMi: { ...banhMi, mismatchByPart: { ...banhMi.mismatchByPart }, reactions: { ...banhMi.reactions } },
       };
     },

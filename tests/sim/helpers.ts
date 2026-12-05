@@ -1,4 +1,4 @@
-import { banhMiContent, dialogueContent, guestsContent, menuContent, recipesContent, staffContent } from '../../src/content/index.ts';
+import { banhMiContent, coupleContent, dialogueContent, guestsContent, menuContent, recipesContent, staffContent } from '../../src/content/index.ts';
 import type { SimContent } from '../../src/sim/engine.ts';
 import { DEFAULT_SIM_INPUTS } from '../../src/sim/scenario.ts';
 import type { ScheduledArrival, SimEvent, SimInputs } from '../../src/sim/types.ts';
@@ -10,6 +10,7 @@ export const content: SimContent = {
   banhmi: banhMiContent,
   menu: menuContent,
   staff: staffContent,
+  couple: coupleContent,
 };
 
 /** The v6 menu content (every menu item has a recipe, toast, extras, builder, checkId): the default content since the M18 golden commit. */

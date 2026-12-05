@@ -47,6 +47,8 @@ export function ambientPatch(nowSec = 0, content: AmbientContent = ambientConten
     channelSplit: { ...content.channelSplit },
     dishMix: menuDishMix(gameMenuItems),
     tables: content.tables.map((t) => ({ ...t })),
+    // v6 8: the story shop has the moments of Loan Anh and Sơn (the rehearsal form defaults to on as well; DEFAULT_SIM_INPUTS stays off)
+    couple: { enabled: true },
   };
 }
 

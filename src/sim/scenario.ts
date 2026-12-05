@@ -40,6 +40,14 @@ export const DEFAULT_STAFF_PROFILES: Record<'anh' | 'son', StaffProfile> = {
   son: { skill: { kitchen: 1, front: 1 }, owner: false },
 };
 
+import coupleJson from '../content/couple.json' with { type: 'json' };
+import { parseCouple } from './content.ts';
+
+function coupleJsonPolicy(): Omit<SimInputs['couple'], 'enabled'> {
+  const c = parseCouple(coupleJson);
+  return { ...c.policy, moments: c.moments };
+}
+
 export const DEFAULT_SIM_INPUTS: SimInputs = {
   startLocalSec: 11 * 3600,
   staffProfiles: DEFAULT_STAFF_PROFILES,
@@ -96,7 +104,8 @@ export const DEFAULT_SIM_INPUTS: SimInputs = {
   mistakePenaltySec: 8,
   drinks: { enabled: true, addOnScale: 1, forgotIdShare: 0.12 },
   roam: { holdSec: 20, returnSec: { same: 0, near: 4, far: 10 } },
-  couple: { enabled: false, minGapSec: 600, maxPerDay: 8, replyWindowSec: 20, replyDelaySec: 3 },
+  // v6 8: the moments' numbers come from couple.json; `enabled` stays false so the default golden does not change
+  couple: { enabled: false, ...coupleJsonPolicy() },
 };
 
 export function withoutSon(inputs: SimInputs): SimInputs {

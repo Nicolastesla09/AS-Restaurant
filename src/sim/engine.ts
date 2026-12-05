@@ -18,9 +18,10 @@ import { gameMenu, type GameMenuItem } from './menu.ts';
 import { assistSpec, plainSpec } from './guests.ts';
 import { createReportCollector, type ReportCollector } from './report.ts';
 import { createStreams, type Streams } from './rng.ts';
+import { COUPLE_STAFF, createCoupleState, dayOf, detect, helpCondition, openMoment, partnerOf, pickLang, pickLine, restCondition, sample as sampleCouple, type CoupleView, type OpenMoment, type Proposal } from './couple.ts';
 import { canSeat, chooseTable, createTables, type TableRec } from './tables.ts';
 import { DEFAULT_STATION_CAPACITY, mergeInputs } from './scenario.ts';
-import { schedule, skilledHands, type Assignment, type Blocked, type SchedTask, type StationGate } from './scheduler.ts';
+import { compareTasks, schedule, skilledHands, type Assignment, type Blocked, type SchedTask, type StationGate } from './scheduler.ts';
 import {
   buildPrompts,
   createControl,
@@ -49,6 +50,7 @@ import {
   type StaffState,
 } from './staff.ts';
 import type {
+  CoupleContent,
   BanhMiContent,
   BanhMiPart,
   BanhMiSpec,
@@ -66,6 +68,7 @@ import type {
   PlayerPrompt,
   PlayerReport,
   PostId,
+  StepRole,
   RejectReason,
   RoleId,
   RecipeStep,
@@ -96,6 +99,8 @@ export interface SimContent {
   banhmi: BanhMiContent;
   /** The game menu (v6 2.1): kinds, classes, alcohol flags, portions and mix. */
   menu: MenuContent;
+  /** Loan Anh & Sơn lines (v6 8); without it moments never happen. */
+  couple?: CoupleContent;
   /** Display names and the owner flag, as data (the sim never hard-codes a person's name). */
   staff: StaffContent;
 }
@@ -281,6 +286,14 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
   /** The zone a staff member left behind when roaming ended: the first task afterwards pays the way back. */
   const returnFrom = new Map<StaffId, WalkZone>();
   let playerMoves = 0;
+  // Loan Anh & Sơn moments (v6 8): nothing here exists in a run with `couple.enabled` false
+  const couple = createCoupleState();
+  let shopClosed = false;
+  const homeStaff = new Set<StaffId>();
+  /** Staff whose granted rest has not started yet (the break event then says why). */
+  const coupleBreakPending = new Map<StaffId, number>();
+  let blockedBacklog: Record<PostId, number> = { kitchen: 0, front: 0 };
+  let coupleOffers = { help: false, rest: false, home: false };
   let controlPrompts: SnapshotPlayer['prompts'] = [];
   const playerTotals = { used: false, ...emptyStats() };
 
@@ -1029,10 +1042,234 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
     staff.son.reserved = reserved;
   }
 
+  // ---------- Loan Anh & Sơn (v6 8, v6.1 2.2) ----------
+
+  const postOfRole = (role: StepRole): PostId => (role === 'cook' ? 'kitchen' : 'front');
+
+  function coupleView(now: number, eventsFrom: number): CoupleView {
+    const sv = (id: StaffId) => ({
+      present: staff[id].present,
+      onBreak: staff[id].onBreak,
+      busy: staff[id].busyUntil > now,
+      reserved: staff[id].reserved,
+      post: staff[id].post,
+      breakSoon: wouldCrossBreak(staff[id], now, 120),
+    });
+    let guestsIn = 0;
+    for (const g of guests.values()) if (g.phase !== 'done') guestsIn += 1;
+    let openTickets = 0;
+    for (const t of tickets.values()) if (!t.cancelled && t.status !== 'closed') openTickets += 1;
+    const w = controlledStaffId();
+    return {
+      now,
+      day: dayOf(inputs.startLocalSec, now),
+      open,
+      closed: shopClosed,
+      idle: jobs.length === 0 && guestsIn === 0 && lane.cars.length === 0 && !tables.some((t) => t.dirty) && openTickets === 0,
+      guests: guestsIn,
+      openTickets,
+      swapping: rotation.phase === 'swapping',
+      staff: { anh: sv('anh'), son: sv('son') },
+      backlog: { ...blockedBacklog },
+      played: w && staff[w].present ? w : null,
+      events: log.slice(eventsFrom),
+    };
+  }
+
+  /** The oldest task of the partner's post that `helper` could start now (no cross-cover penalty). */
+  function findHelpTask(helper: StaffId, to: StaffId, now: number): { task: EngineTask; plan: { hands: number; unit: number | null } } | null {
+    const post = staff[to].post;
+    const tasks = buildTasks()
+      .filter((t) => t.handsSec > 0 && postOfRole(t.role === 'any' ? 'window' : t.role) === post)
+      .sort(compareTasks);
+    for (const task of tasks) {
+      const plan = planStart(task, helper, now);
+      if (plan) return { task, plan };
+    }
+    return null;
+  }
+
+  function doHelp(m: OpenMoment, now: number): boolean {
+    const found = findHelpTask(m.speaker, m.to, now);
+    if (!found) return false;
+    const { task, plan } = found;
+    endRoam(m.speaker, 'player', now);
+    tryStart(task, m.speaker, now, plan);
+    emit({ t: now, type: 'couple_help', momentId: m.id, helper: m.speaker, to: m.to, task: task.step.name, ticketId: task.ticket?.id ?? null });
+    return true;
+  }
+
+  function applyEffect(m: OpenMoment, now: number) {
+    const cfg = inputs.couple.moments[m.kind];
+    if (m.effect === 'help') doHelp(m, now);
+    else if (m.effect === 'rest') {
+      const sec = cfg.breakSec ?? 120;
+      addBreak(staff[m.to], { staff: m.to, startSec: now, durationSec: sec });
+      coupleBreakPending.set(m.to, sec);
+    } else if (m.effect === 'share_drink' || m.effect === 'walk_home') {
+      const sec = m.effect === 'share_drink' ? (cfg.shareSec ?? 20) : (cfg.walkHomeSec ?? 60);
+      for (const id of COUPLE_STAFF) {
+        if (!staff[id].present) continue;
+        endRoam(id, 'player', now);
+        staff[id].busyUntil = Math.max(staff[id].busyUntil, now + sec);
+        staff[id].busySec += sec;
+        staff[id].at = HANDOFF_SLOT;
+        staff[id].task = 'couple';
+        staff[id].taskTicket = null;
+      }
+      if (m.effect === 'walk_home') {
+        couple.walkHomeAt = now + sec;
+        couple.closingDay = dayOf(inputs.startLocalSec, now);
+        couple.closingPending = false;
+      }
+    }
+  }
+
+  /** Opens a moment (events and counters). Returns null when its effect cannot happen (a help with nothing to take). */
+  function startMoment(p: Proposal, now: number, view: CoupleView, byPlayer: boolean, lineId?: string): OpenMoment | null {
+    const content_ = content.couple!;
+    const policy = inputs.couple;
+    const effect = policy.moments[p.kind].effect;
+    const rng = streams.couple;
+    if (effect === 'help' && !findHelpTask(p.speaker, p.to, now)) return null;
+    const lang = pickLang(policy, rng);
+    const line = lineId ? content_.lines.find((l) => l.id === lineId)! : pickLine(content_, p.kind, 'open', p.speaker, rng);
+    const awaitPlayer = !byPlayer && view.played === p.to;
+    const m = openMoment(couple, view, policy, p, line.id, lang, awaitPlayer, byPlayer);
+    emit({ t: now, type: 'couple_moment', momentId: m.id, kind: m.kind, speaker: m.speaker, to: m.to, lineId: line.id, lang, effect, awaitPlayer, byPlayer });
+    if (!awaitPlayer && (effect === 'help' || effect === 'share_drink')) {
+      if (!doHelpOrShare(m, now)) {
+        /* a help whose task vanished between the check and here: nothing to undo, the moment just closes */
+      }
+    }
+    return m;
+  }
+
+  function doHelpOrShare(m: OpenMoment, now: number): boolean {
+    applyEffect(m, now);
+    return true;
+  }
+
+  /** A reply ends the moment: the answer, the effect when accepted, the bookkeeping. */
+  function replyMoment(m: OpenMoment, accept: boolean, by: 'ai' | 'player', lineId: string, now: number) {
+    const replier = m.to;
+    emit({ t: now, type: 'couple_reply', momentId: m.id, kind: m.kind, staff: by === 'player' ? replier : replier, lineId, lang: m.lang, accept, by });
+    if (accept) {
+      if (m.effect === 'rest' || m.effect === 'walk_home' || (m.awaitPlayer && (m.effect === 'help' || m.effect === 'share_drink'))) applyEffect(m, now);
+    } else if (m.kind === 'closing') {
+      couple.closingOfferAt = now + (inputs.couple.moments.closing.reofferSec ?? 600);
+      couple.closingPending = true;
+    }
+    couple.open = null;
+  }
+
+  function aiReply(m: OpenMoment, now: number) {
+    const content_ = content.couple!;
+    const cfg = inputs.couple.moments[m.kind];
+    let accept = true;
+    if (m.kind === 'rest') {
+      const sp = staff[m.speaker];
+      accept = streams.couple.next() < (cfg.acceptShare ?? 0.7) && sp.present && !sp.onBreak && staff[m.to].present;
+    }
+    const part = accept ? 'reply' : 'decline';
+    const line = pickLine(content_, m.kind, part, m.to, streams.couple);
+    replyMoment(m, accept, 'ai', line.id, now);
+  }
+
+  function updateCouple(now: number, blocked: Blocked<EngineTask>[], eventsFrom: number) {
+    blockedBacklog = { kitchen: 0, front: 0 };
+    for (const b of blocked) if (b.task.handsSec > 0) blockedBacklog[postOfRole(b.task.role === 'any' ? 'window' : b.task.role)] += 1;
+    const view = coupleView(now, eventsFrom);
+    sampleCouple(couple, view, inputs.couple);
+    // the walk home ends: both are home
+    if (couple.walkHomeAt !== null && now >= couple.walkHomeAt) {
+      couple.walkHomeAt = null;
+      for (const id of COUPLE_STAFF) if (staff[id].present) homeStaff.add(id);
+      emit({ t: now, type: 'went_home', staff: COUPLE_STAFF.filter((id) => staff[id].present) });
+    }
+    const m = couple.open;
+    if (m) {
+      if (m.awaitPlayer && view.played !== m.to) {
+        // the played person left the role: the AI answers as it would for anyone
+        m.awaitPlayer = false;
+        m.until = null;
+        m.replyAt = now + inputs.couple.replyDelaySec;
+      }
+      if (m.awaitPlayer && m.until !== null && now >= m.until) {
+        emit({ t: now, type: 'couple_closed', momentId: m.id, kind: m.kind, reason: 'no_reply' });
+        couple.open = null;
+      } else if (!m.awaitPlayer && m.replyAt !== null && now >= m.replyAt) aiReply(m, now);
+    } else {
+      const proposal = detect(couple, view, inputs.couple, streams.couple);
+      if (proposal) startMoment(proposal, now, view, false);
+    }
+    // what the played person may start with a tap (the HUD offers)
+    const w = view.played;
+    if (w) {
+      const partner = partnerOf(w);
+      const free = !couple.open && !view.swapping && !staff[w].onBreak && staff[partner].present && !staff[partner].onBreak;
+      const today = couple.dayKey === view.day ? couple.dayCount : 0;
+      const gated = now - couple.lastAt >= inputs.couple.minGapSec && today < inputs.couple.maxPerDay;
+      coupleOffers = {
+        help: free && gated && helpCondition(couple, view, inputs.couple, w),
+        rest: free && gated && staff[w].busyUntil <= now && restCondition(couple, view, inputs.couple, partner),
+        home: homeOffer(),
+      };
+    } else coupleOffers = { help: false, rest: false, home: false };
+  }
+
+  const homeOffer = () => couple.closingPending && !couple.open && couple.walkHomeAt === null && shopClosed && controlledStaffId() !== null;
+
+  /** `couple_say` and `help_partner` from the played person (v6 8.5). Returns a reject reason or null when handled. */
+  function coupleAction(action: PlayerAction, id: StaffId, now: number): RejectReason | null {
+    const content_ = content.couple;
+    if (!content_ || !inputs.couple.enabled) return 'no_moment';
+    const view = coupleView(now, log.length);
+    const partner = partnerOf(id);
+    if (action.kind === 'help_partner') {
+      if (couple.open || !helpCondition(couple, view, inputs.couple, id)) return 'nothing_to_help';
+      if (!findHelpTask(id, partner, now)) return 'nothing_to_help';
+      return null;
+    }
+    if (action.kind !== 'couple_say') return 'no_moment';
+    const line = content_.lines.find((l) => l.id === action.lineId);
+    const m = couple.open;
+    if (action.momentId === 'new') {
+      if (!line || line.speaker !== id || line.part !== 'open' && !(line.moment === 'closing' && line.part === 'reply')) return 'invalid_line';
+      if (m) return 'no_moment';
+      if (line.moment === 'rest' && line.part === 'open') return restCondition(couple, view, inputs.couple, partner) && staff[id].busyUntil <= now ? null : 'no_moment';
+      if (line.moment === 'closing' && line.part === 'reply') return homeOffer() ? null : 'no_moment';
+      return 'invalid_line';
+    }
+    if (!m || m.id !== action.momentId || !m.awaitPlayer || m.to !== id) return 'no_moment';
+    if (!line || line.moment !== m.kind || line.speaker !== id || line.part === 'open') return 'invalid_line';
+    return null;
+  }
+
+  function coupleAct(action: PlayerAction, id: StaffId, now: number) {
+    const view = coupleView(now, log.length);
+    const partner = partnerOf(id);
+    const content_ = content.couple!;
+    if (action.kind === 'help_partner') {
+      startMoment({ kind: 'help', speaker: id, to: partner }, now, view, true);
+      return;
+    }
+    if (action.kind !== 'couple_say') return;
+    const line = content_.lines.find((l) => l.id === action.lineId)!;
+    if (action.momentId === 'new') {
+      if (line.moment === 'closing') startMoment({ kind: 'closing', speaker: id, to: partner }, now, view, true, pickLine(content_, 'closing', 'open', id, streams.couple).id);
+      else startMoment({ kind: line.moment, speaker: id, to: partner }, now, view, true, line.id);
+      return;
+    }
+    const m = couple.open!;
+    replyMoment(m, line.part === 'reply', 'player', line.id, now);
+  }
+
   // ---------- tick ----------
 
   function tickOnce() {
     const now = clock.now;
+    const eventsFrom = log.length;
 
     // 1. Complete jobs that finish now.
     completeDueJobs(now);
@@ -1047,7 +1284,15 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
         p.taskTicket = null;
       }
       for (const tr of updateBreaks(p, now)) {
-        emit({ t: now, type: tr.kind === 'started' ? 'staff_break_started' : 'staff_break_ended', staff: tr.staff });
+        const rest = tr.kind === 'started' ? coupleBreakPending.get(tr.staff) : undefined;
+        if (rest !== undefined) {
+          coupleBreakPending.delete(tr.staff);
+          couple.rest = { staff: tr.staff, until: now + rest };
+          emit({ t: now, type: 'staff_break_started', staff: tr.staff, reason: 'couple' });
+        } else {
+          emit({ t: now, type: tr.kind === 'started' ? 'staff_break_started' : 'staff_break_ended', staff: tr.staff });
+        }
+        if (tr.kind === 'ended' && couple.rest?.staff === tr.staff) couple.rest = null;
       }
     }
 
@@ -1078,6 +1323,9 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       if (!progressed.changed) break;
     }
     reportBlocked(blockedNow, now);
+
+    // 7. Loan Anh & Sơn (v6 8.6)
+    if (inputs.couple.enabled && content.couple) updateCouple(now, blockedNow, eventsFrom);
 
     // 8. Samples.
     const stationBusy: Partial<Record<StationId, number>> = {};
@@ -2087,6 +2335,17 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
         tryStart(task, id, now);
         return;
       }
+      case 'couple_say':
+      case 'help_partner': {
+        const why = coupleAction(action, id, now);
+        if (why) return refuse(why);
+        // a reply keeps a walk going; starting a help is work
+        emit({ t: now, type: 'player_action', action });
+        control.stats.actions += 1;
+        playerTotals.actions += 1;
+        coupleAct(action, id, now);
+        return;
+      }
       default:
         return refuse('wrong_role');
     }
@@ -2142,6 +2401,9 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       case 'open_shop':
         if (!open) {
           open = true;
+          shopClosed = false;
+          homeStaff.clear();
+          couple.closingPending = false;
           rotation = noteOpened(rotation, now);
           emit({ t: now, type: 'shop_opened' });
         }
@@ -2149,6 +2411,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       case 'close_shop':
         if (open) {
           open = false;
+          shopClosed = true;
           emit({ t: now, type: 'shop_closed' });
         }
         break;
@@ -2212,8 +2475,8 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       rotating: busy && p.task === 'rotate',
       roam: roams.get(id)?.target ?? null,
       building: [...openBuilds].find((t) => t.build?.staff === id)?.id ?? null,
-      resting: false,
-      home: false,
+      resting: couple.rest?.staff === id && p.onBreak,
+      home: homeStaff.has(id),
     };
   }
 
@@ -2303,7 +2566,14 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
         })),
       player: snapshotPlayer(),
       counts: { ...counts },
-      couple: { open: null, count: 0 },
+      couple: {
+        open: couple.open
+          ? { id: couple.open.id, kind: couple.open.kind, speaker: couple.open.speaker, to: couple.open.to, lineId: couple.open.lineId, lang: couple.open.lang, awaitPlayer: couple.open.awaitPlayer, until: couple.open.until }
+          : null,
+        count: couple.count,
+        rest: couple.rest && staff[couple.rest.staff].onBreak ? { ...couple.rest } : null,
+        offers: { ...coupleOffers, home: homeOffer() },
+      },
     };
   }
 
