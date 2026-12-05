@@ -1,5 +1,5 @@
 import React from 'react';
-import { Cloud, CloudDrizzle, CloudLightning, Sun, ThermometerSnowflake, ThermometerSun, Wind } from 'lucide-react';
+import { Moon, Cloud, CloudDrizzle, CloudLightning, Sun, ThermometerSnowflake, ThermometerSun, Wind } from 'lucide-react';
 import type { SnapshotWeather } from '../../../sim/types.ts';
 import { badgeFor, chipAria, chipText, tempBoth, WEATHER_ICON, type Lang, type SourceBadge, type TempUnit, type WeatherMode, tempText } from './weatherModel.ts';
 
@@ -13,11 +13,13 @@ interface ChipProps {
   lang: Lang;
   /** phone: icon and temperature only, inside the clock chip. */
   compact?: boolean;
+  /** The night preview is on: a moon is shown on the chip. */
+  night?: boolean;
   onOpen: () => void;
 }
 
 /** The weather chip (v6.1 7.1): icon, temperature, state and where the data comes from; a button that opens the panel. */
-export const WeatherChip: React.FC<ChipProps> = ({ weather, mode, source, unit, lang, compact, onOpen }) => {
+export const WeatherChip: React.FC<ChipProps> = ({ weather, mode, source, unit, lang, compact, night, onOpen }) => {
   if (!weather) return null;
   const Icon = ICONS[WEATHER_ICON[weather.id]];
   const badge: SourceBadge = badgeFor(mode, source as never);
@@ -35,6 +37,7 @@ export const WeatherChip: React.FC<ChipProps> = ({ weather, mode, source, unit, 
       className={`pointer-events-auto inline-flex items-center gap-1 rounded-full border border-[#5E463E]/25 bg-white/90 text-[#241916] font-semibold ${compact ? 'h-8 px-2 text-xs' : 'min-h-[36px] px-3 text-xs'}`}
     >
       <Icon className="w-4 h-4" aria-hidden="true" />
+      {night && <Moon className="w-3.5 h-3.5" aria-hidden="true" data-testid="weather-moon" />}
       {compact ? <span aria-hidden="true">{tempText(weather.tempF, unit, lang)}</span> : <span aria-hidden="true">{chipText(weather, badge, unit, lang)}</span>}
     </button>
   );

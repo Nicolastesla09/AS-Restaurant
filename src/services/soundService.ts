@@ -2,7 +2,7 @@
 // synthesised from oscillators and noise. The service is muted until the person taps once and can be muted again or set
 // to a volume from the Mini Phoenix Settings panel. No sound carries information that is not also shown on screen.
 
-export type Cue = 'sizzle' | 'lidClink' | 'phinDrip' | 'bell' | 'carEngine' | 'carDoor' | 'ding' | 'chime';
+export type Cue = 'sizzle' | 'lidClink' | 'phinDrip' | 'bell' | 'carEngine' | 'carDoor' | 'ding' | 'chime' | 'thunder';
 
 /** C major pentatonic, two octaves (C4 D4 E4 G4 A4 C5 D5 E5 G5 A5), in Hz. */
 export const PENTATONIC_HZ = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33, 659.25, 783.99, 880.0] as const;
@@ -289,6 +289,7 @@ class SoundService {
       case 'carDoor': return this.playCarDoor();
       case 'ding': return this.playDing();
       case 'chime': return this.playTapChime();
+      case 'thunder': return this.playThunder();
     }
   }
 
@@ -350,6 +351,7 @@ class SoundService {
     cricket.start();
     pulseLfo.start();
     this.bedSources = [src, lfo, cricket, pulseLfo];
+    this.applyWeatherBed();
     // music: soft plucks through a small echo
     this.musicGain = ctx.createGain();
     this.musicGain.gain.value = 0.55;
@@ -396,6 +398,73 @@ class SoundService {
     }, 9000 + Math.random() * 9000);
   }
 
+  // ------------------------------------------------------------------ weather beds and thunder (v6.1 6), all synthesised
+  private weatherBed = { rain: 0, wind: 0, dust: 0, heat: 0 };
+  private weatherGains: { rain: GainNode; wind: GainNode; dust: GainNode; heat: GainNode } | null = null;
+
+  /** Sets the weather beds (0..1 each). Silent until the first tap; they follow the master volume and the mute. */
+  public setWeatherBed(bed: { rain: number; wind: number; dust: number; heat: number }) {
+    this.weatherBed = bed;
+    this.applyWeatherBed();
+  }
+
+  private applyWeatherBed() {
+    const ctx = this.ctx;
+    if (!ctx || !this.ambience) return;
+    if (!this.weatherGains) {
+      const mk = (type: BiquadFilterType, freq: number, q: number) => {
+        const src = ctx.createBufferSource();
+        src.buffer = this.noiseBuffer(ctx);
+        src.loop = true;
+        const f = ctx.createBiquadFilter();
+        f.type = type;
+        f.frequency.value = freq;
+        f.Q.value = q;
+        const g = ctx.createGain();
+        g.gain.value = 0;
+        src.connect(f);
+        f.connect(g);
+        g.connect(this.master!);
+        src.start();
+        this.bedSources.push(src);
+        return g;
+      };
+      this.weatherGains = {
+        rain: mk('bandpass', 3200, 0.5),
+        wind: mk('lowpass', 420, 0.7),
+        dust: mk('bandpass', 1100, 0.6),
+        heat: mk('lowpass', 160, 1.2),
+      };
+    }
+    const b = this.weatherBed;
+    const g = this.weatherGains;
+    const t = ctx.currentTime;
+    g.rain.gain.setTargetAtTime(0.09 * b.rain, t, 0.8);
+    g.wind.gain.setTargetAtTime(0.12 * b.wind, t, 0.8);
+    g.dust.gain.setTargetAtTime(0.07 * b.dust, t, 0.8);
+    g.heat.gain.setTargetAtTime(0.03 * b.heat, t, 0.8);
+  }
+
+  private playThunder() {
+    const ctx = this.getContext();
+    if (!ctx || this.muted) return;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer(ctx);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(380, ctx.currentTime + 0.35);
+    lp.frequency.exponentialRampToValueAtTime(70, ctx.currentTime + 2.6);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, ctx.currentTime);
+    g.gain.linearRampToValueAtTime(0.32, ctx.currentTime + 0.5); // the sound arrives after the light
+    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 2.8);
+    src.connect(lp);
+    lp.connect(g);
+    g.connect(this.master!);
+    src.start(ctx.currentTime + 0.35, Math.random() * 0.5);
+    src.stop(ctx.currentTime + 3);
+  }
+
   public stopAmbience() {
     if (!this.ambience) return;
     this.ambience = false;
@@ -415,6 +484,7 @@ class SoundService {
     this.cricketGain?.disconnect();
     this.musicGain?.disconnect();
     this.bedGain = this.cricketGain = this.musicGain = null;
+    this.weatherGains = null;
   }
 
   /** Stops everything and releases the audio context (unmount). */

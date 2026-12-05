@@ -34,6 +34,8 @@ const RAF_CAP = Number(opt('raf-cap', 0)); // ms between animation frames; see t
 const INTERIOR_TIERS = String(opt('interior-tiers', 'saver,low,medium,high')).split(','); // High is 40 s per frame in software GL
 const ABLATE_VIEW = String(opt('ablate-view', 'overview'));
 const THROTTLE = Number(opt('throttle', 4));
+const WEATHER = opt('weather', null); // a weather id (monsoon, dust, ...): set before measuring (v6.1 10); the baseline checkout has no such command, so omit it there
+const NIGHT = opt('night', false) === true; // render the 21:30 sky
 const port = Number(process.env.PERF_PORT ?? 4183);
 const base = `http://127.0.0.1:${port}`;
 const date = '2026-12-03';
@@ -309,6 +311,8 @@ async function main() {
       await hook(page, "m.setQuality('low')");
       await cdp.send('Emulation.setCPUThrottlingRate', { rate: THROTTLE });
       await setupBusy(page);
+      if (WEATHER && WEATHER !== true) await hook(page, `(m.command({ type: 'set_weather', weather: { kind: 'fixed', id: '${WEATHER}', rampSec: 1 } }), m.fastForward(200))`);
+      if (NIGHT) await hook(page, 'm.setNightPreview(true)');
       const seen = await hook(page, '({ guests: m.debug.snapshot.guests.length, lane: m.debug.snapshot.lane.length, chars: m.stats().characters })');
       console.log('  busy', JSON.stringify(seen));
       if (ABLATE) {

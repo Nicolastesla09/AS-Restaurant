@@ -49,7 +49,9 @@ import { createPicker, type Picker } from './pick.ts';
 import { createCollider, createFollowRig, zonePose, type Collider, type FollowRig, type ZoneName } from './followCam.ts';
 import { createShopFx, hitTest, type HotspotId, type ShopFx } from './shopFx.ts';
 import { createVisualRng } from './visualRng.ts';
-import { skyTintFor } from './weatherLook.ts';
+import { createRain, type RainFx } from './weather/rain.ts';
+import { flashEnvelope, FLASH_COLOR, newLightning, stepLightning, type LightningState } from './weather/lightning.ts';
+import { weatherLook, type FlashMode, type WeatherLook } from './weather/look.ts';
 import { addDays, createSky, goldenHourStartSec, phoenixToday, type PhoenixDate, type Sky, type SunState } from './sky.ts';
 
 export { CAMERA_PITCH_DEG, CAMERA_YAW_DEG };
@@ -117,6 +119,10 @@ export interface MiniPhoenixOptions {
   onSky?: (state: SunState, localSec: number) => void;
   /** Fired when the automatic quality measurement settles or the tier is overridden. */
   onQuality?: (settings: QualitySettings) => void;
+  /** Audio beds of the weather now (rain, wind, dust, heat; 0..1), after each change of the look. */
+  onWeatherBed?: (bed: WeatherLook['bed']) => void;
+  /** A lightning flash started: the host may play thunder (a soft cue, never at high speed). */
+  onThunder?: () => void;
   onStatus?: (status: SceneStatus) => void;
   /** Fired after camera presets, zoom buttons and gestures. */
   onCamera?: (info: { zoom: number }) => void;
@@ -171,6 +177,10 @@ export interface MiniPhoenix {
   setNameMode(mode: NameMode): void;
   /** The sim's weather as the scene should look now (v6.1 5): sky tint first; the sim snapshot is the only input. */
   setWeatherLook(w: SnapshotWeather): void;
+  /** Lightning flashes: soft, full or off (reduced motion always turns them off). */
+  setFlashMode(mode: FlashMode): void;
+  /** Renders the scene as at 21:30 without changing the game clock (v6.1 5.8). */
+  setNightPreview(on: boolean): void;
   /** Phone mode (v6 11.4): at most 6 full labels (Saver 4) and 3 bubbles (Saver 2). */
   setPhoneCaps(on: boolean): void;
   /** Progress rings over the burners (the cook role). Unit 0 or 1; an empty list removes them. */
@@ -372,14 +382,66 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     resize();
     labelSig = '';
     applyNameTags();
+    applyWeather();
     options.onQuality?.(q);
   };
   quality.onChange(applyQuality);
+  // ---- weather (v6.1 5): the sim's snapshot drives a pure look; the mesh, the sheet and the haze exist from load and are only switched
+  const veil = document.createElement('div');
+  veil.setAttribute('aria-hidden', 'true');
+  veil.style.cssText = 'position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity 600ms linear,background-color 600ms linear';
+  container.appendChild(veil);
+  let rain: RainFx | null = null;
+  let weatherSnap: SnapshotWeather | null = null;
+  let flashMode: FlashMode = 'soft';
+  let lightning: LightningState = newLightning();
+  let flashAt = -1e9;
+  let curLook: WeatherLook | null = null;
+  let nightPreview = false;
+  const applyWeather = () => {
+    if (!weatherSnap) return;
+    const look = weatherLook(weatherSnap, quality.settings, reduced, flashMode);
+    curLook = look;
+    sky?.setTint(look.sky);
+    rain?.set(look.rainCount, look.rainSlant, look.wet);
+    veil.style.backgroundColor = look.veil.color;
+    veil.style.opacity = String(look.veil.opacity);
+    noteSun();
+    hemiBase.copy(hemi.color);
+    options.onWeatherBed?.(look.bed);
+    requestRender();
+  };
+  /** Per frame: the fall and the flash. Returns true while either is drawing. */
+  const weatherFrame = (dtSec: number, nowMs: number): boolean => {
+    let moving = rain?.update(dtSec) ?? false;
+    const look = curLook;
+    if (look && look.lightning !== 'off') {
+      const r = stepLightning(lightning, nowMs, look.lightning, weatherSnap?.intensity ?? 0, Math.random());
+      lightning = r.state;
+      if (r.flash) {
+        flashAt = nowMs;
+        options.onThunder?.();
+      }
+    }
+    const env = look && look.lightning !== 'off' ? flashEnvelope(nowMs - flashAt, look.lightning) : 0;
+    if (env > 0 || flashShown) {
+      flashShown = env > 0;
+      flashEl.style.opacity = String(env);
+      moving = true;
+    }
+    return moving;
+  };
+  const flashEl = document.createElement('div');
+  flashEl.setAttribute('aria-hidden', 'true');
+  flashEl.style.cssText = `position:absolute;inset:0;pointer-events:none;opacity:0;background:${FLASH_COLOR};`;
+  container.appendChild(flashEl);
+  let flashShown = false;
   quality.onChange((q) => {
     if (!quality.forced) saveAutoTier(q.tier, storage);
   });
   const onReducedChange = () => {
     reduced = reducedQuery?.matches ?? false;
+    applyWeather();
     actors?.setReduced(reduced);
     fx?.setReduced(reduced);
     applyPost();
@@ -641,7 +703,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       const moved = actors.update(dt, now) || (closing?.active ?? false);
       if (profile.on) t = lap('actors', t);
       const pxPerMetre = renderer.domElement.height / Math.max(0.001, rig.camera.top - rig.camera.bottom);
-      const fxMoved = fx?.update(Math.min(dt, 100) / 1000, pxPerMetre) ?? false;
+      const fxMoved = (fx?.update(Math.min(dt, 100) / 1000, pxPerMetre) ?? false) || weatherFrame(Math.min(dt, 100) / 1000, now);
       if (profile.on) t = lap('fx', t);
       const drawing = moved || fxMoved || eased || moving || needsDraw;
       // only the interval between two frames that were both drawn says how fast this device renders (idle frames are cheap)
@@ -801,6 +863,11 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     actors = a;
     const vrng = createVisualRng((spec.seed ?? DEFAULT_SEED) ^ 0x51ab);
     fx = createShopFx(scene3d, scene, vrng.fork('fx'), reduced);
+    if (!rain) {
+      rain = createRain();
+      scene.add(rain.object);
+      applyWeather();
+    }
     feedback = createFeedbackLayer({
       container,
       anchorOf: (id) => actors?.headOf(id) ?? null,
@@ -1169,12 +1236,21 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       requestRender();
     },
     setWeatherLook(w) {
-      const key = `${w.id}|${w.from}|${Math.round(w.t * 20)}|${Math.round(w.intensity * 20)}`;
+      const key = `${w.id}|${w.from}|${Math.round(w.t * 20)}|${Math.round(w.intensity * 20)}|${Math.round(w.wetness * 20)}`;
       if (key === weatherKey) return;
       weatherKey = key;
-      sky?.setTint(skyTintFor(w));
-      noteSun();
-      hemiBase.copy(hemi.color);
+      weatherSnap = w;
+      applyWeather();
+    },
+    setFlashMode(mode) {
+      flashMode = mode;
+      applyWeather();
+    },
+    setNightPreview(on) {
+      if (on === nightPreview) return;
+      nightPreview = on;
+      skyOverride = on ? 21.5 * 3600 : null;
+      updateSky(true);
       requestRender();
     },
     setNameMode(mode) {
@@ -1342,6 +1418,9 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       detachControls?.();
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointerup', onPointerUp);
+      rain?.dispose();
+      veil.remove();
+      flashEl.remove();
       loaded?.dispose();
       sun.shadow.map?.dispose();
       renderer.dispose();

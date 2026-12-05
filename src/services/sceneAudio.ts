@@ -29,7 +29,7 @@ export function cueFor(e: SimEvent): Cue | null {
 }
 
 /** Minimum real milliseconds between two plays of the same cue. */
-export const CUE_GAP_MS: Record<Cue, number> = { sizzle: 900, lidClink: 300, phinDrip: 1500, bell: 600, carEngine: 2500, carDoor: 1200, ding: 500, chime: 200 };
+export const CUE_GAP_MS: Record<Cue, number> = { sizzle: 900, lidClink: 300, phinDrip: 1500, bell: 600, carEngine: 2500, carDoor: 1200, ding: 500, chime: 200, thunder: 4000 };
 /** Above this game speed the scene is a fast-forward and event sounds would become a buzz, so they are skipped. */
 export const MAX_CUE_SPEED = 60;
 

@@ -419,6 +419,10 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff,
           if (lines.length > 0) pushLog(...lines);
           if (effects.length > 0) applyEffects(effects);
         },
+        onWeatherBed: (bed) => soundService.setWeatherBed(bed),
+        onThunder: () => {
+          if (prefsRef.current.soundOn && !soundService.isMuted() && cueGate.current.allow('thunder', performance.now(), speedByKind.current[sessionRef.current])) soundService.play('thunder');
+        },
         onClosingPhase: (phase, info) => closingPhaseRef.current(phase, info),
         onBubble: (b, kind) => {
           if (kind !== sessionRef.current || b.kind === 'couple') return; // a couple line is logged once, with its reply, from the event
@@ -538,6 +542,13 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff,
     weatherSent.current = key;
     h.command(cmd);
   }, [ready, session, prefs.weatherMode, prefs.weatherPick, prefs.weatherSeason, liveWeather]);
+  const [nightPreview, setNightPreview] = useState(false);
+  useEffect(() => {
+    if (ready) handleRef.current?.setNightPreview(nightPreview);
+  }, [ready, nightPreview]);
+  useEffect(() => {
+    if (ready) handleRef.current?.setFlashMode(reducedMotion ? 'off' : prefs.flashes);
+  }, [ready, reducedMotion, prefs.flashes]);
   const snapWeather = snapshot?.weather ?? null;
   useEffect(() => {
     if (ready && snapWeather) handleRef.current?.setWeatherLook(snapWeather);
@@ -1325,6 +1336,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff,
       unit={prefs.tempUnit}
       lang={lang}
       compact={compact}
+      night={nightPreview}
       onOpen={() => setWeatherOpen((o) => !o)}
     />
   );
@@ -1341,6 +1353,8 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff,
         reducedMotion={reducedMotion}
         onPrefs={updatePrefs}
         onRetry={() => onRefreshWeather?.()}
+        nightPreview={nightPreview}
+        onNightPreview={setNightPreview}
         onClose={() => setWeatherOpen(false)}
       />
       <SettingsPanel

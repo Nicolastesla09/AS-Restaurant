@@ -17,6 +17,8 @@ interface PanelProps {
   reducedMotion: boolean;
   onPrefs: (next: Prefs) => void;
   onRetry: () => void;
+  nightPreview: boolean;
+  onNightPreview: (on: boolean) => void;
   onClose: () => void;
 }
 
@@ -24,7 +26,7 @@ const FIELD = 'flex-1 min-h-[44px] rounded-xl border border-[#5E463E]/30 bg-whit
 const MODES: WeatherMode[] = ['live', 'clear', 'seasonal', 'pick'];
 
 /** The weather panel (v6.1 7.1): mode, the picked look or season, what today's weather changes, the next change, units, flashes and the attribution. */
-export const WeatherPanel: React.FC<PanelProps> = ({ open, lang, prefs, weather, localTime, nowSec, source, reducedMotion, onPrefs, onRetry, onClose }) => {
+export const WeatherPanel: React.FC<PanelProps> = ({ open, lang, prefs, weather, localTime, nowSec, source, reducedMotion, onPrefs, onRetry, nightPreview, onNightPreview, onClose }) => {
   const closeRef = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     if (!open) return;
@@ -133,6 +135,10 @@ export const WeatherPanel: React.FC<PanelProps> = ({ open, lang, prefs, weather,
           </select>
         </label>
         {reducedMotion && <p className="text-xs">{t.flashesForcedOff}</p>}
+        <label className="flex items-center gap-3 min-h-[44px] text-sm font-semibold">
+          <input type="checkbox" data-testid="weather-night" className="w-5 h-5" checked={nightPreview} onChange={(e) => onNightPreview(e.target.checked)} />
+          {t.preview}
+        </label>
         <p className="text-xs text-[#5E463E]">{t.attribution}</p>
       </div>
     </section>
