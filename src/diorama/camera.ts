@@ -1,5 +1,5 @@
 // Orthographic dollhouse camera (plan 2.6; spec/tasks/M1.md step 6).
-// Pitch 50 degrees, yaw 0, zoom 0.7x-2.5x, pan clamped to the scene bounds, presets framed from marker bounds.
+// Pitch 50 degrees, yaw 0, zoom 0.12x-4x, pan clamped to the scene bounds, presets framed from marker bounds.
 // No scene coordinates live here: presets are computed from spots.json / paths.json (exported from Blender markers).
 // Three space: +Y up, north is -Z, east is +X. Screen up (v) = y*cos(pitch) + (-z)*sin(pitch), screen right (u) = x.
 import { rotationOf, toLocalDelta, type Rotation } from '../components/Simulator/phone/rotate.ts';
@@ -8,12 +8,15 @@ import type { PathData, PathsFile, SpotsFile } from './loaders.ts';
 
 export const CAMERA_PITCH_DEG = 50;
 export const CAMERA_YAW_DEG = 0;
-export const ZOOM_MIN = 0.7;
+/** v7: the player can pull back to the city view (about 330 m of Downtown tall); the pan limits follow the city's extent. */
+export const ZOOM_MIN = 0.12;
 /** Zoom is relative to the whole-lot ("wide") framing; the default framing sits at about 2x so people read on a phone. */
 export const ZOOM_MAX = 4;
 export const CAMERA_DISTANCE = 400;
 /** Scripted shots (the closing beat) may go closer than the player can: half of the view height in metres is what they ask for. */
 export const SCRIPTED_ZOOM_MAX = 16;
+/** Scripted shots may also go much wider than the player can (the v7 city view shows about 600 m of Downtown). */
+export const SCRIPTED_ZOOM_MIN = 0.06;
 
 export type PresetName = 'center' | 'kitchen' | 'lane' | 'wide';
 
@@ -239,7 +242,7 @@ export function createCameraRig(spots: SpotsFile, paths: PathsFile, sceneBounds:
   // `t` starts at -holdMs: the camera stays where it is while t < 0, then eases
   let ease: { from: { zoom: number; x: number; z: number }; to: { zoom: number; x: number; z: number }; t: number; dur: number } | null = null;
   let glide: { x: number; z: number; zoom: number; rate: number } | null = null;
-  const scriptedZoom = (halfHeightM: number) => Math.min(SCRIPTED_ZOOM_MAX, Math.max(ZOOM_MIN, baseHalfH / Math.max(0.5, halfHeightM)));
+  const scriptedZoom = (halfHeightM: number) => Math.min(SCRIPTED_ZOOM_MAX, Math.max(SCRIPTED_ZOOM_MIN, baseHalfH / Math.max(0.5, halfHeightM)));
   const cancelEase = () => {
     ease = null;
     glide = null;

@@ -167,6 +167,32 @@
    },
    "drinkChanceScale": 1.1,
    "restockEvery": 0
+  },
+  "snow": {
+   "vi": "Tuyết rơi",
+   "en": "Snow",
+   "patio": "closed",
+   "defaultTempF": 30,
+   "defaultIntensity": 0.7,
+   "arrivalScale": 0.7,
+   "channelScale": {
+    "drive_thru": 1.25,
+    "walk_up": 0.6,
+    "dine_in": 0.9
+   },
+   "indoorShift": 0.45,
+   "tagScale": {
+    "soup": 1.8,
+    "hearty": 1.3,
+    "iced": 0.3,
+    "juice": 0.5,
+    "beer": 0.7
+   },
+   "weightBy": {
+    "hot_drink": 1.6
+   },
+   "drinkChanceScale": 1.2,
+   "restockEvery": 0
   }
  },
  "live": {

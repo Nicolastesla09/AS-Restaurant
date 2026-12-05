@@ -12,13 +12,13 @@ const EXISTING_ARCHETYPES = [
   'Vietnamese Expat',
 ];
 
-test('scene.config.json has the placeholder values from M0', () => {
+test('scene.config.json has the corner picked by tools/osm/pick_corner.mjs (v7: the shop inside Downtown Phoenix)', () => {
   assert.deepEqual(sceneConfig, {
-    lat: 33.4484,
-    lon: -112.074,
+    lat: 33.44823,
+    lon: -112.075098,
     radius_m: 120,
     rotation_deg: 0,
-    name: 'placeholder',
+    name: 'Downtown Phoenix corner (OpenStreetMap)',
   });
 });
 

@@ -7,7 +7,7 @@
 // perspective views (the same scene held at 30 fps costs 0.15 s a frame). Phones and the Battery saver tier therefore cap the loop
 // at 30 fps in the app itself; --raf-cap <ms> paces the page's animation frames from outside (off by default, it does not help).
 //
-//   node tools/perf/perf.mjs [--label before] [--tiers low,medium,high] [--viewports phone,desktop] [--views overview,interior,follow,downtown]
+//   node tools/perf/perf.mjs [--label before] [--tiers low,medium,high] [--viewports phone,desktop] [--views overview,interior,follow,downtown,mid]
 //        [--ms 8000] [--profile] [--out tools/perf/results] [--shots <dir>] [--reduced]
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -326,10 +326,10 @@ async function main() {
         writeFileSync(`${OUT}/${label}.json`, JSON.stringify(results, null, 1)); // kept after every cell: a long run can be cut short
       };
       for (const view of VIEWS.filter((v) => v !== 'follow')) {
-        // 'downtown': the overview with the camera on the Downtown view (the preset button where the build has it, else the same framing,
-        // so a baseline checkout without the backdrop measures the same view of empty desert)
-        await hook(page, `m.setView('${view === 'downtown' ? 'overview' : view}')`);
+        // 'downtown': the overview with the camera on the high city view (v7); 'mid': the overview at mid zoom (about 90 m half height)
+        await hook(page, `m.setView('${view === 'downtown' || view === 'mid' ? 'overview' : view}')`);
         if (view === 'downtown') await hook(page, '(m.focusDowntown ? m.focusDowntown() : m.debug.rig.cutTo(-2, -80, 45))');
+        if (view === 'mid') await hook(page, 'm.debug.rig.cutTo(-4.75, -3.28, 90)');
         // the camera move runs on game frames (software GL needs many seconds for them): measure the steady view
         if (view === 'interior') await waitFor(page, 'm.debug.views.amount >= 0.999');
         for (const tier of view === 'interior' ? TIERS.filter((t) => INTERIOR_TIERS.includes(t)) : TIERS) {
@@ -344,7 +344,7 @@ async function main() {
         }
         await hook(page, "m.setQuality('low')"); // coming back from a heavy tier takes forever in software GL
         await hook(page, "m.setView('overview')");
-        if (view === 'downtown') await hook(page, "m.setPreset('center')");
+        if (view === 'downtown' || view === 'mid') await hook(page, "m.setPreset('center')");
       }
       if (VIEWS.includes('follow')) {
         await hook(page, "m.setView('overview')");

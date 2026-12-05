@@ -33,7 +33,9 @@ test('A58: every row of the live mapping table', () => {
   assert.ok([61, 63, 80, 81].every((c) => map(c).id === 'light_rain'));
   assert.deepEqual([51, 53, 55, 56, 57].map((c) => map(c).intensity), [0.2, 0.3, 0.4, 0.3, 0.4]);
   assert.ok([51, 53, 55, 56, 57].every((c) => map(c).id === 'light_rain'));
-  for (const c of [66, 67, 71, 75, 77, 85, 86]) assert.deepEqual(map(c), { id: 'light_rain', intensity: 0.5 });
+  for (const c of [66, 67]) assert.deepEqual(map(c), { id: 'light_rain', intensity: 0.5 }, 'freezing rain stays a rain');
+  for (const c of [71, 73, 75, 77, 85, 86]) assert.equal(map(c).id, 'snow', `code ${c} is snow`);
+  assert.deepEqual([71, 73, 75, 77, 85, 86].map((c) => map(c).intensity), [0.4, 0.6, 0.9, 0.6, 0.4, 0.9]);
   assert.deepEqual(map(0, 90, 40, 20), { id: 'dust', intensity: 0.75 }, 'wind and dry air with a clear code is a haboob');
   assert.deepEqual(map(1, 90, 30, 30).id, 'dust');
   assert.deepEqual(map(2, 90, 30, 31).id, 'cloudy', 'not dry enough for dust');

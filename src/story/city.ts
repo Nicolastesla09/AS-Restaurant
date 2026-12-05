@@ -7,10 +7,8 @@ export type Lang = 'vi' | 'en';
 export interface Store {
   id: StoreKind;
   kind: StoreKind;
-  block: 'east' | 'west';
   name: Record<Lang, string>;
   blurb: Record<Lang, string>;
-  box: { x: number; z: number; w: number; d: number; h: number };
   tone: string;
   accent: string;
   glow: string;
@@ -18,7 +16,6 @@ export interface Store {
   openSec: number;
   closeSec: number;
   films?: string[];
-  patio?: { x: number; z: number; w: number; d: number };
 }
 
 export interface Flight {
@@ -37,11 +34,11 @@ export interface FlyMoment {
 }
 
 export interface Airport {
-  x0: number;
-  x1: number;
-  z0: number;
-  z1: number;
-  runwayZ: number;
+  /** Compass bearing of the airport from the shop (degrees, north 0, east 90) and its distance: drawn on the horizon in its real direction. */
+  bearingDeg: number;
+  distanceM: number;
+  /** The hand-built parts are drawn this many times their size so the airport reads from afar. */
+  scale: number;
   label: string;
   name: Record<Lang, string>;
 }
@@ -50,7 +47,6 @@ export interface City {
   airport: Airport;
   flights: Flight[];
   flyMoments: Record<'vn' | 'syd', FlyMoment>;
-  ground: { east: { x0: number; x1: number }; west: { x0: number; x1: number }; z0: number; z1: number; roadZ0: number; roadZ1: number };
   stores: Store[];
 }
 
@@ -86,26 +82,14 @@ function pair(v: unknown, path: string): Record<Lang, string> {
 }
 
 export function parseCity(raw: unknown): City {
-  const o = raw as { ground?: Record<string, Record<string, unknown>>; stores?: unknown[] };
+  const o = raw as { stores?: unknown[] };
   if (!o || typeof o !== 'object') fail('', 'an object is needed');
-  const g = (o.ground ?? {}) as Record<string, any>;
-  const ground = {
-    east: { x0: num(g.east?.x0, 'ground.east.x0'), x1: num(g.east?.x1, 'ground.east.x1') },
-    west: { x0: num(g.west?.x0, 'ground.west.x0'), x1: num(g.west?.x1, 'ground.west.x1') },
-    z0: num(g.z0, 'ground.z0'),
-    z1: num(g.z1, 'ground.z1'),
-    roadZ0: num(g.roadZ0, 'ground.roadZ0'),
-    roadZ1: num(g.roadZ1, 'ground.roadZ1'),
-  };
   if (!Array.isArray(o.stores)) fail('stores', 'a list is needed');
   const stores = o.stores.map((s, i): Store => {
     const p = `stores[${i}]`;
     const r = s as Record<string, any>;
     const kind = r.kind as StoreKind;
     if (!KINDS.includes(kind)) fail(`${p}.kind`, `"${String(r.kind)}" is not one of ${KINDS.join(', ')}`);
-    if (r.block !== 'east' && r.block !== 'west') fail(`${p}.block`, 'east or west');
-    const box = { x: num(r.box?.x, `${p}.box.x`), z: num(r.box?.z, `${p}.box.z`), w: num(r.box?.w, `${p}.box.w`), d: num(r.box?.d, `${p}.box.d`), h: num(r.box?.h, `${p}.box.h`) };
-    if (box.w <= 0 || box.d <= 0 || box.h <= 0) fail(`${p}.box`, 'sizes must be positive');
     const films = Array.isArray(r.films) ? r.films.map((f: unknown, k: number) => str(f, `${p}.films[${k}]`)) : undefined;
     if (films?.some((f) => FORBIDDEN.test(f))) fail(`${p}.films`, 'a real title or brand is not allowed');
     const openSec = clock(r.open, `${p}.open`);
@@ -114,23 +98,20 @@ export function parseCity(raw: unknown): City {
     return {
       id: kind,
       kind,
-      block: r.block,
       name: pair(r.name, `${p}.name`),
       blurb: pair(r.blurb, `${p}.blurb`),
-      box,
       tone: str(r.tone, `${p}.tone`),
       accent: str(r.accent, `${p}.accent`),
       glow: str(r.glow, `${p}.glow`),
       openSec,
       closeSec,
       films,
-      patio: r.patio ? { x: num(r.patio.x, `${p}.patio.x`), z: num(r.patio.z, `${p}.patio.z`), w: num(r.patio.w, `${p}.patio.w`), d: num(r.patio.d, `${p}.patio.d`) } : undefined,
     };
   });
   if (new Set(stores.map((s) => s.id)).size !== stores.length) fail('stores', 'duplicate store');
   for (const k of KINDS) if (!stores.some((s) => s.id === k)) fail('stores', `${k} is missing`);
   const a = (o as { airport?: Record<string, any> }).airport ?? {};
-  const airport: Airport = { x0: num(a.x0, 'airport.x0'), x1: num(a.x1, 'airport.x1'), z0: num(a.z0, 'airport.z0'), z1: num(a.z1, 'airport.z1'), runwayZ: num(a.runwayZ, 'airport.runwayZ'), label: str(a.label, 'airport.label'), name: pair(a.name, 'airport.name') };
+  const airport: Airport = { bearingDeg: num(a.bearingDeg, 'airport.bearingDeg'), distanceM: num(a.distanceM, 'airport.distanceM'), scale: num(a.scale, 'airport.scale'), label: str(a.label, 'airport.label'), name: pair(a.name, 'airport.name') };
   const rawFlights = (o as { flights?: unknown[] }).flights;
   if (!Array.isArray(rawFlights) || rawFlights.length === 0) fail('flights', 'a list is needed');
   const flights = rawFlights.map((f, i): Flight => {
@@ -142,7 +123,7 @@ export function parseCity(raw: unknown): City {
   for (let i = 1; i < flights.length; i++) if (flights[i].depSec <= flights[i - 1].depSec) fail(`flights[${i}].time`, 'flights must be in time order');
   const fm = (o as { flyMoments?: Record<string, any> }).flyMoments ?? {};
   const moment = (k: 'vn' | 'syd'): FlyMoment => ({ button: pair(fm[k]?.button, `flyMoments.${k}.button`), card: pair(fm[k]?.card, `flyMoments.${k}.card`), log: pair(fm[k]?.log, `flyMoments.${k}.log`) });
-  return { ground, stores, airport, flights, flyMoments: { vn: moment('vn'), syd: moment('syd') } };
+  return { stores, airport, flights, flyMoments: { vn: moment('vn'), syd: moment('syd') } };
 }
 
 export const city: City = parseCity(cityJson);
@@ -172,9 +153,9 @@ export const CITY_WALKERS: Record<'saver' | 'low' | 'medium' | 'high', number> =
  * Where a walker heads, by weight (v6.1 8.5): open stores only; rain and dust send people to the cinema and the pub (indoors),
  * heat to the cinema, a cool evening to the pub. Returns the store ids with weights that sum to 1 (empty when all are closed).
  */
-export function walkerWeights(localSec: number, weather: 'clear' | 'hot' | 'cloudy' | 'light_rain' | 'monsoon' | 'dust' | 'cool', c: City = city): { id: StoreKind; weight: number }[] {
+export function walkerWeights(localSec: number, weather: 'clear' | 'hot' | 'cloudy' | 'light_rain' | 'monsoon' | 'dust' | 'cool' | 'snow', c: City = city): { id: StoreKind; weight: number }[] {
   const base: Record<StoreKind, number> = { jewelry: 1, phones: 2, cinema: 2, pub: 1.5 };
-  const wet = weather === 'light_rain' || weather === 'monsoon' || weather === 'dust';
+  const wet = weather === 'light_rain' || weather === 'monsoon' || weather === 'dust' || weather === 'snow';
   const k: Record<StoreKind, number> = {
     jewelry: wet ? 0.5 : 1,
     phones: wet ? 0.8 : 1,
@@ -198,7 +179,7 @@ export interface DepartureRow {
 }
 
 /** Delay in minutes the weather adds to departures: a ground stop in a storm or dust, a short one in rain (v6.1 9.3). */
-export function weatherDelayMin(weather: 'clear' | 'hot' | 'cloudy' | 'light_rain' | 'monsoon' | 'dust' | 'cool'): number {
+export function weatherDelayMin(weather: 'clear' | 'hot' | 'cloudy' | 'light_rain' | 'monsoon' | 'dust' | 'cool' | 'snow'): number {
   return weather === 'monsoon' || weather === 'dust' ? 45 : 0;
 }
 

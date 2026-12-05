@@ -67,3 +67,17 @@ test('lightning policy: no more than one flash per 4 s, envelopes stay under the
   for (let ms = 0; ms < 60_000; ms += 100) assert.equal((off = stepLightning(off, ms, 'off', 1, 0)).flash, false);
   assert.equal(stepLightning(newLightning(), 0, 'soft', 0, 0).flash, false);
 });
+
+test('snow: flakes follow the tier cap, reduced motion keeps the cover but no flakes, Saver has none, cover ramps with intensity', () => {
+  const flakes = (['saver', 'low', 'medium', 'high'] as const).map((t) => weatherLook(w('snow', 1), QUALITY[t], false, 'soft').snowCount);
+  assert.equal(flakes[0], 0);
+  assert.ok(flakes[1] > 0 && flakes[1] < flakes[2] && flakes[2] < flakes[3]);
+  assert.ok(flakes[3] <= QUALITY.high.rainDrops, 'one tier-capped mesh');
+  const still = weatherLook(w('snow', 1), QUALITY.high, true, 'soft');
+  assert.equal(still.snowCount, 0);
+  assert.equal(still.snowCover, 1);
+  assert.ok(still.sky, 'the sky takes the cool tint');
+  assert.ok(weatherLook(w('snow', 0.4), QUALITY.high, false, 'soft').snowCover < weatherLook(w('snow', 1), QUALITY.high, false, 'soft').snowCover);
+  for (const id of WEATHER_IDS) if (id !== 'snow') assert.equal(weatherLook(w(id, 1), QUALITY.high, false, 'soft').snowCover, 0, `${id} has no cover`);
+  assert.equal(weatherLook(w('snow', 1), QUALITY.high, false, 'soft').lightning, 'off');
+});

@@ -29,3 +29,12 @@ test('no Apple or iPhone in the content, the city code, the store cards or the m
   }
   assert.deepEqual(bad, []);
 });
+
+test('the real-name labels (places in osm_city.json) hold no brand, shop or business name', async () => {
+  const doc = JSON.parse(readFileSync('public/models/osm_city.json', 'utf8')) as { places?: Array<{ n: string }> };
+  // @ts-expect-error plain ESM script without type declarations
+  const { BRAND_NAME } = await import('../../tools/osm/place_names.mjs');
+  const names = (doc.places ?? []).map((p) => p.n);
+  assert.ok(names.length > 0);
+  assert.deepEqual(names.filter((n) => BRAND_NAME.test(n) || BRAND.test(n)), []);
+});

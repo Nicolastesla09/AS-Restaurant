@@ -3,9 +3,9 @@
 import type { Rng } from './rng.ts';
 import type { Channel } from './types.ts';
 
-export type WeatherId = 'clear' | 'hot' | 'cloudy' | 'light_rain' | 'monsoon' | 'dust' | 'cool';
+export type WeatherId = 'clear' | 'hot' | 'cloudy' | 'light_rain' | 'monsoon' | 'dust' | 'cool' | 'snow';
 export type SeasonId = 'summer_monsoon' | 'summer_dry' | 'winter' | 'spring';
-export const WEATHER_IDS: readonly WeatherId[] = ['clear', 'hot', 'cloudy', 'light_rain', 'monsoon', 'dust', 'cool'];
+export const WEATHER_IDS: readonly WeatherId[] = ['clear', 'hot', 'cloudy', 'light_rain', 'monsoon', 'dust', 'cool', 'snow'];
 export const SEASON_IDS: readonly SeasonId[] = ['summer_monsoon', 'summer_dry', 'winter', 'spring'];
 export const MENU_TAGS = ['iced', 'juice', 'hot_drink', 'soup', 'beer', 'hearty', 'light'] as const;
 export type MenuTag = (typeof MENU_TAGS)[number];
@@ -222,7 +222,8 @@ export function fromObservation(obs: Pick<WeatherObservation, 'code' | 'tempF' |
   if (code === 51) return out('light_rain', 0.2);
   if (code === 53 || code === 56) return out('light_rain', 0.3);
   if (code === 55 || code === 57) return out('light_rain', 0.4);
-  if (code === 66 || code === 67 || (code >= 71 && code <= 77) || code === 85 || code === 86) return out('light_rain', 0.5);
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return out('snow', code === 75 || code === 86 ? 0.9 : code === 73 || code === 77 ? 0.6 : 0.4);
+  if (code === 66 || code === 67) return out('light_rain', 0.5);
   if (code < 51 && windMph >= cfg.dustWindMph && humidity <= cfg.dustHumidityPct) return out('dust', clamp((windMph - 25) / 20, 0.3, 1));
   if (code === 45 || code === 48) return out('cloudy', 0.8);
   if (code <= 3 && tempF >= (prev === 'hot' ? cfg.hotOffF : cfg.hotF)) return out('hot', clamp((tempF - 95) / 20, 0.3, 1));

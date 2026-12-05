@@ -12,6 +12,7 @@ export const SKY_TINT: Record<WeatherId, SkyTint | null> = {
   monsoon: { color: '#4A4F66', amount: 0.75, sun: 0.35 },
   dust: { color: '#C99A5B', amount: 0.7, sun: 0.6 },
   cool: { color: '#BFD3E6', amount: 0.3, sun: 0.85 },
+  snow: { color: '#D6E2F0', amount: 0.55, sun: 0.7 },
 };
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;

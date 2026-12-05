@@ -61,6 +61,8 @@ export interface LoadOptions {
   signal?: AbortSignal;
   files?: readonly string[];
   required?: RequiredNames;
+  /** Nodes whose name matches are removed before the static meshes are merged (v7: the hand-built silhouettes and ridge the real city replaces). */
+  omit?: RegExp;
 }
 
 /** Checks that paths.json and spots.json agree with the required names. Returns problems (empty when fine). */
@@ -144,6 +146,16 @@ export async function loadScene(opts: LoadOptions = {}): Promise<LoadedScene> {
       const err = new MarkerError(dataProblems);
       console.error(err.message);
       throw err;
+    }
+    if (opts.omit) {
+      const drop: Object3D[] = [];
+      root.traverse((o) => {
+        if (opts.omit!.test(o.name) && (o as Mesh).isMesh) drop.push(o);
+      });
+      for (const o of drop) {
+        o.removeFromParent();
+        (o as Mesh).geometry.dispose();
+      }
     }
     toonify(root, factory);
     for (const h of markers.helpers) h.visible = false;
