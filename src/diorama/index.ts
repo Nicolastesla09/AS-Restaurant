@@ -50,6 +50,8 @@ import { createCollider, createFollowRig, zonePose, type Collider, type FollowRi
 import { createShopFx, hitTest, type HotspotId, type ShopFx } from './shopFx.ts';
 import { createVisualRng } from './visualRng.ts';
 import { createRain, type RainFx } from './weather/rain.ts';
+import { createCity, type CityFx } from './city/build.ts';
+import { city as cityData, type StoreKind } from '../story/city.ts';
 import { flashEnvelope, FLASH_COLOR, newLightning, stepLightning, type LightningState } from './weather/lightning.ts';
 import { weatherLook, type FlashMode, type WeatherLook } from './weather/look.ts';
 import { addDays, createSky, goldenHourStartSec, phoenixToday, type PhoenixDate, type Sky, type SunState } from './sky.ts';
@@ -181,6 +183,8 @@ export interface MiniPhoenix {
   setFlashMode(mode: FlashMode): void;
   /** Renders the scene as at 21:30 without changing the game clock (v6.1 5.8). */
   setNightPreview(on: boolean): void;
+  /** Moves the camera to a store of the east or west block (v6.1 8), or to the east block when none is named. */
+  focusCity(id?: StoreKind): void;
   /** Phone mode (v6 11.4): at most 6 full labels (Saver 4) and 3 bubbles (Saver 2). */
   setPhoneCaps(on: boolean): void;
   /** Progress rings over the burners (the cook role). Unit 0 or 1; an empty list removes them. */
@@ -382,6 +386,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     resize();
     labelSig = '';
     applyNameTags();
+    cityFx?.setVisible(q.cityDetail);
     applyWeather();
     options.onQuality?.(q);
   };
@@ -392,6 +397,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
   veil.style.cssText = 'position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity 600ms linear,background-color 600ms linear';
   container.appendChild(veil);
   let rain: RainFx | null = null;
+  let cityFx: CityFx | null = null;
   let weatherSnap: SnapshotWeather | null = null;
   let flashMode: FlashMode = 'soft';
   let lightning: LightningState = newLightning();
@@ -414,6 +420,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
   /** Per frame: the fall and the flash. Returns true while either is drawing. */
   const weatherFrame = (dtSec: number, nowMs: number): boolean => {
     let moving = rain?.update(dtSec) ?? false;
+    if (cityFx && quality.settings.cityDetail && cityFx.update(nowMs, !reduced && nightAmount > 0.3)) moving = true;
     const look = curLook;
     if (look && look.lightning !== 'off') {
       const r = stepLightning(lightning, nowMs, look.lightning, weatherSnap?.intensity ?? 0, Math.random());
@@ -517,6 +524,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     if (!force && Math.abs(sec - lastSkySec) < 20) return;
     lastSkySec = sec;
     const state = sky.setLocalSec(sec);
+    cityFx?.setLights(sec, nightAmount);
     noteSun();
     hemiBase.copy(hemi.color);
     if ((views?.amount ?? 0) > 0) hemi.color.lerp(WARM, 0.3 * (views?.amount ?? 0));
@@ -1052,6 +1060,12 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       }
       loaded = scene3d;
       scene.add(scene3d.root);
+      cityFx = createCity(scene3d.factory.gradientMap, cityData, document.documentElement.lang === 'en' ? 'en' : 'vi');
+      cityFx.setVisible(quality.settings.cityDetail);
+      scene.add(cityFx.object);
+      const ce = cityFx.extent();
+      scene3d.bounds.expandByPoint(new Vector3(ce.minX, 0, ce.minZ));
+      scene3d.bounds.expandByPoint(new Vector3(ce.maxX, 0, ce.maxZ));
       const b = scene3d.bounds;
       rig = createCameraRig(scene3d.spots, scene3d.paths, { minX: b.min.x, maxX: b.max.x, minZ: b.min.z, maxZ: b.max.z }, () => {
         options.onCamera?.({ zoom: rig?.zoom ?? 1 });
@@ -1246,6 +1260,12 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       flashMode = mode;
       applyWeather();
     },
+    focusCity(id) {
+      if (!rig || !cityFx) return;
+      const p = cityFx.shotOf(id ?? 'cinema');
+      rig.focusOn(p.x, p.z + 4, 1.3);
+      requestRender();
+    },
     setNightPreview(on) {
       if (on === nightPreview) return;
       nightPreview = on;
@@ -1418,6 +1438,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       detachControls?.();
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointerup', onPointerUp);
+      cityFx?.dispose();
       rain?.dispose();
       veil.remove();
       flashEl.remove();

@@ -1,0 +1,61 @@
+{
+ "version": 1,
+ "note": "The city around the corner (v6.1 8): fictional, original places. Boxes are in world metres (x east, z south); Main Street runs along z 31 to 49 and the sidewalk in front of the stores is z 27 to 31. No real brand names, no logos; the phone store is generic.",
+ "ground": { "east": { "x0": 64, "x1": 130 }, "west": { "x0": -130, "x1": -68 }, "z0": 0, "z1": 52, "roadZ0": 31, "roadZ1": 49 },
+ "stores": [
+  {
+   "id": "jewelry",
+   "kind": "jewelry",
+   "block": "east",
+   "name": { "vi": "Tiệm Vàng Ánh Dương", "en": "Sunbeam Jewelers" },
+   "blurb": { "vi": "Nhẫn, dây chuyền và đồng hồ nhỏ trong tủ kính; chiếc nhẫn nào cũng lấp lánh dưới đèn.", "en": "Rings, chains and small watches in glass cases, every one sparkling under the lights." },
+   "box": { "x": 68, "z": 17, "w": 14, "d": 9, "h": 4 },
+   "tone": "#D9B48A",
+   "accent": "#8E6B2E",
+   "glow": "#FFE3A0",
+   "open": "10:00",
+   "close": "19:00"
+  },
+  {
+   "id": "phones",
+   "kind": "phones",
+   "block": "east",
+   "name": { "vi": "Hộp Sáng", "en": "Bright Box" },
+   "blurb": { "vi": "Cửa hàng điện thoại và phụ kiện: bàn trưng bày trắng, màn hình nhỏ, ốp lưng đủ màu.", "en": "A phone and accessories shop: white display tables, small screens and cases in every colour." },
+   "box": { "x": 84, "z": 17, "w": 14, "d": 9, "h": 4.4 },
+   "tone": "#E6E2DA",
+   "accent": "#3F7FBF",
+   "glow": "#BFE3FF",
+   "open": "10:00",
+   "close": "21:00"
+  },
+  {
+   "id": "cinema",
+   "kind": "cinema",
+   "block": "east",
+   "name": { "vi": "Rạp Sao Đêm", "en": "Night Star Cinema" },
+   "blurb": { "vi": "Bảng đèn trước rạp chiếu những phim chưa từng có: Chuyến Tàu Cuối Sa Mạc, Mèo Và Mặt Trăng, Hai Mùa Mưa.", "en": "The marquee shows films that never existed: The Last Desert Train, The Cat and the Moon, Two Rainy Seasons." },
+   "box": { "x": 100, "z": 14, "w": 22, "d": 12, "h": 7 },
+   "tone": "#B8596B",
+   "accent": "#2B2440",
+   "glow": "#FFD27A",
+   "open": "11:00",
+   "close": "24:00",
+   "films": ["Chuyến Tàu Cuối Sa Mạc", "Mèo Và Mặt Trăng", "Hai Mùa Mưa"]
+  },
+  {
+   "id": "pub",
+   "kind": "pub",
+   "block": "west",
+   "name": { "vi": "Quán Cổng Gió", "en": "Windgate Pub" },
+   "blurb": { "vi": "Quán nhậu có hiên ngoài trời: bia tươi, đồ nhắm và ghế gỗ dưới dây đèn. Mưa thì khách vào trong.", "en": "A pub with an open patio: draft beer, bar snacks and wooden chairs under string lights. In the rain the guests move inside." },
+   "box": { "x": -100, "z": 15, "w": 24, "d": 9, "h": 4.2 },
+   "tone": "#7C5A3E",
+   "accent": "#2F5D46",
+   "glow": "#FFC46B",
+   "open": "15:00",
+   "close": "26:00",
+   "patio": { "x": -100, "z": 24, "w": 24, "d": 6 }
+  }
+ ]
+}

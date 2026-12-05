@@ -44,28 +44,30 @@ export interface QualitySettings {
   weatherFx: 'min' | 'low' | 'full';
   /** Rain streaks at a full storm (0 = none). */
   rainDrops: number;
+  /** The east and west blocks (v6.1 8): drawn on Medium and High only. */
+  cityDetail: boolean;
 }
 
 export const QUALITY: Record<QualityTier, QualitySettings> = {
   saver: {
     tier: 'saver', maxPixelRatio: 1, hiDpiScale: 0.75, post: false, ao: 'off', bloomAtNight: false, tiltShift: false, aa: 'none',
     shadowMapSize: 1024, shadows: 'static', shadowEveryMs: 0, fpsCap: 30,
-    maxGuests: 8, maxCars: 4, ambientCars: 0, maxPassers: 0, maxLabels: 4, labelDots: false, weatherFx: 'min', rainDrops: 0
+    maxGuests: 8, maxCars: 4, ambientCars: 0, maxPassers: 0, maxLabels: 4, labelDots: false, weatherFx: 'min', rainDrops: 0, cityDetail: false
   },
   low: {
     tier: 'low', maxPixelRatio: 1, hiDpiScale: 1, post: false, ao: 'off', bloomAtNight: false, tiltShift: false, aa: 'none',
     shadowMapSize: 1024, shadows: 'dynamic', shadowEveryMs: 60, fpsCap: 0,
-    maxGuests: 15, maxCars: 8, ambientCars: 2, maxPassers: 2, maxLabels: 8, labelDots: true, weatherFx: 'low', rainDrops: 500
+    maxGuests: 15, maxCars: 8, ambientCars: 2, maxPassers: 2, maxLabels: 8, labelDots: true, weatherFx: 'low', rainDrops: 500, cityDetail: false
   },
   medium: {
     tier: 'medium', maxPixelRatio: 1.5, hiDpiScale: 1, post: true, ao: 'low', bloomAtNight: true, tiltShift: false, aa: 'fxaa',
     shadowMapSize: 2048, shadows: 'dynamic', shadowEveryMs: 30, fpsCap: 0,
-    maxGuests: 25, maxCars: 12, ambientCars: 4, maxPassers: 4, maxLabels: 12, labelDots: true, weatherFx: 'full', rainDrops: 1000
+    maxGuests: 25, maxCars: 12, ambientCars: 4, maxPassers: 4, maxLabels: 12, labelDots: true, weatherFx: 'full', rainDrops: 1000, cityDetail: true
   },
   high: {
     tier: 'high', maxPixelRatio: 2, hiDpiScale: 1, post: true, ao: 'medium', bloomAtNight: true, tiltShift: true, aa: 'smaa',
     shadowMapSize: 2048, shadows: 'dynamic', shadowEveryMs: 30, fpsCap: 0,
-    maxGuests: 30, maxCars: 12, ambientCars: 8, maxPassers: 6, maxLabels: 16, labelDots: true, weatherFx: 'full', rainDrops: 1800
+    maxGuests: 30, maxCars: 12, ambientCars: 8, maxPassers: 6, maxLabels: 16, labelDots: true, weatherFx: 'full', rainDrops: 1800, cityDetail: true
   },
 };
 

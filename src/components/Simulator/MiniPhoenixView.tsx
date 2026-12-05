@@ -34,6 +34,7 @@ import { CAMERA_ORDER, type CameraButtonKey } from './Hud/cameraKeys.ts';
 import { ClockBar } from './Hud/ClockBar.tsx';
 import { WeatherChip } from './Hud/WeatherChip.tsx';
 import { WeatherPanel } from './Hud/WeatherPanel.tsx';
+import { StorePanel } from './Hud/StorePanel.tsx';
 import { liveKey, observationFrom, LIVE_REFRESH_MS } from './Hud/weatherModel.ts';
 import { weatherContent } from '../../content/index.ts';
 import type { WeatherState } from '../../types/index.ts';
@@ -103,6 +104,12 @@ function dateFromQuery(query: string): PhoenixDate | undefined {
 /** The HUD takes a new snapshot at most this often (4 a second). */
 const HUD_SNAPSHOT_MS = 250;
 
+/** Seconds of the day from the snapshot's "HH:MM" (noon when there is none yet). */
+const clockSec = (t: string | undefined): number => {
+  const m = /^(\d{1,2}):(\d{2})/.exec(t ?? '');
+  return m ? Number(m[1]) * 3600 + Number(m[2]) * 60 : 12 * 3600;
+};
+
 /** React host for src/diorama plus the HUD: story buttons, camera buttons, status and the aria-live activity log. */
 interface MiniPhoenixViewProps {
   /** Read-only hand-off of a rehearsal's dish counts to the Prep Advisor. */
@@ -125,6 +132,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff,
   const [phoneMenuOpen, setPhoneMenuOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [weatherOpen, setWeatherOpen] = useState(false);
+  const [streetOpen, setStreetOpen] = useState(false);
   const [placesFor_, setPlacesFor] = useState<string | null>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [inside, setInside] = useState(false);
@@ -811,6 +819,12 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff,
       toggleInterior();
       return;
     }
+    if (key === 'city') {
+      setStreetOpen(true);
+      h.focusCity();
+      announce(key);
+      return;
+    }
     if (key === 'menu') {
       setMenuOpen(true);
       announce(key);
@@ -1342,6 +1356,14 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff,
   );
   const settingsRegion = (
     <>
+      <StorePanel
+        open={streetOpen}
+        lang={lang}
+        localSec={clockSec(snapshot?.localTime)}
+        rainy={snapshot ? !snapshot.weather.patioOpen : false}
+        onShow={(id) => handleRef.current?.focusCity(id)}
+        onClose={() => setStreetOpen(false)}
+      />
       <WeatherPanel
         open={weatherOpen}
         lang={lang}
@@ -1377,7 +1399,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff,
   const journalPanel = <JournalPanel open={journalOpen} entries={journalEntries} persisted={story.journal.persisted} lang={lang} t={t} onClose={() => setJournalOpen(false)} />;
 
   const rehearsalSheetOpen = unlocked && (rehearsalOpen || report !== null);
-  const panelSheetOpen = weatherOpen || settingsOpen || creditsOpen || menuOpen || journalOpen;
+  const panelSheetOpen = streetOpen || weatherOpen || settingsOpen || creditsOpen || menuOpen || journalOpen;
 
   return (
     <section
