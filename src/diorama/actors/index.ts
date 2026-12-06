@@ -14,6 +14,8 @@ import { createVisualRng, type VisualRng } from '../visualRng.ts';
 import { createArcPath, DEFAULT_CAR, joinPoints, laneTargets, stepCar, subPath, type ArcPath, type CarKin, type LaneCar, type P3 } from './arcPath.ts';
 import { ACTOR_SCALE, loadCharacterKit, type CharacterKit, type CharacterLod } from './character.ts';
 import { createNav, createStraightNav, type Nav } from './crowd.ts';
+import { createFreeRoutes, loadWalkData, type FreeRoutes } from './freeNav.ts';
+import { stepToward, SNAP_M, type Pt } from '../freeWalk.ts';
 import { buildWaypointGraph, createWaypointNav } from './waypoints.ts';
 import type { CharacterLook } from './palette.ts';
 import { counterQueuePlacement, guestClip, guestFace, guestTarget, indexSnapshot, seatedPlacement, spotPlacement, staffPlacement, type GuestMode, type Placement } from './slots.ts';
@@ -102,6 +104,16 @@ export interface ActorSystem {
   highlight(id: string | null): void;
   /** Nearest walkable ground point (the straight-line fallback returns the input). */
   snapToWalkable(x: number, z: number): { x: number; z: number };
+  /** Free walking (v7 fix): false when walk.json did not load. */
+  readonly freeWalk: boolean;
+  /** A tapped ground point as the nearest point a character may walk to (sidewalks, crosswalks, the lot), or null. */
+  walkPoint(x: number, z: number): Pt | null;
+  /** The point a held direction reaches from the current position of a character (staff id, guest id), or null at a wall or kerb. */
+  walkStep(id: string, dirX: number, dirZ: number): Pt | null;
+  /** Whether a point is walkable ground for a played character. */
+  walkable(x: number, z: number): boolean;
+  /** A named free destination (walk.json `places`: corner, crossing, across, sidewalk), or null. */
+  walkPlace(name: string): Pt | null;
   /** World point just above the head of a guest, driver or staff member (for bubbles and emotes), or null. */
   headOf(id: string): { x: number; y: number; z: number } | null;
   /** Ids a tap can select: staff, guests on foot and the guests of the lane cars (every one has a pick proxy). */
@@ -175,6 +187,8 @@ interface GuestActor {
   goalKey: string;
   /** The sim guest this actor belongs to (companions share it). */
   mainId: string;
+  /** Shadow-casting meshes of this guest while it is on a contact shadow instead (see `shareShadows`). */
+  demoted?: Mesh[];
 }
 
 interface LaneCarActor {
@@ -229,6 +243,20 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
   // staff always follow the waypoint graph (pass gate, door); guests do so indoors only when the navmesh is missing
   const guestNav: Nav & { setSpeedScale?: (k: number) => void } = navmeshNav.kind === 'straight' ? createWaypointNav(navmeshNav, graph, { indoorOnly: true }) : navmeshNav;
   const staffNav = createWaypointNav(createStraightNav(), graph);
+  // free walking: the player's character may go anywhere walkable (lot, sidewalks, crosswalks); inside the shop the graph still routes
+  const walkData = await loadWalkData(baseUrl);
+  const laneForWalk = (() => {
+    const p = paths.paths.PATH_lane;
+    return p ? p.points.map((q) => ({ x: q[0], z: q[2] })) : [];
+  })();
+  const clearOnNavmesh = (x: number, z: number): boolean => {
+    if (navmeshNav.kind !== 'navmesh') return true;
+    const q = navmeshNav.snap(x, z);
+    return Math.hypot(q.x - x, q.z - z) < 0.45;
+  };
+  const free: FreeRoutes | null = walkData ? createFreeRoutes(graph, walkData, laneForWalk, clearOnNavmesh) : null;
+  const freeNav = free ? createWaypointNav(createStraightNav(), free, { maxWalkSec: 90 }) : null;
+  freeNav?.setSpeedScale(0.62); // a stroll (2 m/s), not the staff's brisk 3.2
 
   // ---- the bánh mì on the board (one InstancedMesh, only while the player's build is open)
   const boardSpot = spots.spots.SPOT_banhmi_board;
@@ -268,6 +296,7 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
     // the opening layout (Loan Anh in the kitchen, Son at the window); the first snapshot places them by post
     const home = staffPlacement(spots, id === 'anh' ? 'SPOT_stove' : 'SPOT_counter_staff');
     const w = new Walker(ch, staffNav, home, { speed: 3.2 });
+    w.freeNav = freeNav;
     w.setGoal(home, 'idle', true);
     staff.set(id, w);
   }
@@ -335,6 +364,48 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
 
   // contact shadows stand in for the shadow map's people and cars on the Battery saver tier
   const blobs = createBlobShadows(root);
+  // Draw-call budget: every shadow-casting guest is drawn twice (picture and shadow map). Past the nearest MAX_REAL_SHADOW_GUESTS to the
+  // staff, guests trade the shadow-map pass for a contact shadow (one instanced draw for all of them): tiny and far, nobody sees the difference.
+  const MAX_REAL_SHADOW_GUESTS = 6;
+  let shadowsOn = true;
+  let shareT = 0;
+  let someBlobs = false;
+  const shareShadows = () => {
+    const list = [...guests.values()].filter((a) => a.walker.char.group.visible);
+    let cx = 0;
+    let cz = 0;
+    for (const w of staff.values()) {
+      cx += w.x;
+      cz += w.z;
+    }
+    const n = Math.max(1, staff.size);
+    cx /= n;
+    cz /= n;
+    const far = new Set(
+      list
+        .map((a) => ({ a, d: Math.hypot(a.walker.x - cx, a.walker.z - cz) }))
+        .sort((p, q) => p.d - q.d || (p.a.id < q.a.id ? -1 : 1))
+        .slice(MAX_REAL_SHADOW_GUESTS)
+        .map((e) => e.a)
+    );
+    for (const a of guests.values()) {
+      if (far.has(a) && !a.demoted) {
+        a.demoted = [];
+        a.walker.char.group.traverse((o) => {
+          const m = o as Mesh;
+          if (m.isMesh && m.castShadow) {
+            m.castShadow = false;
+            a.demoted!.push(m);
+          }
+        });
+      } else if (!far.has(a) && a.demoted) {
+        for (const m of a.demoted) m.castShadow = true;
+        a.demoted = undefined;
+      }
+    }
+    someBlobs = far.size > 0;
+    blobs.setEnabled(someBlobs);
+  };
 
   // ---- highlight ring
   const ring = new Mesh(new RingGeometry(0.55, 0.72, 28).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: new Color(PALETTE.lantern), transparent: true, opacity: 0.9, depthTest: false }));
@@ -530,7 +601,9 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
       const together = slot === HANDOFF_SLOT && (st.task === 'couple' || st.resting);
       const swapping = slot === HANDOFF_SLOT && !together;
       // tap to move: a roaming player walks to the tapped point (the sim only models the cost of being away)
-      const place = st.roam && !swapping && !together ? { x: st.roam.x, y: w.y, z: st.roam.z, yaw: w.yaw } : swapping || together ? handoffPlacement(st.post) : staffPlacement(spots, slot);
+      const base: Placement = st.roam && !swapping && !together ? { x: st.roam.x, y: w.y, z: st.roam.z, yaw: w.yaw } : swapping || together ? handoffPlacement(st.post) : staffPlacement(spots, slot);
+      // away from the shop (roaming, or walking back from the street): the free-walk router, not the straight graph walk
+      const place: Placement = free && (st.roam || !free.inShop(w.x, w.z)) ? { ...base, free: true } : base;
       // the hat changes hands at the middle of the swap (when they meet; at once with reduced motion), otherwise follows the post
       if (!swapping) w.char.setHat(hatFor(id, st.post));
       else if (reduced) w.char.setHat(hatFor(id, otherPost(st.post)));
@@ -577,6 +650,7 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
         if (!mate) ch.group.add(proxies.person(g.id));
         root.add(ch.group);
         const w = new Walker(ch, guestNav, at, { speed: 2.1 });
+        w.freeNav = freeNav;
         a = { id: key, walker: w, mood: 'happy', leaving: false, goalKey: '', mainId: g.id };
         guests.set(key, a);
         ch.play('idle');
@@ -596,7 +670,7 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
       if (g.vehicleId) continue;
       const t = guestTarget(g, spots, index, paths);
       const wk = guests.get(g.id)?.walker;
-      const placement = g.roam ? { x: g.roam.x, y: t.placement?.y ?? wk?.y ?? 0, z: g.roam.z, yaw: wk?.yaw ?? 0 } : t.placement;
+      const placement: Placement | null = g.roam ? { x: g.roam.x, y: t.placement?.y ?? wk?.y ?? 0, z: g.roam.z, yaw: wk?.yaw ?? 0, free: free !== null } : t.placement;
       ensure(g.id, g, 0, placement, g.roam ? 'wait_inside' : t.mode, false);
       if (t.mode === 'seat' && g.seatId && g.partySize > 1) {
         const m = /^(SEAT_T\d+_)(\d+)$/.exec(g.seatId);
@@ -951,8 +1025,10 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
       for (const a of [...guests.values()]) a.walker.update(dt, reduced);
       // staff keep up with the game speed: 3.2 m/s at 15x, up to 4x faster
       staffNav.setSpeedScale(Math.min(4, Math.max(1, bridge.speed / 15)));
+      freeNav?.setSpeedScale(0.62 * Math.min(4, Math.max(1, bridge.speed / 15)));
       guestNav.update(dt);
       staffNav.update(dt);
+      freeNav?.update(dt);
       updateLaneCars(dt);
       updateBalkers(dt);
       updateAmbient(dt);
@@ -963,14 +1039,23 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
         if (at) ring.position.set(at.x, 0.2, at.z);
         if (!reduced) ring.scale.setScalar(1 + 0.08 * Math.sin(clockSec * 6));
       }
+      if (shadowsOn) {
+        shareT += dt;
+        if (shareT > 0.4) {
+          shareT = 0;
+          shareShadows();
+        }
+      }
       if (blobs.enabled) {
         blobs.begin();
-        for (const w of staff.values()) blobs.person(w.x, w.y, w.z);
-        for (const a of guests.values()) if (a.walker.char.group.visible) blobs.person(a.walker.x, a.walker.y, a.walker.z);
-        for (const p of passers) if (p.w.char.group.visible) blobs.person(p.w.x, p.w.y, p.w.z);
-        for (const car of cars.values()) {
-          const at = (car.route === 'lane' ? laneRoute : streetW).sample(car.kin.s);
-          blobs.car(at.x, at.y, at.z, at.yaw);
+        if (!shadowsOn) for (const w of staff.values()) blobs.person(w.x, w.y, w.z);
+        for (const a of guests.values()) if (a.walker.char.group.visible && (!shadowsOn || a.demoted)) blobs.person(a.walker.x, a.walker.y, a.walker.z);
+        if (!shadowsOn) for (const p of passers) if (p.w.char.group.visible) blobs.person(p.w.x, p.w.y, p.w.z);
+        if (!shadowsOn) {
+          for (const car of cars.values()) {
+            const at = (car.route === 'lane' ? laneRoute : streetW).sample(car.kin.s);
+            blobs.car(at.x, at.y, at.z, at.yaw);
+          }
         }
         blobs.end();
       }
@@ -980,6 +1065,22 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
     },
     locate,
     snapToWalkable: (x, z) => guestNav.snap(x, z),
+    freeWalk: free !== null,
+    walkable: (x, z) => free?.ground.walkable(x, z) ?? false,
+    walkPlace: (name) => (walkData?.places[name] ? { x: walkData.places[name].x, z: walkData.places[name].z } : null),
+    walkPoint(x, z) {
+      if (!free) return null;
+      if (free.ground.walkable(x, z)) return { x, z };
+      return free.mask.nearest(x, z, SNAP_M, (px, pz) => free.ground.walkable(px, pz));
+    },
+    walkStep(id, dirX, dirZ) {
+      if (!free) return null;
+      const at = locate(id);
+      if (!at) return null;
+      // a post spot can sit on a blocked cell (behind the counter): step from the nearest free ground next to it
+      const from = free.ground.walkable(at.x, at.z) ? at : (free.mask.nearest(at.x, at.z, SNAP_M, (px, pz) => free.ground.walkable(px, pz)) ?? at);
+      return stepToward(from, dirX, dirZ, free.ground);
+    },
     ids() {
       const out: string[] = ['anh', 'son'];
       for (const a of guests.values()) if (!a.leaving && a.id === a.mainId) out.push(a.id);
@@ -1003,15 +1104,18 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
     poseOf(id) {
       const st = staff.get(id as StaffId);
       if (st) {
-        const slot = snapshot?.staff[id as StaffId]?.at;
-        return { x: st.x, y: st.y, z: st.z, yaw: st.yaw, kind: 'person', zone: zoneForSlot(slot) };
+        const sst = snapshot?.staff[id as StaffId];
+        // roaming outside the shop (the lot, the sidewalk): an outdoor camera, never the interior cutaway of the post's slot
+        const zone: ZoneName = sst?.roam ? (free && !free.inShop(st.x, st.z) ? 'patio' : sst.roam.zone === 'street' ? 'patio' : sst.roam.zone) : zoneForSlot(sst?.at);
+        return { x: st.x, y: st.y, z: st.z, yaw: st.yaw, kind: 'person', zone };
       }
       const g = guests.get(id);
       if (g && !g.leaving) {
         const sg = snapshot?.guests.find((x) => x.id === g.mainId);
         const mode = g.goalKey.split(':')[0];
         const zone: ZoneName = mode === 'seat' ? zoneForSlot(sg?.seatId) : mode === 'queue' || mode === 'pickup' ? 'front' : mode === 'wait_inside' ? 'floor' : mode === 'patio' ? 'patio' : 'front';
-        return { x: g.walker.x, y: g.walker.y, z: g.walker.z, yaw: g.walker.yaw, kind: 'person', zone };
+        const outside = !!sg?.roam && !!free && !free.inShop(g.walker.x, g.walker.z);
+        return { x: g.walker.x, y: g.walker.y, z: g.walker.z, yaw: g.walker.yaw, kind: 'person', zone: outside ? 'patio' : zone };
       }
       const car = cars.get(id) ?? [...cars.values()].find((x) => x.guestId === id);
       if (car && !car.exiting) {
@@ -1115,7 +1219,8 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
     },
     lod: kit.lod,
     setCastShadows(on) {
-      blobs.setEnabled(!on);
+      shadowsOn = on;
+      blobs.setEnabled(!on || someBlobs);
       if (on) {
         for (const m of suppressedCasters) m.castShadow = true;
         suppressedCasters.length = 0;
@@ -1166,6 +1271,7 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
       blobs.dispose();
       guestNav.dispose();
       staffNav.dispose();
+      freeNav?.dispose();
       fleet.dispose();
       layers.dispose();
       kit.dispose();

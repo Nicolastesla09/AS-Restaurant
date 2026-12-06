@@ -607,6 +607,7 @@ export function createSim(content: SimContent, initialInputs: SimInputs, seed: n
       t: Math.round(cur.t * 1000) / 1000,
       intensity: cur.intensity,
       tempF: cur.tempF,
+      target: { intensity: wRun.to.intensity, tempF: wRun.to.tempF },
       cause: wCause,
       wetness: Math.round(wetness * 1000) / 1000,
       patioOpen,

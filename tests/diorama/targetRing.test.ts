@@ -32,7 +32,7 @@ test('no point or an empty box places nothing', () => {
 test('Đi tới… lists the role places and adds tables for the owner and the walk-in guest only', () => {
   const tables = [{ id: 'T1' }, { id: 'T2' }];
   const cook = placesFor('cook', 'vi', tables);
-  assert.deepEqual(cook.map((p) => p.id), ['board', 'stove', 'oven']);
+  assert.deepEqual(cook.map((p) => p.id), ['board', 'stove', 'oven', 'walk-sidewalk', 'walk-corner', 'walk-crossing', 'walk-across']);
   const owner = placesFor('owner', 'en', tables);
   assert.ok(owner.some((p) => p.marker === 'SPOT_table_2' && p.label === 'Table 2'));
   assert.ok(owner.some((p) => p.id === 'patio'));

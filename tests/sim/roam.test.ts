@@ -30,11 +30,13 @@ test('zones: adjacency, distance and the return seconds of v6 7.3', () => {
 });
 
 test('allowed zones per role; the car never walks; points are finite and rounded to 0.05 m', () => {
-  assert.deepEqual([...allowedZones('cook')], ['kitchen', 'front', 'floor', 'patio']);
-  assert.deepEqual([...allowedZones('guest_walk')], ['floor', 'patio', 'street']);
+  // free movement: every walking role may go to every zone
+  for (const role of ['cook', 'cashier', 'owner', 'guest_walk'] as const) assert.deepEqual([...allowedZones(role)], ['kitchen', 'front', 'floor', 'patio', 'street']);
   assert.deepEqual([...allowedZones('guest_car')], []);
-  assert.equal(checkTarget('cook', to('street')), 'not_walkable');
-  assert.equal(checkTarget('guest_walk', to('kitchen')), 'not_walkable');
+  assert.equal(checkTarget('cook', to('street')), null);
+  assert.equal(checkTarget('guest_walk', to('kitchen')), null);
+  assert.equal(checkTarget('guest_car', to('floor')), 'not_walkable');
+  assert.equal(checkTarget('cook', { zone: 'moon' as never, x: 0, z: 0 }), 'not_walkable');
   assert.equal(checkTarget('owner', { zone: 'floor', x: Number.NaN, z: 0 }), 'not_walkable');
   assert.equal(checkTarget('owner', to('patio')), null);
   assert.equal(roundPoint(1.234), 1.25);
@@ -65,11 +67,13 @@ test('A47: a move starts roaming (player_moved) and never touches idleSince', ()
   assert.equal(sim.report().player!.moves, 1);
 });
 
-test('A47: a zone the role may not enter is not_walkable and nothing moves', () => {
+test('v7 fix: a played staff member may walk out to the street (free movement), a made-up zone is still refused', () => {
   const sim = shop([], 'anh');
-  move(sim, to('street'));
+  move(sim, to('street', 30, 29));
+  assert.deepEqual(rejects(sim), []);
+  assert.deepEqual(sim.snapshot().staff.anh.roam, to('street', 30, 29));
+  move(sim, { zone: 'moon' as never, x: 0, z: 0 });
   assert.deepEqual(rejects(sim), ['not_walkable']);
-  assert.equal(sim.snapshot().staff.anh.roam, null);
 });
 
 test('A47: a held out-of-scope task waits at most holdSec, then the person is called back and does it', () => {

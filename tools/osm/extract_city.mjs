@@ -11,7 +11,7 @@
 // Removed or cut where the hand-built corner already has content: buildings overlapping the lot parcel, the hand-built main and side street
 // bands and the home path; roads and rail inside those areas are clipped away, and the two streets of the junction taper from the layout's
 // widths to their real widths just beyond the slab so they blend.
-// Kept: buildings (real height; the runtime draws 60 %), roads with widths, light rail, street trees, a few street-name labels, attribution.
+// Kept: buildings (real height; the runtime draws 60 %), roads with widths, light rail, street trees, street-name plates (every named street, merged, a plate every few blocks), attribution.
 // Business names found in the data are never copied (AGENTS.md "Maps"); only street names and the names tools/osm/place_names.mjs allows (civic,
 // arts, historic, faith, school, park and tower names as OpenStreetMap writes them, no brand) are kept. Points are integer decimetres.
 // Output is deterministic: no timestamps, ids, user names or changesets.
@@ -170,6 +170,157 @@ export function roadWidth(tags) {
   }
 }
 
+
+// ---------------------------------------------------------------------------------------------- street name plates
+
+/** Street plates every PLATE_EVERY_M along a street (a few blocks); the city runs on a grid of about 100 x 200 m blocks. */
+export const PLATE_EVERY_M = 150;
+const PLATE_JUNCTION_M = 17; // a plate stays this far from any other street (the crossings are busy)
+const PLATE_STRAIGHT_DEG = 18; // and sits on a stretch that does not bend more than this over 28 m
+
+const distPtSeg = (p, a, b) => {
+  const dx = b[0] - a[0];
+  const dz = b[1] - a[1];
+  const l2 = dx * dx + dz * dz;
+  const t = l2 === 0 ? 0 : Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / l2));
+  return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dz));
+};
+const stableHash = (str) => {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 16777619) >>> 0;
+  return h;
+};
+const lengthOf = (pts) => pts.reduce((a, p, i) => (i === 0 ? 0 : a + Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1])), 0);
+
+/** Joins pieces of one street that touch end to end (within 2 m) into the longest chains. Deterministic. */
+export function mergeChains(pieces) {
+  const chains = pieces.map((p) => p.slice());
+  const near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 2;
+  let again = true;
+  while (again) {
+    again = false;
+    outer: for (let i = 0; i < chains.length; i++) {
+      for (let j = i + 1; j < chains.length; j++) {
+        const a = chains[i];
+        const c = chains[j];
+        let m = null;
+        if (near(a[a.length - 1], c[0])) m = [...a, ...c.slice(1)];
+        else if (near(a[a.length - 1], c[c.length - 1])) m = [...a, ...c.slice(0, -1).reverse()];
+        else if (near(a[0], c[c.length - 1])) m = [...c, ...a.slice(1)];
+        else if (near(a[0], c[0])) m = [...c.slice().reverse(), ...a.slice(1)];
+        if (m) {
+          chains[i] = m;
+          chains.splice(j, 1);
+          again = true;
+          break outer;
+        }
+      }
+    }
+  }
+  return chains.sort((p, q) => lengthOf(q) - lengthOf(p) || p[0][0] - q[0][0] || p[0][1] - q[0][1]);
+}
+
+/** The point at arc length s along a polyline, with the local direction (radians, world, z south). */
+function pointAt(pts, s) {
+  let acc = 0;
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const len = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
+    if (acc + len >= s && len > 0) {
+      const t = (s - acc) / len;
+      return { p: lerp2(pts[i], pts[i + 1], t), ang: Math.atan2(pts[i + 1][1] - pts[i][1], pts[i + 1][0] - pts[i][0]) };
+    }
+    acc += len;
+  }
+  const n = pts.length;
+  return { p: pts[n - 1], ang: Math.atan2(pts[n - 1][1] - pts[n - 2][1], pts[n - 1][0] - pts[n - 2][0]) };
+}
+const angDiffDeg = (a, b) => {
+  let d = ((a - b) * 180) / Math.PI;
+  while (d > 180) d -= 360;
+  while (d < -180) d += 360;
+  return Math.abs(d);
+};
+
+/**
+ * Street name plates for the whole export. Every highway with a name counts (primary, secondary, tertiary, residential, unclassified; no
+ * footways, steps, service or parking aisles), pieces of one street are merged, and a plate sits every PLATE_EVERY_M along each chain on
+ * a straight stretch away from the crossings, once per street (the two carriageways of a divided road share one). Rank 1 is a main avenue
+ * or street (primary, secondary, tertiary), rank 2 a residential one. `pieces`: [{ c, name, pts }] in world metres, already cut away from
+ * the hand-built corner.
+ */
+export function streetPlates(pieces) {
+  const named = pieces.filter((r) => r.name && ['p', 's', 't', 'r'].includes(r.c));
+  const byKey = new Map();
+  for (const r of named) {
+    const k = shortName(r.name);
+    if (!byKey.has(k)) byKey.set(k, []);
+    byKey.get(k).push(r);
+  }
+  const keys = [...byKey.keys()].sort();
+  const segsOf = new Map(); // key -> [[a, b]] for the junction test
+  for (const k of keys) {
+    const segs = [];
+    for (const r of byKey.get(k)) for (let i = 0; i + 1 < r.pts.length; i++) segs.push([r.pts[i], r.pts[i + 1]]);
+    segsOf.set(k, segs);
+  }
+  const clearOfOthers = (key, p) => {
+    for (const k of keys) {
+      if (k === key || k.startsWith(`${key} `) || key.startsWith(`${k} `)) continue; // a frontage road runs beside its street
+      for (const [a, b] of segsOf.get(k)) if (distPtSeg(p, a, b) < PLATE_JUNCTION_M) return false;
+    }
+    return true;
+  };
+  const out = [];
+  const placedBy = new Map(); // key -> [[x, z]]
+  for (const key of keys) {
+    const group = byKey.get(key);
+    const rank = group.some((r) => r.c !== 'r') ? 1 : 2;
+    const chains = mergeChains(group.map((r) => r.pts));
+    const placed = [];
+    placedBy.set(key, placed);
+    for (const chain of chains) {
+      const total = lengthOf(chain);
+      if (total < 24) continue;
+      const phase = (stableHash(key) % PLATE_EVERY_M) + 20;
+      for (let s0 = Math.min(phase, total / 2); s0 < total - 12; s0 += PLATE_EVERY_M) {
+        // slide along the street (up to 45 % of the spacing) to the nearest good spot
+        let chosen = null;
+        for (let k = 0; k <= 9 && !chosen; k++) {
+          for (const sign of k === 0 ? [1] : [1, -1]) {
+            const s = s0 + sign * k * (PLATE_EVERY_M * 0.45) / 9;
+            if (s < 12 || s > total - 12) continue;
+            const here = pointAt(chain, s);
+            const a = pointAt(chain, s - 14).ang;
+            const c = pointAt(chain, s + 14).ang;
+            if (angDiffDeg(a, c) > PLATE_STRAIGHT_DEG) continue;
+            if (!clearOfOthers(key, here.p)) continue;
+            // the other carriageway of the same street, or an earlier chain, already has a plate close by
+            if (placed.some((q) => Math.hypot(q[0] - here.p[0], q[1] - here.p[1]) < PLATE_EVERY_M * 0.7)) continue;
+            chosen = here;
+            break;
+          }
+        }
+        if (!chosen) continue;
+        placed.push(chosen.p);
+        let ang = (chosen.ang * 180) / Math.PI;
+        if (ang > 90) ang -= 180;
+        if (ang <= -90) ang += 180;
+        out.push({ n: key, x: dm(chosen.p[0]), z: dm(chosen.p[1]), a: Math.round(ang), r: rank });
+      }
+    }
+    // a street that found no good spot (short, bent, or all crossings) still gets one plate, in the middle of its longest chain
+    if (placed.length === 0 && chains.length > 0 && lengthOf(chains[0]) >= 12) {
+      const mid = pointAt(chains[0], lengthOf(chains[0]) / 2);
+      let ang = (mid.ang * 180) / Math.PI;
+      if (ang > 90) ang -= 180;
+      if (ang <= -90) ang += 180;
+      placed.push(mid.p);
+      out.push({ n: key, x: dm(mid.p[0]), z: dm(mid.p[1]), a: Math.round(ang), r: rank });
+    }
+  }
+  return out.sort((p, q) => p.r - q.r || (p.n < q.n ? -1 : p.n > q.n ? 1 : 0) || p.x - q.x || p.z - q.z);
+}
+
 // ---------------------------------------------------------------------------------------------- the extraction
 
 /** Builds the document from a parsed export, the corner config and the hand-built layout. Pure. */
@@ -299,6 +450,21 @@ export function extractCity(osm, cfg, layout) {
     }
     return real;
   };
+  // the two streets of the junction on the hand-built corner: small signs on the sidewalks (rank 0, the default view and closer) and a plate on
+  // the carriageway of each (rank 1, mid zoom and the city view: the hand-built bands are cleared of OSM roads, so no other plate can sit there)
+  const cornerSigns = () => {
+    const w = layout.streets.sidewalk;
+    const mainEdge = mainZ - main.width / 2 - w / 2; // the sidewalk north of the main street
+    const sideEdge = sideX + side.width / 2 + w / 2; // the sidewalk east of the side street
+    const mainN = shortName(cfg.corner.main.replace(/ \(.*$/, ''));
+    const sideN = shortName(cfg.corner.side.replace(/ \(.*$/, ''));
+    return [
+      { n: mainN, x: dm(sideX + 14), z: dm(mainEdge), a: 0, r: 0 },
+      { n: sideN, x: dm(sideEdge), z: dm(mainZ - main.width / 2 - w - 11), a: 90, r: 0 },
+      { n: mainN, x: dm(sideX + 20), z: dm(mainZ - main.width / 2 + 3.3), a: 0, r: 1 },
+      { n: sideN, x: dm(sideX), z: dm(mainZ - main.width / 2 - w - 40), a: 90, r: 1 },
+    ];
+  };
   const roads = [];
   const clipped = []; // the same roads before the taper cut, for the labels
   for (const r of roadsRaw.sort((a, c) => a.c.localeCompare(c.c))) {
@@ -358,38 +524,11 @@ export function extractCity(osm, cfg, layout) {
     return i;
   };
   const roadsOut = roads.map((r) => ({ c: r.c, n: r.name ? nameIdx(r.name) : -1, w: r.w, p: deltaFlat(r.pts) }));
-  // labels: a few of the named streets, one place each, 100-300 m from the shop, out of the cleared areas
-  const wanted = [
-    { re: /^Washington Street$/, at: [230, 40] },
-    { re: /^Jefferson Street$/, at: [-150, 160] },
-    { re: /^Central Avenue$/, at: [124, -150] },
-    { re: /^1st Avenue$/, at: [-44, -170] },
-    { re: /^Van Buren Street$/, at: [60, -420] },
-    { re: /^3rd Avenue$/, at: [-290, -90] },
+  // labels: every named street (merged, a plate every few blocks), plus the two small signs of the hand-built corner (rank 0)
+  const labels = [
+    ...cornerSigns(),
+    ...streetPlates(clipped),
   ];
-  const labels = [];
-  for (const def of wanted) {
-    let best = null;
-    for (const r of clipped) {
-      if (!r.name || !def.re.test(baseName(r.name)) || (r.c !== 'p' && r.c !== 's' && r.c !== 't')) continue;
-      for (let i = 0; i + 1 < r.pts.length; i++) {
-        const a = r.pts[i];
-        const c2 = r.pts[i + 1];
-        const len = Math.hypot(c2[0] - a[0], c2[1] - a[1]);
-        if (len < 14) continue;
-        const mx = (a[0] + c2[0]) / 2;
-        const mz = (a[1] + c2[1]) / 2;
-        const d = Math.hypot(mx - def.at[0], mz - def.at[1]);
-        if (!best || d < best.d) {
-          let ang = (Math.atan2(c2[1] - a[1], c2[0] - a[0]) * 180) / Math.PI; // world angle (z south)
-          if (ang > 90) ang -= 180;
-          if (ang <= -90) ang += 180;
-          best = { d, x: mx, z: mz, a: ang, n: shortName(r.name) };
-        }
-      }
-    }
-    if (best && best.d < 120) labels.push({ n: best.n, x: dm(best.x), z: dm(best.z), a: Math.round(best.a) });
-  }
 
   // ---- building and place names: only what the policy allows (no business, no brand)
   const places = selectPlaces(placeCands);

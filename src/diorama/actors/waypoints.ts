@@ -129,7 +129,7 @@ export interface WaypointNavOptions {
 }
 
 /** Wraps a straight-line nav so agents follow the waypoint graph. */
-export function createWaypointNav(inner: Nav, graph: WaypointGraph, opts: WaypointNavOptions = {}): Nav & { setSpeedScale(k: number): void } {
+export function createWaypointNav(inner: Nav, graph: Pick<WaypointGraph, 'polyline' | 'isIndoor'>, opts: WaypointNavOptions = {}): Nav & { setSpeedScale(k: number): void } {
   const maxWalk = opts.maxWalkSec ?? 7;
   let scale = 1;
   class WpAgent implements NavAgent {

@@ -38,3 +38,23 @@ export function skyTintFor(w: Pick<SnapshotWeather, 'id' | 'from' | 't' | 'inten
   const t = Math.min(1, Math.max(0, w.t));
   return { color: mixHex(a.color, b.color, t), amount: lerp(a.amount, b.amount, t), sun: lerp(a.sun, b.sun, t) };
 }
+
+/**
+ * What the player picked, as the display sees it: the destination at its own strength, no ramp. The sim ramps the real weather over
+ * game time (a frozen clock never finishes a ramp), but the chip, the panel and the scene must show a pick at once.
+ */
+export function settledWeather<T extends Pick<SnapshotWeather, 'from' | 't' | 'intensity' | 'tempF'> & { target?: { intensity: number; tempF: number } }>(w: T): T {
+  if (!w.target) return w;
+  return { ...w, from: null, t: 1, intensity: w.target.intensity, tempF: w.target.tempF };
+}
+
+/** A tint partway between two (null is the clear look): the colour follows the one that is there; amount and sun blend. */
+export function blendTint(a: SkyTint | null, b: SkyTint | null, t: number): SkyTint | null {
+  if (!a && !b) return null;
+  const k = Math.min(1, Math.max(0, t));
+  if (k >= 1) return b;
+  if (k <= 0) return a;
+  const x = a ?? { color: b!.color, amount: 0, sun: 1 };
+  const y = b ?? { color: a!.color, amount: 0, sun: 1 };
+  return { color: mixHex(x.color, y.color, k), amount: lerp(x.amount, y.amount, k), sun: lerp(x.sun, y.sun, k) };
+}

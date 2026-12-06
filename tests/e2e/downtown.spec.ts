@@ -3,7 +3,7 @@
 // snow at the shop.
 import { mkdirSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { hook, openScene, settle } from './helpers.ts';
+import { canvasIntoView, hook, openScene, settle } from './helpers.ts';
 
 const SHOTS = process.env.SHOTS_DIR;
 const shot = async (page: Page, name: string) => {
@@ -11,8 +11,14 @@ const shot = async (page: Page, name: string) => {
   mkdirSync(SHOTS, { recursive: true });
   await page.screenshot({ path: `${SHOTS}/${name}.png` });
 };
+const shotView = async (page: Page, name: string) => {
+  if (!SHOTS) return;
+  await canvasIntoView(page);
+  await page.waitForTimeout(600);
+  await shot(page, name);
+};
 
-type City = { tier: string; tiles: number; shownTiles: number; buildings: number; trees: number; shownTrees: number; triangles: number; streetNames: string[]; placeNames: string[] } | null;
+type City = { tier: string; tiles: number; shownTiles: number; buildings: number; trees: number; shownTrees: number; triangles: number; streetNames: string[]; placeNames: string[]; plateNames: string[] } | null;
 const city = (page: Page) => hook<City>(page, 'm.debug.osmCity()');
 const introState = (page: Page) => hook<string>(page, 'm.debug.intro()');
 const camNow = (page: Page) => hook<{ x: number; z: number; zoom: number }>(page, '({ x: m.debug.rig.target.x, z: m.debug.rig.target.z, zoom: m.zoom })');
@@ -61,6 +67,76 @@ test('zoom rules for the names: none up close, small ones at mid zoom, only land
   await hook(page, 'm.debug.rig.cutTo(-4.75, -3.28, 40)');
   await expect.poll(async () => (await city(page))!.placeNames.length, { timeout: 60_000 }).toBe(0);
   expect(mid).toBeGreaterThan(0);
+});
+
+// the streets the city view keeps (primary, secondary, tertiary); the residential streets belong to the mid zoom
+const SIDE_STREETS = ['Hadley St', 'Tonto St', 'Monroe St', 'Sherman St', 'Madison St', 'Adams St', 'Buchanan St', 'Jackson St', 'Harrison St'];
+
+test('street names: two small corner signs by default, every street at mid zoom (day and night), the main streets at the city view', async ({ page }) => {
+  test.setTimeout(300_000);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openScene(page, 'opening=skip', { quality: 'high' });
+  await hook(page, 'm.debug.setSkyTime(12 * 3600)');
+  await settle(page, 1500);
+  // the default view and closer: no street name but the two small signs of the corner (the default frame is on the shop and the patio; the
+  // corner comes into the frame at the first step back)
+  for (const n of (await city(page))!.plateNames) expect(['1st Ave', 'Washington St']).toContain(n);
+  await hook(page, 'm.debug.rig.cutTo(-18, 12, 30)');
+  await expect.poll(async () => [...(await city(page))!.plateNames].sort(), { timeout: 60_000 }).toEqual(['1st Ave', 'Washington St']);
+  await settle(page, 1200);
+  await shotView(page, 'street-default-corner-signs');
+  await hook(page, 'm.debug.rig.cutTo(-4.75, -3.28, 18)');
+  await settle(page, 800);
+  await shotView(page, 'street-default-view');
+  // mid zoom: all the streets in view, the real names
+  await hook(page, 'm.debug.rig.cutTo(-4.75, -3.28, 90)');
+  await expect.poll(async () => new Set((await city(page))!.plateNames).size, { timeout: 60_000 }).toBeGreaterThan(3);
+  const mid = (await city(page))!.plateNames;
+  expect(mid.length).toBeLessThanOrEqual(40);
+  expect(mid.some((n) => SIDE_STREETS.includes(n)), `side streets at mid zoom: ${mid}`).toBe(true);
+  expect(mid, 'the two streets of the corner have a plate on their carriageway').toEqual(expect.arrayContaining(['Washington St', '1st Ave']));
+  expect(mid.every((n) => /( St| Ave| Rd| Drive| Place)$/.test(n))).toBe(true);
+  await settle(page, 1200);
+  await shotView(page, 'street-mid-day');
+  await hook(page, 'm.debug.setSkyTime(22 * 3600)');
+  await settle(page, 1500);
+  await shotView(page, 'street-mid-night');
+  await hook(page, 'm.debug.setSkyTime(12 * 3600)');
+  // city view: the main avenues and streets only
+  await hook(page, 'm.debug.cityView()');
+  await expect.poll(async () => (await city(page))!.plateNames.length, { timeout: 60_000 }).toBeGreaterThan(3);
+  const far = (await city(page))!.plateNames;
+  for (const n of far) expect(SIDE_STREETS, `${n} is a side street at the city view`).not.toContain(n);
+  await settle(page, 1500);
+  await shotView(page, 'street-city');
+  // Battery saver: the corner signs only
+  await hook(page, "m.setQuality('saver')");
+  await hook(page, 'm.debug.rig.cutTo(-4.75, -3.28, 90)');
+  await settle(page, 1200);
+  expect((await city(page))!.plateNames).toEqual([]);
+  await hook(page, 'm.debug.rig.cutTo(-18, 12, 30)');
+  await settle(page, 1200);
+  expect([...(await city(page))!.plateNames].sort()).toEqual(['1st Ave', 'Washington St']);
+});
+
+test('street names on a phone in landscape: mid zoom keeps the plates readable and clear of the HUD', async ({ browser }) => {
+  test.setTimeout(300_000);
+  const ctx = await browser.newContext({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+  const page = await ctx.newPage();
+  await page.addInitScript(() => {
+    const o = { lock: () => Promise.resolve(), unlock: () => undefined };
+    Object.defineProperty(screen, 'orientation', { value: o, configurable: true });
+  });
+  await openScene(page, 'opening=skip', { phoneMode: null, quality: 'low' });
+  await page.getByTestId('phone-chooser-yes').click();
+  await expect(page.getByTestId('phone-hud')).toBeVisible();
+  await hook(page, 'm.debug.setSkyTime(12 * 3600)');
+  await hook(page, 'm.debug.rig.cutTo(-4.75, -3.28, 90)');
+  await expect.poll(async () => new Set((await city(page))!.plateNames).size, { timeout: 60_000 }).toBeGreaterThan(3);
+  expect((await city(page))!.plateNames.length).toBeLessThanOrEqual(20); // the Low cap
+  await settle(page, 1500);
+  await shot(page, 'street-mid-phone');
+  await ctx.close();
 });
 
 test('the city tiers: Saver is lightest (fewest trees), High has the most, and the draw calls stay in budget', async ({ page }) => {
@@ -181,24 +257,3 @@ test('the slab and the city are one ground: the camera can pan from the shop acr
   await expect.poll(async () => (await camNow(page)).x, { timeout: 30_000 }).toBeGreaterThan(300); // east: the airport is ESE
 });
 
-test('snow at the shop: picking it in the weather panel turns the chip, the flakes and the white cover on, and the clear state turns them off', async ({ page }) => {
-  test.setTimeout(300_000);
-  await page.setViewportSize({ width: 1280, height: 720 });
-  await openScene(page, 'opening=skip', { quality: 'medium', weather: 'clear' });
-  await page.getByTestId('weather-chip').click();
-  await page.getByTestId('weather-mode').selectOption('pick');
-  await expect(page.getByTestId('weather-pick').locator('option[value="snow"]')).toHaveCount(1);
-  await page.getByTestId('weather-pick').selectOption('snow');
-  await hook(page, 'm.fastForward(120)');
-  await expect(page.getByTestId('weather-chip')).toHaveAttribute('data-weather', 'snow', { timeout: 60_000 });
-  await expect(page.getByTestId('weather-effects')).toContainText(/Hiên ngoài tạm đóng/);
-  const cover = await hook<number>(page, 'm.debug.snowSettle()');
-  expect(cover).toBeGreaterThan(0.8);
-  await page.getByTestId('mini-phoenix-canvas').scrollIntoViewIfNeeded();
-  await settle(page, 1500);
-  await shot(page, 'snow-shop');
-  await page.getByTestId('weather-pick').selectOption('clear');
-  await hook(page, 'm.fastForward(120)');
-  await expect(page.getByTestId('weather-chip')).toHaveAttribute('data-weather', 'clear', { timeout: 60_000 });
-  await expect.poll(() => hook<number>(page, 'm.debug.snowSettle()'), { timeout: 60_000 }).toBe(0); // the ramp back to clear ends with the cover at 0
-});

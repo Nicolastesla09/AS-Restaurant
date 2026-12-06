@@ -20,13 +20,15 @@ interface PanelProps {
   nightPreview: boolean;
   onNightPreview: (on: boolean) => void;
   onClose: () => void;
+  /** Not full screen: the panel floats over the corner of the page so the scene stays in view while the player chooses. */
+  floating?: boolean;
 }
 
 const FIELD = 'flex-1 min-h-[44px] rounded-xl border border-[#5E463E]/30 bg-white px-2 text-sm';
 const MODES: WeatherMode[] = ['live', 'clear', 'seasonal', 'pick'];
 
 /** The weather panel (v6.1 7.1): mode, the picked look or season, what today's weather changes, the next change, units, flashes and the attribution. */
-export const WeatherPanel: React.FC<PanelProps> = ({ open, lang, prefs, weather, localTime, nowSec, source, reducedMotion, onPrefs, onRetry, nightPreview, onNightPreview, onClose }) => {
+export const WeatherPanel: React.FC<PanelProps> = ({ open, lang, prefs, weather, localTime, nowSec, source, reducedMotion, onPrefs, onRetry, nightPreview, onNightPreview, onClose, floating }) => {
   const closeRef = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     if (!open) return;
@@ -44,7 +46,13 @@ export const WeatherPanel: React.FC<PanelProps> = ({ open, lang, prefs, weather,
   const lines = weather ? effectLines(weather, weatherContent, lang) : [t.none];
   const next = weather && localTime ? upcomingText(weather, nowSec, localTime, lang) : null;
   return (
-    <section role="region" aria-labelledby="weather-title" data-testid="weather-panel" className="mx-4 mt-3 rounded-2xl border-2 border-[#2B2440]/25 paper-surface p-4 text-[#241916]">
+    <section
+      role="region"
+      aria-labelledby="weather-title"
+      data-testid="weather-panel"
+      data-floating={floating ? 'true' : undefined}
+      className={`rounded-2xl border-2 border-[#2B2440]/25 paper-surface p-4 text-[#241916] ${floating ? 'fixed z-40 right-3 bottom-3 w-[min(380px,calc(100vw-24px))] max-h-[min(72vh,600px)] overflow-auto shadow-2xl' : 'mx-4 mt-3'}`}
+    >
       <div className="flex items-start justify-between gap-2">
         <h3 id="weather-title" className="font-display text-lg font-bold">
           {t.title}
@@ -89,12 +97,25 @@ export const WeatherPanel: React.FC<PanelProps> = ({ open, lang, prefs, weather,
           </label>
         )}
         {mode === 'live' && badge === 'fallback' && (
-          <p className="text-sm" data-testid="weather-fallback">
-            {t.fallback}{' '}
-            <button type="button" onClick={onRetry} className="min-h-[44px] underline font-semibold">
+          <div className="rounded-xl border border-[#5E463E]/25 bg-white p-3 text-sm" data-testid="weather-fallback" role="status">
+            <p className="font-semibold">{t.fallback}</p>
+            <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label={t.pickLook}>
+              {WEATHER_IDS.map((id) => (
+                <button
+                  key={id}
+                  type="button"
+                  data-testid={`weather-quick-${id}`}
+                  onClick={() => onPrefs({ ...prefs, weatherMode: 'pick', weatherPick: id })}
+                  className="min-h-[44px] rounded-xl border border-[#5E463E]/30 bg-[#FFFDF9] px-3 font-semibold"
+                >
+                  {t.states[id]}
+                </button>
+              ))}
+            </div>
+            <button type="button" onClick={onRetry} className="mt-1 min-h-[44px] underline font-semibold">
               {t.retry}
             </button>
-          </p>
+          </div>
         )}
         {weather && (
           <p className="text-sm font-semibold" data-testid="weather-now">

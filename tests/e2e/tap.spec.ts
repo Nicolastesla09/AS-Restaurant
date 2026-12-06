@@ -104,7 +104,7 @@ test('M20 A46: Đi tới… by keyboard (G) lists the places of the role and wal
   const list = page.getByTestId('places-list');
   await expect(list).toBeVisible();
   await expect(page.getByTestId('place-board')).toBeFocused();
-  await expect(list.getByRole('button')).toHaveCount(4); // board, stove, oven, close
+  await expect(list.getByRole('button')).toHaveCount(8); // board, stove, oven, four free places, close
   await shot(page, 'desktop-places');
   await page.keyboard.press('ArrowRight').catch(() => undefined);
   await page.getByTestId('place-stove').focus();

@@ -24,6 +24,8 @@ import {
 } from 'three';
 import { banhMiContent, coupleContent, dialogueContent, guestsContent, menuContent, recipesContent, rolesContent, sceneConfig, staffContent, weatherContent } from '../content/index.ts';
 import { resolveGroundTap, type GroundTap, type SpotPoint } from './walkZones.ts';
+import { targetFor } from './freeWalk.ts';
+import { checkTarget } from '../sim/roam.ts';
 import { labelCandidates, type NameMode } from './labels.ts';
 import { DEFAULT_SIM_INPUTS } from '../sim/scenario.ts';
 import type { SimContent } from '../sim/engine.ts';
@@ -58,6 +60,8 @@ import { pickStoreSites } from './city/storeSites.ts';
 import { createOsmCity, loadCityDoc, type CityDoc, type CityTier, type OsmCityFx } from './city/osmCity.ts';
 import { city as cityData, type StoreKind } from '../story/city.ts';
 import { flashEnvelope, FLASH_COLOR, newLightning, stepLightning, type LightningState } from './weather/lightning.ts';
+import { blendTint, settledWeather } from './weatherLook.ts';
+import type { SkyTint } from './sky.ts';
 import { weatherLook, type FlashMode, type WeatherLook } from './weather/look.ts';
 import { addDays, createSky, goldenHourStartSec, phoenixToday, type PhoenixDate, type Sky, type SunState } from './sky.ts';
 
@@ -85,8 +89,8 @@ const TAP_SLOP_PX = 8;
 /** Seconds of real time the golden-hour camera ease takes. */
 const GOLDEN_EASE_MS = 7000;
 /** The opening establishing shot (v7): the camera starts high over Downtown with the shop inside it, holds, then eases down to the default view. */
-/** Seconds of real time the snow takes to cover the ground and roofs (and to melt). */
-const SNOW_EASE_S = 45;
+/** Real time a weather pick takes to show on the sky, the haze and the snow cover (wall-clock, so a hidden tab or a slow frame still ends on time). */
+const WEATHER_EASE_MS = 2500;
 const INTRO_HOLD_MS = 1300;
 const INTRO_EASE_MS = 3600;
 /** Once per page load, whatever the scene is remounted into. */
@@ -227,6 +231,15 @@ export interface MiniPhoenix {
   readonly targetShown: 'ring' | 'arrow' | 'none';
   /** The walk target of a named place for the played role (exact marker point), or why not. */
   placeTarget(role: RoleId, marker: string): GroundTap;
+  /**
+   * Free walking (v7 fix): the move for a held direction (screen right and up, each -1..1) from where the played character stands now,
+   * turned by the camera so up is away from the viewer. `not_walkable` at a wall or a kerb, or when nobody is played.
+   */
+  walkInput(right: number, up: number): GroundTap;
+  /** Where the played character stands now, or null. */
+  playedAt(): { x: number; z: number } | null;
+  /** True when the free-walk data loaded (otherwise taps keep the zone rules of v6). */
+  readonly freeWalk: boolean;
   /** Id of the followed character, or null. */
   readonly following: string | null;
   /** Quality override from the settings screen; 'auto' goes back to the frame-time measurement. */
@@ -265,8 +278,10 @@ export interface MiniPhoenix {
     cityView(): boolean;
     /** Tests and screenshots: the snow cover reaches its target at once (the real ease takes about 45 s); returns the cover. */
     snowSettle(): number;
+    /** Diagnostics only: the weather look being drawn, the snow ease and the tier. */
+    weatherState(): { look: WeatherLook | null; snowNow: number; snowTarget: number; snap: SnapshotWeather | null; tier: string };
     /** v7: what the real-scale city draws now (tier, tiles shown, trees shown), null without the data. */
-    osmCity(): { tier: CityTier; tiles: number; shownTiles: number; buildings: number; trees: number; shownTrees: number; triangles: number; streetNames: string[]; placeNames: string[] } | null;
+    osmCity(): { tier: CityTier; tiles: number; shownTiles: number; buildings: number; trees: number; shownTrees: number; triangles: number; streetNames: string[]; placeNames: string[]; plateNames: string[] } | null;
   };
   /** Re-reads the container size (full screen on iOS, where the visual viewport changes without a ResizeObserver entry). */
   resize(): void;
@@ -430,13 +445,20 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
   // ---- weather (v6.1 5): the sim's snapshot drives a pure look; the mesh, the sheet and the haze exist from load and are only switched
   const veil = document.createElement('div');
   veil.setAttribute('aria-hidden', 'true');
-  veil.style.cssText = 'position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity 600ms linear,background-color 600ms linear';
+  veil.style.cssText = 'position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity 2200ms ease,background-color 2200ms ease';
+  if (reduced) veil.style.transition = 'none';
   container.appendChild(veil);
   let rain: RainFx | null = null;
   let snow: SnowFx | null = null;
   // snow cover on the ground and roofs: eases toward the weather's target (0..1), over about SNOW_EASE_S seconds; at once under reduced motion
   let snowNow = 0;
   let snowTarget = 0;
+  let snowFrom = 0;
+  // the sky's tint eases the same way: from what is shown now to the new look
+  let skyShown: SkyTint | null = null;
+  let skyFrom: SkyTint | null = null;
+  let skyTo: SkyTint | null = null;
+  let easeT0 = -1;
   let cityFx: CityFx | null = null;
   // v7: the real Downtown around the corner, same frame and scale (src/diorama/city/osmCity.ts)
   let osmCityFx: OsmCityFx | null = null;
@@ -485,10 +507,20 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     if (!weatherSnap) return;
     const look = weatherLook(weatherSnap, quality.settings, reduced, flashMode);
     curLook = look;
-    sky?.setTint(look.sky);
-    rain?.set(look.rainCount, look.rainSlant, look.wet);
+    skyFrom = skyShown;
+    skyTo = look.sky;
+    snowFrom = snowNow;
     snowTarget = look.snowCover;
-    if (reduced) snowNow = snowTarget;
+    if (reduced) {
+      // a cut, not an ease
+      easeT0 = -1;
+      skyShown = skyTo;
+      snowNow = snowTarget;
+      sky?.setTint(skyShown);
+    } else {
+      easeT0 = performance.now();
+    }
+    rain?.set(look.rainCount, look.rainSlant, look.wet);
     snow?.set(look.snowCount, snowNow);
     osmCityFx?.setSnow(snowNow);
     veil.style.backgroundColor = look.veil.color;
@@ -498,14 +530,21 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     options.onWeatherBed?.(look.bed);
     requestRender();
   };
-  /** Per frame: the fall and the flash. Returns true while either is drawing. */
+  /** Per frame: the fall, the ease of the pick and the flash. Returns true while any of them is drawing. */
   const weatherFrame = (dtSec: number, nowMs: number): boolean => {
     let moving = rain?.update(dtSec) ?? false;
     if (snow?.update(dtSec)) moving = true;
-    if (snowNow !== snowTarget) {
-      snowNow = reduced ? snowTarget : Math.abs(snowTarget - snowNow) < 0.004 ? snowTarget : snowNow + (snowTarget - snowNow) * Math.min(1, dtSec / SNOW_EASE_S);
+    if (easeT0 >= 0) {
+      const k = Math.min(1, (performance.now() - easeT0) / WEATHER_EASE_MS);
+      const e = k * k * (3 - 2 * k);
+      snowNow = k >= 1 ? snowTarget : snowFrom + (snowTarget - snowFrom) * e;
+      skyShown = k >= 1 ? skyTo : blendTint(skyFrom, skyTo, e);
+      sky?.setTint(skyShown);
       snow?.set(curLook?.snowCount ?? 0, snowNow);
       osmCityFx?.setSnow(snowNow);
+      noteSun();
+      hemiBase.copy(hemi.color);
+      if (k >= 1) easeT0 = -1;
       moving = true;
     }
     if (cityFx && quality.settings.cityDetail && cityFx.update(nowMs, !reduced && nightAmount > 0.3)) moving = true;
@@ -850,6 +889,19 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
   const status = (s: SceneStatus) => options.onStatus?.(s);
   status({ phase: 'loading' });
 
+  // ---- free walking (v7 fix): the target of a tapped or steered point anywhere walkable
+  const spotPoints = (): SpotPoint[] => {
+    const out: SpotPoint[] = [];
+    for (const [name, m] of Object.entries(loaded?.spots.spots ?? {})) out.push({ name, x: m.pos[0], z: m.pos[2] });
+    return out;
+  };
+  const areaOfTable = (n: number) => (lastSnapshot?.tables.find((t) => t.id.replace(/\D/g, '') === String(n))?.area === 'patio' ? ('patio' as const) : ('indoor' as const));
+  const freeTarget = (role: RoleId, x: number, z: number, spotsList = spotPoints(), areaOf = areaOfTable): GroundTap => {
+    const q = actors?.walkPoint(x, z) ?? null;
+    if (!q) return { ok: false, reason: 'not_walkable' };
+    const target = targetFor(q, spotsList, areaOf);
+    return checkTarget(role, target) ? { ok: false, reason: 'not_walkable' } : { ok: true, target };
+  };
   // ---- tap on the canvas: hot spots in the scene (sign, pot, mailbox, ticket)
   const onPointerDown = (e: PointerEvent) => {
     if (e.isPrimary) tapStart = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId };
@@ -880,7 +932,8 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
         for (const [name, m] of Object.entries(loaded?.spots.spots ?? {})) spotsList.push({ name, x: m.pos[0], z: m.pos[2] });
         const areaOf = (n: number) => (lastSnapshot?.tables.find((t) => t.id.replace(/\D/g, '') === String(n))?.area === 'patio' ? ('patio' as const) : ('indoor' as const));
         const followRole = lastSnapshot?.player?.role ?? null;
-        const res = hit && followRole ? resolveGroundTap(followRole, hit.x, hit.z, spotsList, areaOf) : ({ ok: false, reason: 'not_walkable' } as const);
+        const free = hit && followRole && actors?.freeWalk ? freeTarget(followRole, hit.x, hit.z, spotsList, areaOf) : null;
+        const res = free ?? (hit && followRole ? resolveGroundTap(followRole, hit.x, hit.z, spotsList, areaOf) : ({ ok: false, reason: 'not_walkable' } as const));
         options.onGroundTap({ ...res, px, py });
       }
       return;
@@ -1391,10 +1444,11 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       requestRender();
     },
     setWeatherLook(w) {
-      const key = `${w.id}|${w.from}|${Math.round(w.t * 20)}|${Math.round(w.intensity * 20)}|${Math.round(w.wetness * 20)}`;
+      const s = settledWeather(w);
+      const key = `${s.id}|${Math.round(s.intensity * 20)}|${Math.round(s.wetness * 20)}`;
       if (key === weatherKey) return;
       weatherKey = key;
-      weatherSnap = w;
+      weatherSnap = settledWeather(w); // a pick shows at once; the sim's own ramp (and a frozen clock) never gates the picture
       applyWeather();
     },
     setFlashMode(mode) {
@@ -1503,7 +1557,35 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     get targetShown() {
       return targetRing?.shown ?? 'none';
     },
+    get freeWalk() {
+      return actors?.freeWalk ?? false;
+    },
+    playedAt() {
+      return followId ? (actors?.locate(followId) ?? null) : null;
+    },
+    walkInput(right, up) {
+      const none = { ok: false, reason: 'not_walkable' } as const;
+      const role = lastSnapshot?.player?.role ?? null;
+      const cam = activeCam();
+      if (!followId || !role || !cam || !actors?.freeWalk) return none;
+      // the camera's heading on the ground: up on the stick is away from the viewer, right is to the viewer's right
+      const f = new Vector3();
+      cam.getWorldDirection(f);
+      const fl = Math.hypot(f.x, f.z) || 1;
+      const fx = f.x / fl;
+      const fz = f.z / fl;
+      const dx = fx * up + -fz * right;
+      const dz = fz * up + fx * right;
+      const q = actors.walkStep(followId, dx, dz);
+      if (!q) return none;
+      const target = targetFor(q, spotPoints(), areaOfTable);
+      return checkTarget(role, target) ? none : { ok: true, target };
+    },
     placeTarget(role, marker) {
+      if (marker.startsWith('WALK_')) {
+        const p = actors?.walkPlace(marker.slice(5)) ?? null;
+        return p ? freeTarget(role, p.x, p.z) : { ok: false, reason: 'not_walkable' };
+      }
       const sp = loaded?.spots.spots[marker];
       if (!sp) return { ok: false, reason: 'not_walkable' };
       const spotsList: SpotPoint[] = [];
@@ -1544,6 +1626,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
         intro: () => introState,
         cityView: viewCity,
         /** Tests and screenshots: the snow cover reaches its target at once (the real ease takes about 45 s); returns the cover. */
+        weatherState: () => ({ look: curLook, snowNow, snowTarget, snap: weatherSnap, tier: quality.settings.tier }),
         snowSettle: () => {
           snowNow = snowTarget;
           snow?.set(curLook?.snowCount ?? 0, snowNow);
@@ -1551,7 +1634,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
           requestRender();
           return snowNow;
         },
-        osmCity: () => (osmCityFx ? { tier: osmCityFx.tier, ...osmCityFx.stats(), placeNames: osmCityFx.placeNames() } : null),
+        osmCity: () => (osmCityFx ? { tier: osmCityFx.tier, ...osmCityFx.stats(), placeNames: osmCityFx.placeNames(), plateNames: osmCityFx.plateNames() } : null),
         snapToWalkable: (x: number, z: number) => actors?.snapToWalkable(x, z) ?? null,
         followState: () =>
           followId && followRig
