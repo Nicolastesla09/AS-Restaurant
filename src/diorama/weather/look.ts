@@ -65,7 +65,7 @@ export function weatherLook(w: Pick<SnapshotWeather, 'id' | 'from' | 't' | 'inte
   const out: WeatherLook = {
     sky: skyTintFor(w),
     rainCount: reduced || fx === 'min' ? 0 : Math.round(tier.rainDrops * clamp01(rain)),
-    snowCount: reduced || fx === 'min' ? 0 : Math.min(SNOW_FLAKE_CAP, Math.round(tier.rainDrops * 1.5 * clamp01(mix((s) => s.snow, full)))),
+    snowCount: reduced || fx === 'min' ? 0 : Math.min(SNOW_FLAKE_CAP, Math.round(tier.rainDrops * 1.2 * clamp01(mix((s) => s.snow, full)))),
     snowCover: clamp01(mix((s) => s.snow, full) * 1.25),
     rainSlant: mix((s) => s.slant, () => 1),
     wet: fx === 'min' ? 0 : wet * 0.32,

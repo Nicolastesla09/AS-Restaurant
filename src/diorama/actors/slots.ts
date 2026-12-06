@@ -9,6 +9,8 @@ export interface Placement {
   z: number;
   /** Rotation about +Y so that a three object facing +Z looks along the marker's facing. */
   yaw: number;
+  /** A free walk (a played character roaming anywhere): the walker routes with the free-walk planner. */
+  free?: boolean;
 }
 
 export const OFFSTAGE = 'OFFSTAGE';

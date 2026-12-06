@@ -29,15 +29,17 @@ export function returnSecFor(from: WalkZone, to: WalkZone, inputs: Pick<SimInput
   return inputs.returnSec[zoneDistance(from, to)];
 }
 
-/** Zones a role may walk to (the sim validates, the render pre-checks). The car guest never walks. */
+/**
+ * Zones a role may walk to (the sim validates, the render pre-checks). Every walking role may go anywhere (v7 fix: free movement; the
+ * story is guidance, not a lock): the zone only says how far from work the character is. The car guest never walks.
+ */
 export function allowedZones(role: RoleId): readonly WalkZone[] {
   switch (role) {
     case 'cook':
     case 'cashier':
     case 'owner':
-      return ['kitchen', 'front', 'floor', 'patio'];
     case 'guest_walk':
-      return ['floor', 'patio', 'street'];
+      return WALK_ZONES;
     default:
       return [];
   }

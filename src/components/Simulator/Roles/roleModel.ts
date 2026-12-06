@@ -310,6 +310,7 @@ export function describeRoleEvent(e: SimEvent, lang: L, ctx: LogContext): string
         const step = ticket?.step ?? null;
         return `${fmt(t.actionDone[a.kind], { task: stepLabel(step, ticket?.dishId ?? null, lang) })} · ${a.ticketId}`;
       }
+      if (a.kind === 'move_to') return `${t.actionDone.move_to}: ${t.zoneNames[a.target.zone]}`;
       return fmt(t.actionDone[a.kind], { task: '' });
     }
     case 'player_action_rejected':

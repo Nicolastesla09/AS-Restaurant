@@ -26,6 +26,8 @@ export class Walker {
   walkClip: string;
   private agent: NavAgent | null = null;
   private readonly nav: Nav;
+  /** Routes a free walk (sidewalks, crosswalks, round the lot) instead of `nav`; set by the owner. */
+  freeNav: Nav | null = null;
   private readonly speed: number;
   private readonly arriveRadius: number;
   private settle = 0;
@@ -75,7 +77,7 @@ export class Walker {
       this.finish();
       return;
     }
-    this.agent = this.nav.addAgent(this.x, this.y, this.z, this.speed);
+    this.agent = (goal.free && this.freeNav ? this.freeNav : this.nav).addAgent(this.x, this.y, this.z, this.speed);
     this.agent.moveTo(goal.x, goal.z);
     this.char.play(this.walkClip, { speed: 1 });
   }

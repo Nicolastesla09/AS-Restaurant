@@ -11,10 +11,15 @@ interface Props {
   open: boolean;
   onOpen: (open: boolean) => void;
   onGo: (place: Place) => void;
+  /** "Theo cốt truyện / Tự do": story hints on (true) or hidden (false). */
+  storyOn?: boolean;
+  onStory?: (on: boolean) => void;
+  /** Show the walking hint (keys, or the stick on touch). */
+  walkHint?: string | null;
 }
 
 /** Đi tới… (v6 7.4): the keyboard and screen-reader way to walk somewhere; the same `move_to` as tapping the floor. Key G opens it. */
-export const PlacesList: React.FC<Props> = ({ lang, places, open, onOpen, onGo }) => {
+export const PlacesList: React.FC<Props> = ({ lang, places, open, onOpen, onGo, storyOn, onStory, walkHint }) => {
   const t = ROLE_TEXT[lang];
   const btn = useRef<HTMLButtonElement | null>(null);
   const first = useRef<HTMLButtonElement | null>(null);
@@ -33,6 +38,27 @@ export const PlacesList: React.FC<Props> = ({ lang, places, open, onOpen, onGo }
         {t.placesBtn}
         <kbd className="hidden sm:inline text-[10px] opacity-60">G</kbd>
       </button>
+      {onStory && (
+        <div role="group" aria-label={t.walkModeLabel} className="ml-1 inline-flex align-middle rounded-xl border border-[#5E463E]/25 bg-white p-0.5" data-testid="walk-mode">
+          {([true, false] as const).map((on) => (
+            <button
+              key={String(on)}
+              type="button"
+              aria-pressed={storyOn === on}
+              onClick={() => onStory(on)}
+              data-testid={on ? 'walk-mode-story' : 'walk-mode-free'}
+              className={`min-h-[44px] rounded-lg px-3 text-sm font-semibold ${storyOn === on ? 'bg-[#2B2440] text-[#FFF4DE]' : 'text-[#241916]'}`}
+            >
+              {on ? t.walkStory : t.walkFree}
+            </button>
+          ))}
+        </div>
+      )}
+      {walkHint && (
+        <p className="mt-1 text-[11px] text-[#5E463E]" data-testid="walk-hint">
+          {walkHint}
+        </p>
+      )}
       {open && (
         <div
           role="group"

@@ -83,6 +83,8 @@ import { WalkInHud } from './Roles/WalkInHud.tsx';
 import { describeRoleEvent, dockActions, labelOfTarget, panelEntries, roleOf, type DockAction } from './Roles/roleModel.ts';
 import { ROLE_TEXT } from './Roles/roleText.ts';
 import { PlacesList } from './Roles/PlacesList.tsx';
+import { Joystick } from './Roles/Joystick.tsx';
+import { useFreeWalk } from './Roles/useFreeWalk.ts';
 import { placesFor, type Place } from './Roles/placesModel.ts';
 import { TryRoleDialog } from './Roles/TryRoleDialog.tsx';
 import { useRolePlay } from './Roles/useRolePlay.ts';
@@ -266,6 +268,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff,
   const snapshotRef = useRef<SimSnapshot | null>(null);
   const finishRehearsalRef = useRef<(snap: SimSnapshot) => void>(() => undefined);
 
+  const lastMoveLine = useRef('');
   const pushLog = useCallback((...lines: string[]) => {
     if (lines.length === 0) return;
     setLog((l) => [...lines.reverse(), ...l].slice(0, MAX_LOG));
@@ -412,6 +415,10 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff,
             const line =
               describeEvent(e, langRef.current, (id) => archetypes.current.get(id), (id) => channels.current.get(id)) ??
               describeRoleEvent(e, langRef.current, { snapshot: snapshotRef.current, archetypeOf: (id) => archetypes.current.get(id), dishOfGuest: (id) => dishes.current.get(id) });
+            // a held key sends a move every half second: the log says where the walk goes once, not at every step
+            const isMove = e.type === 'player_action' && e.action.kind === 'move_to';
+            if (isMove && line === lastMoveLine.current) continue;
+            if (line) lastMoveLine.current = isMove ? line : '';
             if (line && kind === sessionRef.current) lines.push(line);
             if (e.type === 'staff_break_started' || e.type === 'staff_break_ended') {
               const starting = e.type === 'staff_break_started';
@@ -1191,6 +1198,25 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff,
     if (res && res.ok) role.act({ kind: 'move_to', target: res.target });
     else pushLog(STORY_CANT_GO[lang]);
   };
+  // free walking (v7 fix): keys and the stick walk anywhere walkable; the story is guidance, not a lock
+  const coarsePointer = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+  const walkActive = !!playing && !!playedRole && playedRole !== 'guest_car' && role.pending === null && !roleDialog && ready;
+  const freeWalk = useFreeWalk({
+    active: walkActive,
+    handle: () => handleRef.current,
+    act: role.act,
+    onBlocked: () => pushLog(ROLE_TEXT[langRef.current].cantStep),
+  });
+  const lastGuidance = useRef<Prefs['guidance']>('auto');
+  useEffect(() => {
+    if (prefs.guidance !== 'off') lastGuidance.current = prefs.guidance;
+  }, [prefs.guidance]);
+  const storyOn = prefs.guidance !== 'off';
+  const setStoryOn = (on: boolean) => {
+    updatePrefs({ ...prefs, guidance: on ? lastGuidance.current : 'off' });
+    pushLog(on ? ROLE_TEXT[lang].walkStoryOn : ROLE_TEXT[lang].walkFreeOn);
+  };
+  const stickOn = walkActive && (phoneActive || coarsePointer);
   const places = playedRole && playedRole !== 'guest_car' ? placesFor(playedRole, lang, plan) : [];
   const playingKey = playing ? `${playing.target.kind}:${playing.target.id}` : null;
   const placesShown = playingKey !== null && placesFor_ === playingKey && places.length > 0;
@@ -1225,7 +1251,7 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff,
     ) : null;
   const roleSheet = roleSheetCore ? (
     <>
-      <PlacesList lang={lang} places={places} open={placesShown} onOpen={(o) => setPlacesFor(o ? playingKey : null)} onGo={goTo} />
+      <PlacesList lang={lang} places={places} open={placesShown} onOpen={(o) => setPlacesFor(o ? playingKey : null)} onGo={goTo} storyOn={playedRole === 'guest_car' ? undefined : storyOn} onStory={playedRole === 'guest_car' ? undefined : setStoryOn} walkHint={walkActive && !stickOn ? ROLE_TEXT[lang].freeKeys : null} />
       {roleSheetCore}
     </>
   ) : null;
@@ -1257,6 +1283,11 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff,
         <p data-testid="osm-credit" className="pointer-events-none absolute bottom-0.5 left-1/2 -translate-x-1/2 z-[5] select-none whitespace-nowrap rounded bg-[#FFFDF9]/75 px-1 text-[9px] leading-4 text-[#5E463E] sm:text-[10px]">
           © OpenStreetMap contributors
         </p>
+      )}
+      {stickOn && !drawerOpen && !phoneMenuOpen && (
+        <div className={`absolute z-[6] ${phoneActive ? 'bottom-[84px]' : 'bottom-3'}`} style={{ left: 'max(12px, var(--sa-l, 0px))' }}>
+          <Joystick label={ROLE_TEXT[lang].stick} onChange={freeWalk.stick} />
+        </div>
       )}
       {tapRing && (
         <span

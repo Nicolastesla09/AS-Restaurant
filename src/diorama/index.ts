@@ -24,6 +24,8 @@ import {
 } from 'three';
 import { banhMiContent, coupleContent, dialogueContent, guestsContent, menuContent, recipesContent, rolesContent, sceneConfig, staffContent, weatherContent } from '../content/index.ts';
 import { resolveGroundTap, type GroundTap, type SpotPoint } from './walkZones.ts';
+import { targetFor } from './freeWalk.ts';
+import { checkTarget } from '../sim/roam.ts';
 import { labelCandidates, type NameMode } from './labels.ts';
 import { DEFAULT_SIM_INPUTS } from '../sim/scenario.ts';
 import type { SimContent } from '../sim/engine.ts';
@@ -229,6 +231,15 @@ export interface MiniPhoenix {
   readonly targetShown: 'ring' | 'arrow' | 'none';
   /** The walk target of a named place for the played role (exact marker point), or why not. */
   placeTarget(role: RoleId, marker: string): GroundTap;
+  /**
+   * Free walking (v7 fix): the move for a held direction (screen right and up, each -1..1) from where the played character stands now,
+   * turned by the camera so up is away from the viewer. `not_walkable` at a wall or a kerb, or when nobody is played.
+   */
+  walkInput(right: number, up: number): GroundTap;
+  /** Where the played character stands now, or null. */
+  playedAt(): { x: number; z: number } | null;
+  /** True when the free-walk data loaded (otherwise taps keep the zone rules of v6). */
+  readonly freeWalk: boolean;
   /** Id of the followed character, or null. */
   readonly following: string | null;
   /** Quality override from the settings screen; 'auto' goes back to the frame-time measurement. */
@@ -878,6 +889,19 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
   const status = (s: SceneStatus) => options.onStatus?.(s);
   status({ phase: 'loading' });
 
+  // ---- free walking (v7 fix): the target of a tapped or steered point anywhere walkable
+  const spotPoints = (): SpotPoint[] => {
+    const out: SpotPoint[] = [];
+    for (const [name, m] of Object.entries(loaded?.spots.spots ?? {})) out.push({ name, x: m.pos[0], z: m.pos[2] });
+    return out;
+  };
+  const areaOfTable = (n: number) => (lastSnapshot?.tables.find((t) => t.id.replace(/\D/g, '') === String(n))?.area === 'patio' ? ('patio' as const) : ('indoor' as const));
+  const freeTarget = (role: RoleId, x: number, z: number, spotsList = spotPoints(), areaOf = areaOfTable): GroundTap => {
+    const q = actors?.walkPoint(x, z) ?? null;
+    if (!q) return { ok: false, reason: 'not_walkable' };
+    const target = targetFor(q, spotsList, areaOf);
+    return checkTarget(role, target) ? { ok: false, reason: 'not_walkable' } : { ok: true, target };
+  };
   // ---- tap on the canvas: hot spots in the scene (sign, pot, mailbox, ticket)
   const onPointerDown = (e: PointerEvent) => {
     if (e.isPrimary) tapStart = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId };
@@ -908,7 +932,8 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
         for (const [name, m] of Object.entries(loaded?.spots.spots ?? {})) spotsList.push({ name, x: m.pos[0], z: m.pos[2] });
         const areaOf = (n: number) => (lastSnapshot?.tables.find((t) => t.id.replace(/\D/g, '') === String(n))?.area === 'patio' ? ('patio' as const) : ('indoor' as const));
         const followRole = lastSnapshot?.player?.role ?? null;
-        const res = hit && followRole ? resolveGroundTap(followRole, hit.x, hit.z, spotsList, areaOf) : ({ ok: false, reason: 'not_walkable' } as const);
+        const free = hit && followRole && actors?.freeWalk ? freeTarget(followRole, hit.x, hit.z, spotsList, areaOf) : null;
+        const res = free ?? (hit && followRole ? resolveGroundTap(followRole, hit.x, hit.z, spotsList, areaOf) : ({ ok: false, reason: 'not_walkable' } as const));
         options.onGroundTap({ ...res, px, py });
       }
       return;
@@ -1532,7 +1557,35 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     get targetShown() {
       return targetRing?.shown ?? 'none';
     },
+    get freeWalk() {
+      return actors?.freeWalk ?? false;
+    },
+    playedAt() {
+      return followId ? (actors?.locate(followId) ?? null) : null;
+    },
+    walkInput(right, up) {
+      const none = { ok: false, reason: 'not_walkable' } as const;
+      const role = lastSnapshot?.player?.role ?? null;
+      const cam = activeCam();
+      if (!followId || !role || !cam || !actors?.freeWalk) return none;
+      // the camera's heading on the ground: up on the stick is away from the viewer, right is to the viewer's right
+      const f = new Vector3();
+      cam.getWorldDirection(f);
+      const fl = Math.hypot(f.x, f.z) || 1;
+      const fx = f.x / fl;
+      const fz = f.z / fl;
+      const dx = fx * up + -fz * right;
+      const dz = fz * up + fx * right;
+      const q = actors.walkStep(followId, dx, dz);
+      if (!q) return none;
+      const target = targetFor(q, spotPoints(), areaOfTable);
+      return checkTarget(role, target) ? none : { ok: true, target };
+    },
     placeTarget(role, marker) {
+      if (marker.startsWith('WALK_')) {
+        const p = actors?.walkPlace(marker.slice(5)) ?? null;
+        return p ? freeTarget(role, p.x, p.z) : { ok: false, reason: 'not_walkable' };
+      }
       const sp = loaded?.spots.spots[marker];
       if (!sp) return { ok: false, reason: 'not_walkable' };
       const spotsList: SpotPoint[] = [];
