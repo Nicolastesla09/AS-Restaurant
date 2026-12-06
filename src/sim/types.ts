@@ -885,6 +885,8 @@ export interface SnapshotWeather {
   t: number;
   intensity: number;
   tempF: number;
+  /** Where the current pick is heading (the ramp's destination). A display reads this so a pick shows at once, even while the clock is frozen. */
+  target: { intensity: number; tempF: number };
   cause: 'start' | WeatherCause;
   wetness: number;
   patioOpen: boolean;

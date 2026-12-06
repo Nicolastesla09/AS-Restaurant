@@ -3,7 +3,8 @@
 import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial, Object3D, PlaneGeometry, Points, Shape, ShapeGeometry, ShaderMaterial } from 'three';
 import { RAIN_AREA, ROOF, rainSeeds } from './rain.ts';
 
-export const MAX_SNOW = 1500;
+import { SNOW_FLAKE_CAP } from './look.ts';
+export const MAX_SNOW = SNOW_FLAKE_CAP;
 /** The patio floor (metres, world x and z) and the height of its top. */
 const PATIO = { x0: -24, x1: 6, z0: 1.5, z1: 16.5, y: 0.2 };
 
@@ -24,7 +25,7 @@ export function createSnow(): SnowFx {
   const mat = new ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    uniforms: { uTime: { value: 0 }, uTop: { value: RAIN_AREA.top }, uSize: { value: 5 } },
+    uniforms: { uTime: { value: 0 }, uTop: { value: RAIN_AREA.top }, uSize: { value: 9 } },
     vertexShader: `
       uniform float uTime; uniform float uTop; uniform float uSize;
       varying float vA;
@@ -37,7 +38,8 @@ export function createSnow(): SnowFx {
         gl_PointSize = uSize * (0.7 + 0.6 * fract(position.z * 3.0));
         gl_Position = projectionMatrix * mv;
       }`,
-    fragmentShader: `varying float vA; void main() { vec2 d = gl_PointCoord - 0.5; float a = smoothstep(0.5, 0.15, length(d)); gl_FragColor = vec4(1.0, 1.0, 1.0, a * vA); }`,
+    // a white core with a cool grey-blue rim: on the pale sand and on the white cover a pure white flake would vanish
+    fragmentShader: `varying float vA; void main() { float r = length(gl_PointCoord - 0.5) * 2.0; float core = smoothstep(0.7, 0.3, r); float a = smoothstep(1.0, 0.72, r); gl_FragColor = vec4(mix(vec3(0.62, 0.72, 0.88), vec3(1.0), core), a * (0.7 + 0.3 * vA)); }`,
   });
   const points = new Points(geo, mat);
   points.frustumCulled = false;

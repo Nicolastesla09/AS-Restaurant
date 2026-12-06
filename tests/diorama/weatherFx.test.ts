@@ -72,7 +72,7 @@ test('snow: flakes follow the tier cap, reduced motion keeps the cover but no fl
   const flakes = (['saver', 'low', 'medium', 'high'] as const).map((t) => weatherLook(w('snow', 1), QUALITY[t], false, 'soft').snowCount);
   assert.equal(flakes[0], 0);
   assert.ok(flakes[1] > 0 && flakes[1] < flakes[2] && flakes[2] < flakes[3]);
-  assert.ok(flakes[3] <= QUALITY.high.rainDrops, 'one tier-capped mesh');
+  assert.ok(flakes[3] <= 1500, 'one capped mesh');
   const still = weatherLook(w('snow', 1), QUALITY.high, true, 'soft');
   assert.equal(still.snowCount, 0);
   assert.equal(still.snowCover, 1);

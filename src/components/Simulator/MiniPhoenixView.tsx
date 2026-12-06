@@ -40,6 +40,7 @@ import { FlyCard } from './Hud/FlyCard.tsx';
 import { city as cityContent } from '../../story/city.ts';
 import { liveKey, observationFrom, LIVE_REFRESH_MS } from './Hud/weatherModel.ts';
 import { weatherContent } from '../../content/index.ts';
+import { settledWeather } from '../../diorama/weatherLook.ts';
 import type { WeatherState } from '../../types/index.ts';
 import { addSecondsToClock } from './Hud/clockText.ts';
 import { CreditsPanel } from './Hud/CreditsPanel.tsx';
@@ -568,6 +569,11 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff,
   useEffect(() => {
     if (ready && snapWeather) handleRef.current?.setWeatherLook(snapWeather);
   }, [ready, snapWeather]);
+  // The scene stops drawing while it is scrolled off screen, so a weather pick made below it would never be seen: bring it back into view.
+  useEffect(() => {
+    if (!weatherOpen || fsMode !== 'off') return;
+    document.querySelector('[data-testid="mini-phoenix-canvas"]')?.scrollIntoView({ block: 'nearest' });
+  }, [weatherOpen, fsMode]);
   // Live mode asks the app for a fresh observation every 15 minutes while the tab is visible and online; the app's fetch degrades by itself.
   useEffect(() => {
     if (prefs.weatherMode !== 'live' || !onRefreshWeather) return;
@@ -1364,9 +1370,11 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff,
     </>
   );
 
+  // the chip and the panel show the pick at once (the sim ramps the real temperature over game time, which a frozen clock never finishes)
+  const shownWeather = snapshot ? settledWeather(snapshot.weather) : null;
   const weatherChipNode = (compact: boolean) => (
     <WeatherChip
-      weather={snapshot?.weather ?? null}
+      weather={shownWeather}
       mode={prefs.weatherMode}
       source={liveWeather ? { source: liveWeather.source, weatherAvailable: liveWeather.weatherAvailable } : null}
       unit={prefs.tempUnit}
@@ -1403,7 +1411,8 @@ export const MiniPhoenixView: React.FC<MiniPhoenixViewProps> = ({ onPrepHandoff,
         open={weatherOpen}
         lang={lang}
         prefs={prefs}
-        weather={snapshot?.weather ?? null}
+        weather={shownWeather}
+        floating={!fs}
         localTime={snapshot?.localTime}
         nowSec={snapshot?.now ?? 0}
         source={liveWeather ? { source: liveWeather.source, weatherAvailable: liveWeather.weatherAvailable } : null}

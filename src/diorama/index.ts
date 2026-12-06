@@ -58,6 +58,8 @@ import { pickStoreSites } from './city/storeSites.ts';
 import { createOsmCity, loadCityDoc, type CityDoc, type CityTier, type OsmCityFx } from './city/osmCity.ts';
 import { city as cityData, type StoreKind } from '../story/city.ts';
 import { flashEnvelope, FLASH_COLOR, newLightning, stepLightning, type LightningState } from './weather/lightning.ts';
+import { blendTint, settledWeather } from './weatherLook.ts';
+import type { SkyTint } from './sky.ts';
 import { weatherLook, type FlashMode, type WeatherLook } from './weather/look.ts';
 import { addDays, createSky, goldenHourStartSec, phoenixToday, type PhoenixDate, type Sky, type SunState } from './sky.ts';
 
@@ -85,8 +87,8 @@ const TAP_SLOP_PX = 8;
 /** Seconds of real time the golden-hour camera ease takes. */
 const GOLDEN_EASE_MS = 7000;
 /** The opening establishing shot (v7): the camera starts high over Downtown with the shop inside it, holds, then eases down to the default view. */
-/** Seconds of real time the snow takes to cover the ground and roofs (and to melt). */
-const SNOW_EASE_S = 45;
+/** Real time a weather pick takes to show on the sky, the haze and the snow cover (wall-clock, so a hidden tab or a slow frame still ends on time). */
+const WEATHER_EASE_MS = 2500;
 const INTRO_HOLD_MS = 1300;
 const INTRO_EASE_MS = 3600;
 /** Once per page load, whatever the scene is remounted into. */
@@ -265,6 +267,8 @@ export interface MiniPhoenix {
     cityView(): boolean;
     /** Tests and screenshots: the snow cover reaches its target at once (the real ease takes about 45 s); returns the cover. */
     snowSettle(): number;
+    /** Diagnostics only: the weather look being drawn, the snow ease and the tier. */
+    weatherState(): { look: WeatherLook | null; snowNow: number; snowTarget: number; snap: SnapshotWeather | null; tier: string };
     /** v7: what the real-scale city draws now (tier, tiles shown, trees shown), null without the data. */
     osmCity(): { tier: CityTier; tiles: number; shownTiles: number; buildings: number; trees: number; shownTrees: number; triangles: number; streetNames: string[]; placeNames: string[] } | null;
   };
@@ -430,13 +434,20 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
   // ---- weather (v6.1 5): the sim's snapshot drives a pure look; the mesh, the sheet and the haze exist from load and are only switched
   const veil = document.createElement('div');
   veil.setAttribute('aria-hidden', 'true');
-  veil.style.cssText = 'position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity 600ms linear,background-color 600ms linear';
+  veil.style.cssText = 'position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity 2200ms ease,background-color 2200ms ease';
+  if (reduced) veil.style.transition = 'none';
   container.appendChild(veil);
   let rain: RainFx | null = null;
   let snow: SnowFx | null = null;
   // snow cover on the ground and roofs: eases toward the weather's target (0..1), over about SNOW_EASE_S seconds; at once under reduced motion
   let snowNow = 0;
   let snowTarget = 0;
+  let snowFrom = 0;
+  // the sky's tint eases the same way: from what is shown now to the new look
+  let skyShown: SkyTint | null = null;
+  let skyFrom: SkyTint | null = null;
+  let skyTo: SkyTint | null = null;
+  let easeT0 = -1;
   let cityFx: CityFx | null = null;
   // v7: the real Downtown around the corner, same frame and scale (src/diorama/city/osmCity.ts)
   let osmCityFx: OsmCityFx | null = null;
@@ -485,10 +496,20 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     if (!weatherSnap) return;
     const look = weatherLook(weatherSnap, quality.settings, reduced, flashMode);
     curLook = look;
-    sky?.setTint(look.sky);
-    rain?.set(look.rainCount, look.rainSlant, look.wet);
+    skyFrom = skyShown;
+    skyTo = look.sky;
+    snowFrom = snowNow;
     snowTarget = look.snowCover;
-    if (reduced) snowNow = snowTarget;
+    if (reduced) {
+      // a cut, not an ease
+      easeT0 = -1;
+      skyShown = skyTo;
+      snowNow = snowTarget;
+      sky?.setTint(skyShown);
+    } else {
+      easeT0 = performance.now();
+    }
+    rain?.set(look.rainCount, look.rainSlant, look.wet);
     snow?.set(look.snowCount, snowNow);
     osmCityFx?.setSnow(snowNow);
     veil.style.backgroundColor = look.veil.color;
@@ -498,14 +519,21 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
     options.onWeatherBed?.(look.bed);
     requestRender();
   };
-  /** Per frame: the fall and the flash. Returns true while either is drawing. */
+  /** Per frame: the fall, the ease of the pick and the flash. Returns true while any of them is drawing. */
   const weatherFrame = (dtSec: number, nowMs: number): boolean => {
     let moving = rain?.update(dtSec) ?? false;
     if (snow?.update(dtSec)) moving = true;
-    if (snowNow !== snowTarget) {
-      snowNow = reduced ? snowTarget : Math.abs(snowTarget - snowNow) < 0.004 ? snowTarget : snowNow + (snowTarget - snowNow) * Math.min(1, dtSec / SNOW_EASE_S);
+    if (easeT0 >= 0) {
+      const k = Math.min(1, (performance.now() - easeT0) / WEATHER_EASE_MS);
+      const e = k * k * (3 - 2 * k);
+      snowNow = k >= 1 ? snowTarget : snowFrom + (snowTarget - snowFrom) * e;
+      skyShown = k >= 1 ? skyTo : blendTint(skyFrom, skyTo, e);
+      sky?.setTint(skyShown);
       snow?.set(curLook?.snowCount ?? 0, snowNow);
       osmCityFx?.setSnow(snowNow);
+      noteSun();
+      hemiBase.copy(hemi.color);
+      if (k >= 1) easeT0 = -1;
       moving = true;
     }
     if (cityFx && quality.settings.cityDetail && cityFx.update(nowMs, !reduced && nightAmount > 0.3)) moving = true;
@@ -1391,10 +1419,11 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
       requestRender();
     },
     setWeatherLook(w) {
-      const key = `${w.id}|${w.from}|${Math.round(w.t * 20)}|${Math.round(w.intensity * 20)}|${Math.round(w.wetness * 20)}`;
+      const s = settledWeather(w);
+      const key = `${s.id}|${Math.round(s.intensity * 20)}|${Math.round(s.wetness * 20)}`;
       if (key === weatherKey) return;
       weatherKey = key;
-      weatherSnap = w;
+      weatherSnap = settledWeather(w); // a pick shows at once; the sim's own ramp (and a frozen clock) never gates the picture
       applyWeather();
     },
     setFlashMode(mode) {
@@ -1544,6 +1573,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
         intro: () => introState,
         cityView: viewCity,
         /** Tests and screenshots: the snow cover reaches its target at once (the real ease takes about 45 s); returns the cover. */
+        weatherState: () => ({ look: curLook, snowNow, snowTarget, snap: weatherSnap, tier: quality.settings.tier }),
         snowSettle: () => {
           snowNow = snowTarget;
           snow?.set(curLook?.snowCount ?? 0, snowNow);

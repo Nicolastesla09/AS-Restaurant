@@ -5,7 +5,7 @@ import { badgeFor, chipAria, chipText, effectLines, fToC, liveKey, observationFr
 import { WEATHER_IDS } from '../../src/sim/weather.ts';
 import type { SnapshotWeather } from '../../src/sim/types.ts';
 
-const snap = (patch: Partial<SnapshotWeather> = {}): SnapshotWeather => ({ id: 'hot', from: null, t: 1, intensity: 0.8, tempF: 106, cause: 'live', wetness: 0, patioOpen: true, next: null, restockOpen: false, ...patch });
+const snap = (patch: Partial<SnapshotWeather> = {}): SnapshotWeather => ({ id: 'hot', from: null, t: 1, intensity: 0.8, tempF: 106, target: { intensity: 0.8, tempF: 106 }, cause: 'live', wetness: 0, patioOpen: true, next: null, restockOpen: false, ...patch });
 const state = (patch = {}) => ({ tempF: 106 as number | null, humidity: 12, windMph: 7, weatherCode: 0, source: 'live_open_meteo' as const, weatherAvailable: true, updatedAt: '', phoenixLocalTime: '2:05 PM MST', ...patch });
 
 test('observationFrom: live and cached map, unavailable and missing temperature give nothing', () => {
@@ -42,7 +42,7 @@ test('chip: text, aria-label and badge, with the diacritics', () => {
   assert.equal(badgeFor('live', { source: 'unavailable', weatherAvailable: false }), 'fallback');
   assert.equal(badgeFor('live', null), 'fallback');
   assert.equal(badgeFor('pick', null), 'pick');
-  assert.equal(weatherText('vi').fallback, 'Không lấy được thời tiết · đang dùng Trời quang');
+  assert.equal(weatherText('vi').fallback, 'Không lấy được thời tiết thật ở đây — chọn hiệu ứng bên dưới.');
   assert.match(weatherText('vi').states.monsoon, /Giông mùa mưa/);
 });
 
