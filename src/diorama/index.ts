@@ -281,7 +281,7 @@ export interface MiniPhoenix {
     /** Diagnostics only: the weather look being drawn, the snow ease and the tier. */
     weatherState(): { look: WeatherLook | null; snowNow: number; snowTarget: number; snap: SnapshotWeather | null; tier: string };
     /** v7: what the real-scale city draws now (tier, tiles shown, trees shown), null without the data. */
-    osmCity(): { tier: CityTier; tiles: number; shownTiles: number; buildings: number; trees: number; shownTrees: number; triangles: number; streetNames: string[]; placeNames: string[] } | null;
+    osmCity(): { tier: CityTier; tiles: number; shownTiles: number; buildings: number; trees: number; shownTrees: number; triangles: number; streetNames: string[]; placeNames: string[]; plateNames: string[] } | null;
   };
   /** Re-reads the container size (full screen on iOS, where the visual viewport changes without a ResizeObserver entry). */
   resize(): void;
@@ -1634,7 +1634,7 @@ export function createMiniPhoenix(container: HTMLElement, options: MiniPhoenixOp
           requestRender();
           return snowNow;
         },
-        osmCity: () => (osmCityFx ? { tier: osmCityFx.tier, ...osmCityFx.stats(), placeNames: osmCityFx.placeNames() } : null),
+        osmCity: () => (osmCityFx ? { tier: osmCityFx.tier, ...osmCityFx.stats(), placeNames: osmCityFx.placeNames(), plateNames: osmCityFx.plateNames() } : null),
         snapToWalkable: (x: number, z: number) => actors?.snapToWalkable(x, z) ?? null,
         followState: () =>
           followId && followRig

@@ -20,7 +20,8 @@ export interface CityDoc {
   roads: Array<{ c: 'p' | 's' | 't' | 'r' | 'v'; n: number; w: number; p: number[] }>;
   rail: number[][];
   trees: number[];
-  labels: Array<{ n: string; x: number; z: number; a: number }>;
+  /** Street name plates: name, position (decimetres), angle in degrees, rank (0 corner sign, 1 main street, 2 other). */
+  labels: Array<{ n: string; x: number; z: number; a: number; r?: 0 | 1 | 2 }>;
   /** Real places with the name OpenStreetMap writes (never a business): n, kind, tier (1 big landmark, 2 smaller), x, z in decimetres, real height in metres. */
   places?: Array<{ n: string; k: string; t: 1 | 2; x: number; z: number; h: number }>;
 }
@@ -56,6 +57,7 @@ export interface CityLabel {
   x: number;
   z: number;
   rotY: number;
+  rank: 0 | 1 | 2;
 }
 
 export interface CityGeo {
@@ -446,7 +448,7 @@ export function buildCity(doc: CityDoc, opt: CityOptions): CityGeo {
   const labels: CityLabel[] = doc.labels.map((l) => {
     let a = l.a;
     if (a > 45) a -= 180; // north-south streets read from the bottom of the screen up
-    return { text: l.n, x: l.x / U, z: l.z / U, rotY: (-a * Math.PI) / 180 };
+    return { text: l.n, x: l.x / U, z: l.z / U, rotY: (-a * Math.PI) / 180, rank: l.r ?? 1 };
   });
 
   const list = [...tiles.values()].sort((p, q) => p.iz - q.iz || p.ix - q.ix);

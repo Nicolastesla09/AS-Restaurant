@@ -7,7 +7,7 @@
 //     sky's horizon colour that grows with the distance from the shop, which stands in for fog (the camera is orthographic, so real fog would
 //     not vary across the screen).
 //   * The ground beyond the data is a desert slab around it, fading into the same haze.
-//   * Street names: one flat quad mesh, shown only at the city view.
+//   * Street names: one flat quad mesh and one atlas, drawn along the streets; which plates show follows the view (streetPlates.ts).
 // Data (c) OpenStreetMap contributors, ODbL 1.0.
 import {
   AdditiveBlending,
@@ -18,15 +18,17 @@ import {
   Color,
   ConeGeometry,
   DoubleSide,
+  DynamicDrawUsage,
   Frustum,
   Group,
   InstancedMesh,
   LinearFilter,
+  LinearMipmapLinearFilter,
   Matrix4,
   Mesh,
   MeshBasicMaterial,
-  PlaneGeometry,
   RingGeometry,
+  Sphere,
   SphereGeometry,
   ShaderMaterial,
   SRGBColorSpace,
@@ -36,6 +38,7 @@ import {
 import type { Camera } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createPlaceLabels, type PlaceLabels } from './placeLabels.ts';
+import { packNames, plateAspect, plateHeightM, visiblePlates, type PackedCell, type PlateView, type StreetPlate } from './streetPlates.ts';
 import type { PlaceTier, PlaceView } from './places.ts';
 import { buildCity, buildOuterGround, concatMeshes, HEIGHT_SCALE, type CityDoc, type CityGeo, type MeshData, type Rect, type TileData } from './osmCityGeo.ts';
 
@@ -220,39 +223,50 @@ export function treeMesh(): MeshData {
   return m;
 }
 
-function labelAtlas(texts: string[]): { canvas: HTMLCanvasElement | null; rowOf: (i: number) => { v0: number; v1: number } } {
-  const rows = Math.max(1, texts.length);
-  const rowOf = (i: number) => ({ v0: 1 - (i + 1) / rows, v1: 1 - i / rows });
-  if (typeof document === 'undefined') return { canvas: null, rowOf };
+/** One atlas for every street name: green plates with white lettering, packed in rows (streetPlates.packNames). */
+/** Height above the road of the street plates (m). */
+const PLATE_Y = 0.35;
+
+function plateAtlas(names: readonly string[]): { canvas: HTMLCanvasElement | null; cells: PackedCell[] } {
+  const packed = packNames(names);
+  if (typeof document === 'undefined') return { canvas: null, cells: packed.cells };
   const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 96 * rows;
+  c.width = packed.width;
+  c.height = packed.height;
   const g = c.getContext('2d');
-  if (!g) return { canvas: null, rowOf };
+  if (!g) return { canvas: null, cells: packed.cells };
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  texts.forEach((t, i) => {
-    const y = i * 96;
-    g.fillStyle = 'rgba(43,36,64,0.82)';
-    const r = 30;
-    g.beginPath();
-    g.moveTo(10 + r, y + 10);
-    g.arcTo(502, y + 10, 502, y + 86, r);
-    g.arcTo(502, y + 86, 10, y + 86, r);
-    g.arcTo(10, y + 86, 10, y + 10, r);
-    g.arcTo(10, y + 10, 502, y + 10, r);
-    g.closePath();
+  names.forEach((t, i) => {
+    const { x, y, w, h } = packed.cells[i];
+    const r = 9;
+    const roundRect = (x0: number, y0: number, w0: number, h0: number, rr: number) => {
+      g.beginPath();
+      g.moveTo(x0 + rr, y0);
+      g.arcTo(x0 + w0, y0, x0 + w0, y0 + h0, rr);
+      g.arcTo(x0 + w0, y0 + h0, x0, y0 + h0, rr);
+      g.arcTo(x0, y0 + h0, x0, y0, rr);
+      g.arcTo(x0, y0, x0 + w0, y0, rr);
+      g.closePath();
+    };
+    // the plate: dark green, a thin white rim inside (the street-sign look), white lettering that fills it
+    roundRect(x, y, w, h, r);
+    g.fillStyle = '#17603F';
     g.fill();
-    g.fillStyle = '#FFF4DE';
-    let size = 52;
+    roundRect(x + 4, y + 4, w - 8, h - 8, r - 3);
+    g.strokeStyle = 'rgba(255,255,255,0.92)';
+    g.lineWidth = 2.5;
+    g.stroke();
+    g.fillStyle = '#FFFFFF';
+    let size = Math.round(h * 0.56);
     g.font = `800 ${size}px "Plus Jakarta Sans", system-ui, sans-serif`;
-    while (g.measureText(t).width > 460 && size > 20) {
+    while (g.measureText(t).width > w - 22 && size > 14) {
       size -= 2;
       g.font = `800 ${size}px "Plus Jakarta Sans", system-ui, sans-serif`;
     }
-    g.fillText(t, 256, y + 50);
+    g.fillText(t, x + w / 2, y + h / 2 + 2);
   });
-  return { canvas: c, rowOf };
+  return { canvas: c, cells: packed.cells };
 }
 
 export interface OsmCityOptions {
@@ -276,8 +290,10 @@ export interface OsmCityFx {
   setSnow(cover: number): void;
   /** Place names showing now. */
   placeNames(): string[];
-  /** Street names (Washington St, Central Ave, ...): only at the city view. */
+  /** The shop pin of the city view (street names follow the view by themselves: see streetPlates.ts). */
   setLabels(on: boolean): void;
+  /** Street names on the plates showing now (one entry per plate). */
+  plateNames(): string[];
   /**
    * Per-tile culling with tight boxes (the three.js bounding spheres of 200 m tiles reach into the neighbours and would draw them off screen).
    * `view` is the ground rectangle the camera sees (metres); the desert slab beyond the data is skipped while the view is inside the data.
@@ -425,53 +441,107 @@ export function createOsmCity(doc: CityDoc, opt: OsmCityOptions): OsmCityFx {
   lamps.visible = false;
   group.add(lamps);
 
-  // ---- street names: one mesh, one atlas, flat on the roads
-  const texts = geo.labels.map((l) => l.text);
-  const atlas = labelAtlas(texts);
-  let labelMesh: Mesh | null = null;
-  let labelMat: MeshBasicMaterial | null = null;
-  let labelGeo: BufferGeometry | null = null;
+  // ---- street names: one mesh, one atlas, flat on the roads, drawn along the street. Which plates show, and how big, follows the view.
+  const plateList: StreetPlate[] = geo.labels.map((l) => ({ n: l.text, x: l.x, z: l.z, rotY: l.rotY, r: l.rank }));
+  const plateNames = [...new Set(plateList.map((l) => l.n))];
+  const atlas = plateAtlas(plateNames);
+  let plateMesh: Mesh | null = null;
+  let plateMat: ShaderMaterial | null = null;
+  let plateGeo: BufferGeometry | null = null;
+  let plateIndex: BufferAttribute | null = null;
   const textures: CanvasTexture[] = [];
-  if (atlas.canvas && geo.labels.length > 0) {
+  const plateUniforms = { uMap: { value: null as CanvasTexture | null }, uH: { value: 2 }, uBright: { value: 1 } };
+  let shownPlates: string[] = [];
+  if (atlas.canvas && plateList.length > 0) {
     const tex = new CanvasTexture(atlas.canvas);
     tex.colorSpace = SRGBColorSpace;
-    tex.minFilter = LinearFilter;
-    tex.generateMipmaps = false;
+    tex.minFilter = LinearMipmapLinearFilter;
+    tex.magFilter = LinearFilter;
+    tex.generateMipmaps = true;
+    tex.anisotropy = 4;
     textures.push(tex);
-    labelMat = new MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: false, side: DoubleSide, toneMapped: false });
-    const pos: number[] = [];
-    const uv: number[] = [];
-    const idx: number[] = [];
-    const LW = 120; // wide enough to read at the city view (half height about 330 m)
-    const LH = 22.5;
-    geo.labels.forEach((l, i) => {
-      const plane = new PlaneGeometry(LW, LH);
-      const p = plane.getAttribute('position');
-      const uvs = plane.getAttribute('uv');
-      const { v0, v1 } = atlas.rowOf(i);
-      const base = pos.length / 3;
-      const cos = Math.cos(l.rotY);
-      const sin = Math.sin(l.rotY);
-      for (let k = 0; k < p.count; k++) {
-        const lx = p.getX(k);
-        const lz = -p.getY(k);
-        pos.push(l.x + lx * cos + lz * sin, 0.3, l.z - lx * sin + lz * cos);
-        uv.push(uvs.getX(k), v0 + uvs.getY(k) * (v1 - v0));
-      }
-      for (const j of Array.from(plane.getIndex()!.array)) idx.push(base + j);
-      plane.dispose();
+    plateUniforms.uMap.value = tex;
+    plateMat = new ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      depthTest: true,
+      side: DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+      uniforms: plateUniforms,
+      vertexShader: `
+        attribute vec2 aCorner; attribute float aRot; varying vec2 vUv;
+        uniform float uH;
+        void main() {
+          vUv = uv;
+          float c = cos(aRot); float s = sin(aRot);
+          float lx = aCorner.x * uH; float lz = -aCorner.y * uH;
+          vec3 p = position + vec3(lx * c + lz * s, 0.0, -lx * s + lz * c);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+        }`,
+      fragmentShader: `
+        uniform sampler2D uMap; uniform float uBright; varying vec2 vUv;
+        void main() {
+          vec4 t = texture2D(uMap, vUv);
+          if (t.a < 0.02) discard;
+          gl_FragColor = vec4(t.rgb * uBright, t.a);
+        }`,
     });
-    labelGeo = new BufferGeometry();
-    labelGeo.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
-    labelGeo.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
-    labelGeo.setIndex(idx);
-    labelGeo.computeBoundingSphere();
-    labelMesh = new Mesh(labelGeo, labelMat);
-    labelMesh.name = 'osm_labels';
-    labelMesh.renderOrder = 5;
-    labelMesh.visible = false;
-    group.add(labelMesh);
+    const nPl = plateList.length;
+    const pos = new Float32Array(nPl * 4 * 3);
+    const corner = new Float32Array(nPl * 4 * 2);
+    const rot = new Float32Array(nPl * 4);
+    const uv = new Float32Array(nPl * 4 * 2);
+    plateList.forEach((l, i) => {
+      const cell = atlas.cells[plateNames.indexOf(l.n)];
+      const asp = plateAspect(l.n);
+      const cs: Array<[number, number, number, number]> = [
+        [-asp / 2, -0.5, cell.u0, cell.v0],
+        [asp / 2, -0.5, cell.u1, cell.v0],
+        [asp / 2, 0.5, cell.u1, cell.v1],
+        [-asp / 2, 0.5, cell.u0, cell.v1],
+      ];
+      cs.forEach(([cx, cy, u, v], k) => {
+        const o = i * 4 + k;
+        pos.set([l.x, PLATE_Y, l.z], o * 3);
+        corner.set([cx, cy], o * 2);
+        rot[o] = l.rotY;
+        uv.set([u, v], o * 2);
+      });
+    });
+    plateGeo = new BufferGeometry();
+    plateGeo.setAttribute('position', new BufferAttribute(pos, 3));
+    plateGeo.setAttribute('aCorner', new BufferAttribute(corner, 2));
+    plateGeo.setAttribute('aRot', new BufferAttribute(rot, 1));
+    plateGeo.setAttribute('uv', new BufferAttribute(uv, 2));
+    plateIndex = new BufferAttribute(new Uint32Array(nPl * 6), 1);
+    plateIndex.setUsage(DynamicDrawUsage);
+    plateGeo.setIndex(plateIndex);
+    plateGeo.setDrawRange(0, 0);
+    plateGeo.boundingSphere = new Sphere(new Vector3(opt.center.x, 0, opt.center.z), 1e5);
+    plateMesh = new Mesh(plateGeo, plateMat);
+    plateMesh.name = 'osm_street_plates';
+    plateMesh.renderOrder = 5;
+    plateMesh.frustumCulled = false;
+    plateMesh.visible = false;
+    group.add(plateMesh);
   }
+  /** Chooses the plates for this view (a few microseconds; called when the camera moved). */
+  const updatePlates = (view: PlateView) => {
+    if (!plateMesh || !plateIndex || !plateGeo) return;
+    const chosen = visiblePlates(plateList, view, tier);
+    const arr = plateIndex.array as Uint32Array;
+    chosen.forEach((pi, k) => {
+      const o = pi * 4;
+      arr.set([o, o + 1, o + 2, o, o + 2, o + 3], k * 6);
+    });
+    plateIndex.needsUpdate = true;
+    plateGeo.setDrawRange(0, chosen.length * 6);
+    plateUniforms.uH.value = plateHeightM(view);
+    plateMesh.visible = chosen.length > 0;
+    shownPlates = chosen.map((pi) => plateList[pi].n);
+  };
 
   // ---- names of real places over their buildings: one mesh, the ones that fit the zoom
   const U = doc.unit;
@@ -565,9 +635,11 @@ export function createOsmCity(doc: CityDoc, opt: OsmCityOptions): OsmCityFx {
     uniforms.uWindows.value = cfg.windows ? 1 : 0;
     lampGeo.setDrawRange(0, Math.min(lampCount, cfg.lamps) * 12);
     lamps.visible = uniforms.uNight.value > 0.04 && cfg.lamps > 0;
-    if (labelMesh) labelMesh.visible = labelsOn && tier !== 'saver';
     marker.visible = labelsOn;
-    if (lastPlaceView) placeLabels?.update(lastPlaceView, tier as PlaceTier);
+    if (lastPlaceView) {
+      placeLabels?.update(lastPlaceView, tier as PlaceTier);
+      updatePlates(lastPlaceView);
+    }
     cullNow();
   };
   apply();
@@ -588,10 +660,13 @@ export function createOsmCity(doc: CityDoc, opt: OsmCityOptions): OsmCityFx {
     setView(view) {
       lastPlaceView = view;
       placeLabels?.update(view, tier);
+      updatePlates(view);
     },
     placeNames: () => placeLabels?.shown() ?? [],
+    plateNames: () => shownPlates.slice(),
     setNight(amount) {
       uniforms.uNight.value = Math.max(0, Math.min(1, amount));
+      plateUniforms.uBright.value = 1 - 0.14 * uniforms.uNight.value; // lit signs: readable all night, a little calmer than by day
       lamps.visible = uniforms.uNight.value > 0.04 && CITY_TIERS[tier].lamps > 0;
     },
     setSky(horizon, daylight, sunDir) {
@@ -606,7 +681,6 @@ export function createOsmCity(doc: CityDoc, opt: OsmCityOptions): OsmCityFx {
     },
     setLabels(on) {
       labelsOn = on;
-      if (labelMesh) labelMesh.visible = on && tier !== 'saver';
       marker.visible = on;
     },
     extent: () => ({ minX: b.minX, maxX: b.maxX, minZ: b.minZ, maxZ: b.maxZ }),
@@ -620,15 +694,15 @@ export function createOsmCity(doc: CityDoc, opt: OsmCityOptions): OsmCityFx {
         trees: geo.stats.trees,
         shownTrees: trees.visible ? trees.count : 0,
         triangles: geo.stats.triangles,
-        streetNames: texts.slice(),
+        streetNames: plateNames.slice(),
       };
     },
     dispose() {
       for (const g of geos) g.dispose();
-      labelGeo?.dispose();
+      plateGeo?.dispose();
       mat.dispose();
       treeMat.dispose();
-      labelMat?.dispose();
+      plateMat?.dispose();
       markerGeo.dispose();
       markerMat.dispose();
       placeLabels?.dispose();
