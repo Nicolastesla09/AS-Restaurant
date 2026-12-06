@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test';
 import { fastForward, hook, openScene, settle } from './helpers.ts';
 
 const BUDGET = {
-  overview: { saver: 140, low: 140, medium: 150, high: 150 },
+  overview: { saver: 140, low: 140, medium: 145, high: 145 },
   interior: { saver: 120, low: 120, medium: 135, high: 140 },
   follow: { saver: 130, low: 130, medium: 140, high: 150 },
 } as const;

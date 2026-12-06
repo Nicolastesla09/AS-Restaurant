@@ -187,6 +187,8 @@ interface GuestActor {
   goalKey: string;
   /** The sim guest this actor belongs to (companions share it). */
   mainId: string;
+  /** Shadow-casting meshes of this guest while it is on a contact shadow instead (see `shareShadows`). */
+  demoted?: Mesh[];
 }
 
 interface LaneCarActor {
@@ -362,6 +364,48 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
 
   // contact shadows stand in for the shadow map's people and cars on the Battery saver tier
   const blobs = createBlobShadows(root);
+  // Draw-call budget: every shadow-casting guest is drawn twice (picture and shadow map). Past the nearest MAX_REAL_SHADOW_GUESTS to the
+  // staff, guests trade the shadow-map pass for a contact shadow (one instanced draw for all of them): tiny and far, nobody sees the difference.
+  const MAX_REAL_SHADOW_GUESTS = 6;
+  let shadowsOn = true;
+  let shareT = 0;
+  let someBlobs = false;
+  const shareShadows = () => {
+    const list = [...guests.values()].filter((a) => a.walker.char.group.visible);
+    let cx = 0;
+    let cz = 0;
+    for (const w of staff.values()) {
+      cx += w.x;
+      cz += w.z;
+    }
+    const n = Math.max(1, staff.size);
+    cx /= n;
+    cz /= n;
+    const far = new Set(
+      list
+        .map((a) => ({ a, d: Math.hypot(a.walker.x - cx, a.walker.z - cz) }))
+        .sort((p, q) => p.d - q.d || (p.a.id < q.a.id ? -1 : 1))
+        .slice(MAX_REAL_SHADOW_GUESTS)
+        .map((e) => e.a)
+    );
+    for (const a of guests.values()) {
+      if (far.has(a) && !a.demoted) {
+        a.demoted = [];
+        a.walker.char.group.traverse((o) => {
+          const m = o as Mesh;
+          if (m.isMesh && m.castShadow) {
+            m.castShadow = false;
+            a.demoted!.push(m);
+          }
+        });
+      } else if (!far.has(a) && a.demoted) {
+        for (const m of a.demoted) m.castShadow = true;
+        a.demoted = undefined;
+      }
+    }
+    someBlobs = far.size > 0;
+    blobs.setEnabled(someBlobs);
+  };
 
   // ---- highlight ring
   const ring = new Mesh(new RingGeometry(0.55, 0.72, 28).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: new Color(PALETTE.lantern), transparent: true, opacity: 0.9, depthTest: false }));
@@ -995,14 +1039,23 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
         if (at) ring.position.set(at.x, 0.2, at.z);
         if (!reduced) ring.scale.setScalar(1 + 0.08 * Math.sin(clockSec * 6));
       }
+      if (shadowsOn) {
+        shareT += dt;
+        if (shareT > 0.4) {
+          shareT = 0;
+          shareShadows();
+        }
+      }
       if (blobs.enabled) {
         blobs.begin();
-        for (const w of staff.values()) blobs.person(w.x, w.y, w.z);
-        for (const a of guests.values()) if (a.walker.char.group.visible) blobs.person(a.walker.x, a.walker.y, a.walker.z);
-        for (const p of passers) if (p.w.char.group.visible) blobs.person(p.w.x, p.w.y, p.w.z);
-        for (const car of cars.values()) {
-          const at = (car.route === 'lane' ? laneRoute : streetW).sample(car.kin.s);
-          blobs.car(at.x, at.y, at.z, at.yaw);
+        if (!shadowsOn) for (const w of staff.values()) blobs.person(w.x, w.y, w.z);
+        for (const a of guests.values()) if (a.walker.char.group.visible && (!shadowsOn || a.demoted)) blobs.person(a.walker.x, a.walker.y, a.walker.z);
+        if (!shadowsOn) for (const p of passers) if (p.w.char.group.visible) blobs.person(p.w.x, p.w.y, p.w.z);
+        if (!shadowsOn) {
+          for (const car of cars.values()) {
+            const at = (car.route === 'lane' ? laneRoute : streetW).sample(car.kin.s);
+            blobs.car(at.x, at.y, at.z, at.yaw);
+          }
         }
         blobs.end();
       }
@@ -1166,7 +1219,8 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
     },
     lod: kit.lod,
     setCastShadows(on) {
-      blobs.setEnabled(!on);
+      shadowsOn = on;
+      blobs.setEnabled(!on || someBlobs);
       if (on) {
         for (const m of suppressedCasters) m.castShadow = true;
         suppressedCasters.length = 0;
