@@ -1023,7 +1023,10 @@ export async function createActors(opts: ActorOptions): Promise<ActorSystem> {
     walkStep(id, dirX, dirZ) {
       if (!free) return null;
       const at = locate(id);
-      return at ? stepToward(at, dirX, dirZ, free.ground) : null;
+      if (!at) return null;
+      // a post spot can sit on a blocked cell (behind the counter): step from the nearest free ground next to it
+      const from = free.ground.walkable(at.x, at.z) ? at : (free.mask.nearest(at.x, at.z, SNAP_M, (px, pz) => free.ground.walkable(px, pz)) ?? at);
+      return stepToward(from, dirX, dirZ, free.ground);
     },
     ids() {
       const out: string[] = ['anh', 'son'];

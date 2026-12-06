@@ -35,7 +35,9 @@ export function useFreeWalk({ active, handle, act, onBlocked }: FreeWalkOptions)
   const last = useRef('');
   const blockedSaid = useRef(false);
   const live = useRef({ active, handle, act, onBlocked });
-  live.current = { active, handle, act, onBlocked };
+  useEffect(() => {
+    live.current = { active, handle, act, onBlocked };
+  });
 
   const vector = (): [number, number] => {
     let x = stickRef.current.x;

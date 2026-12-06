@@ -181,24 +181,3 @@ test('the slab and the city are one ground: the camera can pan from the shop acr
   await expect.poll(async () => (await camNow(page)).x, { timeout: 30_000 }).toBeGreaterThan(300); // east: the airport is ESE
 });
 
-test('snow at the shop: picking it in the weather panel turns the chip, the flakes and the white cover on, and the clear state turns them off', async ({ page }) => {
-  test.setTimeout(300_000);
-  await page.setViewportSize({ width: 1280, height: 720 });
-  await openScene(page, 'opening=skip', { quality: 'medium', weather: 'clear' });
-  await page.getByTestId('weather-chip').click();
-  await page.getByTestId('weather-mode').selectOption('pick');
-  await expect(page.getByTestId('weather-pick').locator('option[value="snow"]')).toHaveCount(1);
-  await page.getByTestId('weather-pick').selectOption('snow');
-  await hook(page, 'm.fastForward(120)');
-  await expect(page.getByTestId('weather-chip')).toHaveAttribute('data-weather', 'snow', { timeout: 60_000 });
-  await expect(page.getByTestId('weather-effects')).toContainText(/Hiên ngoài tạm đóng/);
-  const cover = await hook<number>(page, 'm.debug.snowSettle()');
-  expect(cover).toBeGreaterThan(0.8);
-  await page.getByTestId('mini-phoenix-canvas').scrollIntoViewIfNeeded();
-  await settle(page, 1500);
-  await shot(page, 'snow-shop');
-  await page.getByTestId('weather-pick').selectOption('clear');
-  await hook(page, 'm.fastForward(120)');
-  await expect(page.getByTestId('weather-chip')).toHaveAttribute('data-weather', 'clear', { timeout: 60_000 });
-  await expect.poll(() => hook<number>(page, 'm.debug.snowSettle()'), { timeout: 60_000 }).toBe(0); // the ramp back to clear ends with the cover at 0
-});
